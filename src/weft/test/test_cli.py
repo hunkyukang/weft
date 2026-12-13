@@ -161,6 +161,29 @@ def test_init_reports_every_value_it_refuses(project, capsys):
     assert "model.sources must be a /-separated pattern" in found[4]
 
 
+def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys):
+    assert main(["init", "--base", BASE, "--repository", "git@github.com:o/r.git"]) == 1
+    assert errors(capsys) == [
+        "weft: --repository git@github.com:o/r.git is git's short form of an SSH remote and "
+        "not an IRI; give ssh://git@github.com/o/r.git or the https:// form"
+    ]
+    assert not (project / "weft.toml").exists()
+    assert main(["init", "--base", BASE, "--repository", "ssh://git@github.com/o/r.git"]) == 0
+
+
+def test_init_in_a_bare_repository_does_not_name_git_init(tmp_path, monkeypatch, capsys):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    bare = tmp_path / "bare.git"
+    bare.mkdir()
+    git(bare, "init", "-q", "--bare")
+    monkeypatch.chdir(bare)
+    assert main(INIT) == 1
+    (error,) = errors(capsys)
+    assert error.endswith("or a bare repository, which has no working tree")
+    assert not (bare / "weft.toml").exists()
+
+
 def test_init_names_git_init_outside_a_git_working_tree(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
     directory = tmp_path / "plain"
@@ -248,6 +271,19 @@ def test_weft_mcp_states_a_missing_library_and_a_missing_configuration_at_once(p
     assert len(found) == 2
     assert "weft library install" in found[0]
     assert "run weft init" in found[1]
+
+
+def test_weft_mcp_does_not_start_without_a_library(project, monkeypatch, capsys):
+    pytest.importorskip("mcp")
+    from weft import service
+
+    served: list[service.Project] = []
+    monkeypatch.setattr(service, "serve", served.append)
+    assert main(INIT) == 0
+    assert main(["mcp"]) == 1
+    (error,) = errors(capsys)
+    assert "weft library install" in error
+    assert served == []
 
 
 def test_library_path_prints_the_directory_a_command_would_use(

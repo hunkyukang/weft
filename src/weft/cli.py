@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -387,12 +388,23 @@ def current_branch(directory: Path) -> str:
     """Return the name of the branch ``HEAD`` names in the working tree that holds ``directory``.
 
     Raises:
-        CommandError: ``directory`` is not in a git working tree, or ``HEAD``
-            names no branch.
+        CommandError: ``directory`` is not in a git working tree, and the
+            message names ``git init`` unless ``directory`` is in a bare
+            repository or a repository's own directory; or ``HEAD`` names no
+            branch.
     """
     try:
         top_level(directory)
     except RefError as error:
+        try:
+            inside = git(directory, "rev-parse", "--is-inside-git-dir").strip() == b"true"
+        except RefError:
+            inside = False
+        if inside:
+            raise CommandError(
+                f"{directory} is inside a git repository's own directory or a bare "
+                "repository, which has no working tree"
+            ) from error
         raise CommandError(
             f"{directory} is not in a git working tree; run git init first"
         ) from error
@@ -404,13 +416,18 @@ def current_branch(directory: Path) -> str:
         ) from error
 
 
+SCP_LIKE_REMOTE = re.compile(r"(?P<host>[^/:@\s]+@[^/:\s]+):(?P<path>[^/\s][^\s]*)")
+"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI."""
+
+
 def run_init(arguments: argparse.Namespace) -> str:
     """Write ``weft.toml`` in the working directory, and return what ``weft init`` prints.
 
     Raises:
         CommandError: The error holds each of: the file exists, the working
             directory is not in a git working tree or ``HEAD`` names no
-            branch, and a value ``weft.settings.initial_configuration`` refuses.
+            branch, the repository is given as ``user@host:path``, and a
+            value ``weft.settings.initial_configuration`` refuses.
         OSError: The file cannot be written.
     """
     directory = Path.cwd()
@@ -419,11 +436,19 @@ def run_init(arguments: argparse.Namespace) -> str:
     if target.exists():
         checks.problems.append(f"{target} exists; weft init does not write over it")
     branch = checks.attempt(lambda: current_branch(directory))
+    repository = arguments.repository
+    remote = SCP_LIKE_REMOTE.fullmatch(repository)
+    if remote is not None:
+        repository = f"ssh://{remote['host']}/{remote['path']}"
+        checks.problems.append(
+            f"--repository {arguments.repository} is git's short form of an SSH remote and "
+            f"not an IRI; give {repository} or the https:// form"
+        )
     sources = arguments.sources or DEFAULT_SOURCES
     text = checks.attempt(
         lambda: initial_configuration(
             arguments.base,
-            arguments.repository,
+            repository,
             sources,
             arguments.profile,
             branch or "main",
