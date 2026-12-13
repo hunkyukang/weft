@@ -491,7 +491,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_svc_comqueue_013_is_removed_between_the_captured_and_the_base_ref
   - verifiedBy: src/weft/test/test_report.py::test_the_fixtures_rows_carry_each_column
   - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
-  - verifiedBy: src/weft/test/test_report.py::test_the_latest_result_of_a_test_is_the_one_whose_run_started_last
+  - verifiedBy: src/weft/test/test_report.py::test_a_result_is_a_latest_result_unless_another_of_the_test_started_later
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result
   - verifiedBy: src/weft/test/test_report.py::test_a_subrequirement_of_a_satisfied_requirement_is_satisfied_through_it
   - verifiedBy: src/weft/test/test_report.py::test_the_method_is_read_wherever_the_profile_accepts_it
