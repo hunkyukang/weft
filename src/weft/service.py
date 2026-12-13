@@ -68,8 +68,8 @@ if TYPE_CHECKING:
     from mcp.server.mcpserver import Context, MCPServer
     from typing_extensions import TypedDict
 else:
-    # pydantic, which the MCP SDK brings together with typing_extensions, refuses
-    # typing.TypedDict on Python 3.11. Without the extra weft[mcp], neither is installed.
+    # pydantic refuses typing.TypedDict on Python 3.11, and depends on
+    # typing_extensions, so a process that serves the tools takes the first import.
     try:
         from typing_extensions import TypedDict
     except ImportError:

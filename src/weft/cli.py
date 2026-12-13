@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -614,7 +615,8 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
 
     The check is the one the MCP service's ``check`` tool runs
     (``weft.service.check``). The status is 0 when it passes and 1 when it
-    finds anything, in a source the paths select or in another.
+    finds anything, in a source the paths select or in another. When every
+    finding is in another source, a line on standard error names those sources.
 
     Raises:
         CommandError: As :func:`served_project` states.
@@ -624,13 +626,16 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
     """
     from weft.service import check
 
-    checked = check(served_project(arguments), arguments.paths or None)
+    project = served_project(arguments)
+    checked = check(project, arguments.paths or None)
     status = 0 if checked["passed"] else FOUND
     if arguments.json:
         return Outcome(json.dumps(checked, indent=2), status)
     note_untracked(checked["untracked"])
     if not checked["passed"] and not checked["findings"]:
-        print("weft: the findings are in sources outside the paths given", file=sys.stderr)
+        elsewhere = sorted({finding["span"]["path"] for finding in check(project)["findings"]})
+        named = f": {', '.join(elsewhere)}" if elsewhere else ""
+        print(f"weft: the findings are in sources outside the paths given{named}", file=sys.stderr)
     return Outcome(render_check(checked), status)
 
 
@@ -639,7 +644,9 @@ def render_validation(validated: Validation, ref: str | None) -> str:
 
     The first line names what was validated and whether it passed. The
     results follow by severity, each with its focus element by the name
-    ``weft.service.element_label`` gives, its message, and its shape.
+    ``weft.service.element_label`` gives, its message, and its shape when the
+    shape has an IRI. The Info results follow as holonic words them, and the
+    last line counts the typed nodes no shape targets.
     """
     from weft.service import SEVERITIES, WORKING_TREE, element_label
 
@@ -657,8 +664,8 @@ def render_validation(validated: Validation, ref: str | None) -> str:
             focus = result["focus_node"]
             label = "no focus node" if focus is None else element_label(validated.normative, focus)
             lines.append(f"  {label}: {one_line(result['message'])}")
-            lines.append(f"    shape: {result['shape']}")
-            for detail, value in (("path", result["path"]), ("value", result["value"])):
+            for detail in ("shape", "path", "value"):
+                value = result[detail]
                 if value is not None:
                     lines.append(f"    {detail}: {one_line(value)}")
     if output["infos"]:
@@ -667,8 +674,8 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     untargeted = output["untargeted"]
     if untargeted["count"]:
         lines.append(
-            f"{untargeted['severity']}: {untargeted['count']} typed nodes are the target of "
-            "no shape"
+            f"Untargeted nodes ({untargeted['severity']}): {untargeted['count']} typed nodes "
+            "are the target of no shape"
         )
     return "\n".join(lines)
 
@@ -701,12 +708,23 @@ def current_branch(directory: Path) -> str:
     """Return the name of the branch ``HEAD`` names in the working tree that holds ``directory``.
 
     Raises:
-        CommandError: ``directory`` is not in a git working tree, or ``HEAD``
-            names no branch.
+        CommandError: ``directory`` is not in a git working tree, and the
+            message names ``git init`` unless ``directory`` is in a bare
+            repository or a repository's own directory; or ``HEAD`` names no
+            branch.
     """
     try:
         top_level(directory)
     except RefError as error:
+        try:
+            inside = git(directory, "rev-parse", "--is-inside-git-dir").strip() == b"true"
+        except RefError:
+            inside = False
+        if inside:
+            raise CommandError(
+                f"{directory} is inside a git repository's own directory or a bare "
+                "repository, which has no working tree"
+            ) from error
         raise CommandError(
             f"{directory} is not in a git working tree; run git init first"
         ) from error
@@ -718,13 +736,18 @@ def current_branch(directory: Path) -> str:
         ) from error
 
 
+SCP_LIKE_REMOTE = re.compile(r"(?P<host>[^/:@\s]+@[^/:\s]+):(?P<path>[^/\s][^\s]*)")
+"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI."""
+
+
 def run_init(arguments: argparse.Namespace) -> str:
     """Write ``weft.toml`` in the working directory, and return what ``weft init`` prints.
 
     Raises:
         CommandError: The error holds each of: the file exists, the working
             directory is not in a git working tree or ``HEAD`` names no
-            branch, and a value ``weft.settings.initial_configuration`` refuses.
+            branch, the repository is given as ``user@host:path``, and a
+            value ``weft.settings.initial_configuration`` refuses.
         OSError: The file cannot be written.
     """
     directory = Path.cwd()
@@ -733,11 +756,19 @@ def run_init(arguments: argparse.Namespace) -> str:
     if target.exists():
         checks.problems.append(f"{target} exists; weft init does not write over it")
     branch = checks.attempt(lambda: current_branch(directory))
+    repository = arguments.repository
+    remote = SCP_LIKE_REMOTE.fullmatch(repository)
+    if remote is not None:
+        repository = f"ssh://{remote['host']}/{remote['path']}"
+        checks.problems.append(
+            f"--repository {arguments.repository} is git's short form of an SSH remote and "
+            f"not an IRI; give {repository} or the https:// form"
+        )
     sources = arguments.sources or DEFAULT_SOURCES
     text = checks.attempt(
         lambda: initial_configuration(
             arguments.base,
-            arguments.repository,
+            repository,
             sources,
             arguments.profile,
             branch or "main",
@@ -796,13 +827,28 @@ def reported_failures() -> tuple[type[Exception], ...]:
     return (ValueError, ToolkitError, sysmlv2.Error)
 
 
+BINDINGS = "sysmlv2"
+"""The import name of sysml-toolkit's Python bindings."""
+
+
+def unnamed_failure(error: Exception) -> str:
+    """Return the problem :func:`main` writes for an exception it does not name."""
+    if isinstance(error, ModuleNotFoundError) and error.name == BINDINGS:
+        return (
+            f"the sysml-toolkit bindings (the Python package {BINDINGS}) are not installed; "
+            "build and install them with scripts/build_toolkit.py --install in a checkout of Weft"
+        )
+    return f"{type(error).__name__}: {error}"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``weft`` command.
 
     Returns:
         The status the subcommand's outcome gives, 0 otherwise; and when the
-        subcommand cannot run, its status in :data:`FAILURE`, or 1. The error
-        is written to standard error, one line per problem.
+        subcommand cannot run, whatever exception it raises, its status in
+        :data:`FAILURE`, or 1. The error is written to standard error, one
+        line per problem, and no traceback is written.
     """
     arguments = parser().parse_args(argv)
     try:
@@ -814,6 +860,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         problems = error.problems
     except reported_failures() as error:
         problems = [str(error)]
+    except Exception as error:
+        problems = [unnamed_failure(error)]
     else:
         outcome = Outcome(ran) if isinstance(ran, str) else ran
         if outcome.output:

@@ -26,11 +26,11 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from holonic import HolonicDataset
-from rdflib import Graph, URIRef, Variable
+from rdflib import Graph, Literal, URIRef, Variable
 from rdflib.term import Node
 
 from weft.configuration import RecordedRef
-from weft.holons import model_holon, version_holon
+from weft.holons import WorkingTreeConfiguration, model_holon, version_holon
 from weft.projection import prepared
 from weft.vocabulary import MODEL, PROJECTION, TEST
 
@@ -219,6 +219,12 @@ class Report(NamedTuple):
     """As in ``Analysis``."""
     gaps: tuple[Gap, ...]
     """As in ``Analysis``."""
+    configuration_commit: str | None = None
+    """The commit whose ``weft.toml`` the ref was derived with, or ``None`` when its
+    commit holds none."""
+    working_tree: WorkingTreeConfiguration | None = None
+    """The working tree's ``weft.toml``, when the ref's configuration or its ``[model]``
+    settings were read from it, as the version holon's context records it."""
 
 
 class Change(NamedTuple):
@@ -536,13 +542,47 @@ def ref_graph(dataset: HolonicDataset, base: str, ref: RecordedRef) -> tuple[Gra
     return graph, "" if commit is None else str(commit), sorted(names)
 
 
+def configuration_origin(
+    dataset: HolonicDataset, base: str, ref: RecordedRef
+) -> tuple[str | None, WorkingTreeConfiguration | None]:
+    """Return where the context of the version holon of ``ref`` says its configuration came from.
+
+    Returns:
+        The value of ``mdl:configurationCommit``, or ``None`` when the context
+        holds none; and the working tree's ``weft.toml`` as the context
+        records it, or ``None`` when the context does not record
+        ``mdl:configuredFromWorkingTree``.
+
+    Raises:
+        ValueError: The dataset holds no version holon for ``ref``.
+    """
+    version = URIRef(version_holon(base, ref))
+    holon = dataset.get_holon(str(version))
+    if holon is None:
+        raise ValueError(f"the dataset holds no version holon for {ref.full_name}")
+    context = Graph()
+    for graph_iri in holon.context_graphs:
+        context += dataset.backend.get_graph(graph_iri)
+    commit = context.value(version, MODEL.configurationCommit)
+    blob = context.value(version, MODEL.configurationBlob)
+    if blob is None:
+        return None if commit is None else str(commit), None
+    head = context.value(version, MODEL.workingTreeHead)
+    same = (version, MODEL.configurationDiffersFromHead, Literal(False)) in context
+    working_tree = WorkingTreeConfiguration(
+        str(blob), None if head is None else str(head), not same
+    )
+    return None if commit is None else str(commit), working_tree
+
+
 def report(dataset: HolonicDataset, base: str, ref: RecordedRef) -> Report:
     """Return the traceability matrix, the component sections, and the gap analysis of ``ref``.
 
     The arguments and errors are those of :func:`ref_graph`.
     """
     graph, commit, sources = ref_graph(dataset, base, ref)
-    return Report(ref.full_name, commit, tuple(sources), *analyze(graph))
+    origin = configuration_origin(dataset, base, ref)
+    return Report(ref.full_name, commit, tuple(sources), *analyze(graph), *origin)
 
 
 def cells(row: Row) -> dict[str, tuple[str, ...]]:
@@ -649,13 +689,41 @@ def table(headings: Iterable[str]) -> list[str]:
     return ["| " + " | ".join(headings) + " |", "|---" * len(headings) + "|"]
 
 
+def working_tree_note(report: Report, of: str = "") -> str:
+    """Return the sentence, with a leading space, that states what of ``report``'s ref was
+    read from the working tree's ``weft.toml``, or the empty string when nothing was.
+
+    Args:
+        report: The report of one ref.
+        of: Text that names the ref after the sentence's subject, with a leading space.
+    """
+    file = report.working_tree
+    if file is None:
+        return ""
+    if report.configuration_commit is None:
+        subject = f"The configuration{of} was"
+    else:
+        subject = f"The `[model]` settings{of} were"
+    if file.head is None:
+        head = "with no commit at `HEAD`"
+    elif file.differs_from_head:
+        head = f"which `HEAD` (`{file.head}`) does not hold"
+    else:
+        head = f"as `HEAD` (`{file.head}`) holds it"
+    return f" {subject} read from the working tree's `weft.toml`, object id `{file.blob}`, {head}."
+
+
 def render_report(report: Report) -> str:
-    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown."""
+    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
+
+    The line under the title names the ref's commit, then what the ref was
+    derived with that its commit does not hold (:func:`working_tree_note`).
+    """
     sources = ", ".join(report.sources) or "none"
     lines = [
         f"# Traceability of {report.ref}",
         "",
-        f"Commit `{report.commit}`. Source holons: {sources}.",
+        f"Commit `{report.commit}`.{working_tree_note(report)} Source holons: {sources}.",
         "",
         "## Traceability matrix",
         "",
@@ -701,7 +769,9 @@ def render_comparison(comparison: Comparison) -> str:
     lines = [
         f"# Comparison of {base.ref} with {other.ref}",
         "",
-        f"From commit `{base.commit}` to commit `{other.commit}`.",
+        f"From commit `{base.commit}` to commit `{other.commit}`."
+        + working_tree_note(base, f" of {base.ref}")
+        + working_tree_note(other, f" of {other.ref}"),
         "",
         "## Requirements",
         "",

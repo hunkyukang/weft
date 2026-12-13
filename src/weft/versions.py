@@ -511,6 +511,27 @@ def derive_versions(
     ]
 
 
+def settled_model(
+    own: Configuration | None,
+    root: Path,
+    commit: str,
+    selection: Selection,
+    configuration: Configuration,
+    configuration_file: str | Path,
+) -> ModelSettings:
+    """Return the model settings of :func:`model_at`, given ``own``, the configuration at
+    ``commit`` as :func:`configuration_at` returns it.
+
+    Raises:
+        weft.configuration.ConfigurationError: As :func:`model_at` states.
+        weft.refs.RefError: ``configuration_file`` is refused as
+            :func:`configuration_path` states.
+    """
+    if own is None or own.model is None:
+        return selection.over(configuration.model, str(configuration_file))
+    return selection.over(own.model, f"{commit}:{configuration_path(root, configuration_file)}")
+
+
 def model_at(
     root: Path,
     commit: str,
@@ -543,9 +564,7 @@ def model_at(
             read at ``commit``.
     """
     own = configuration_at(root, commit, configuration_file)
-    if own is None or own.model is None:
-        return selection.over(configuration.model, str(configuration_file))
-    return selection.over(own.model, f"{commit}:{configuration_path(root, configuration_file)}")
+    return settled_model(own, root, commit, selection, configuration, configuration_file)
 
 
 def derive_ref(
@@ -562,6 +581,10 @@ def derive_ref(
     The settings are those :func:`model_at` returns. The version is the one
     :func:`derive_version` returns for those sources and the packaged library
     packages those settings use.
+    When ``commit`` holds a configuration file with no ``[model]`` table and a
+    setting is taken from the ``[model]`` table of ``configuration``, the
+    version also records the working tree's configuration file as
+    :func:`working_tree_configuration` identifies it.
 
     Args:
         root: The project's root directory, inside a git working tree.
@@ -583,8 +606,9 @@ def derive_ref(
         weft.toolkit.ToolkitError: As :func:`derive_version` states.
         weft.normative.DerivationError: As :func:`derive_version` states.
     """
-    model = model_at(root, commit, selection, configuration, configuration_file)
-    return derive_version(
+    own = configuration_at(root, commit, configuration_file)
+    model = settled_model(own, root, commit, selection, configuration, configuration_file)
+    version = derive_version(
         root,
         ref,
         commit,
@@ -595,6 +619,15 @@ def derive_ref(
         packaged_sources(model),
         library_configurations(model),
     )
+    reads_working_tree_table = (
+        own is not None
+        and own.model is None
+        and configuration.model is not None
+        and (selection.sources is None or selection.profile is None)
+    )
+    if not reads_working_tree_table:
+        return version
+    return version._replace(working_tree=working_tree_configuration(root, configuration_file))
 
 
 def derive_refs(
