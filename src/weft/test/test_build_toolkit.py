@@ -295,6 +295,9 @@ def test_a_build_with_no_patch_says_so_in_the_wheel(build):
     assert not any(command[:2] == ["git", "apply"] for command, _ in build.commands)
     notice = build.licenses()["MODIFICATIONS.txt"].decode("utf-8")
     assert f"at commit {TOOLKIT_PIN}" in notice
+    assert "built that source without changing it." in notice
+    assert "changed that source" not in notice
+    assert "modified build" not in notice
     assert notice.endswith("\nNo patch was applied.\n")
 
 
@@ -325,6 +328,7 @@ def test_the_built_wheel_carries_each_crates_license_files(build):
     assert not any("README" in name or "sysmlv2-model" in name for name in licenses)
     index = licenses["THIRD-PARTY.txt"].decode("utf-8")
     assert index.startswith("The crates listed below are those the wheel's SBOM names.")
+    assert "this wheel is compiled from some of them," in index
     assert "crates compiled only for other targets" in index
     assert "leftpad 1.2.0: MIT\n" in index
     assert "sha1 1.2.0: BSD-3-Clause\n" in index

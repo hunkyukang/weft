@@ -165,6 +165,17 @@ def crate_directories(source: Path) -> dict[tuple[str, str], Path | None]:
 
 def modification_notice(toolkit: str, patches: list[Path]) -> str:
     """Return the notice that states which commit the wheel was built from and what was changed."""
+    if not patches:
+        return (
+            "This wheel is a build of sysml-toolkit, whose license is in the file LICENSE beside\n"
+            "this one.\n"
+            "\n"
+            f"Source: {REPOSITORY} at commit {toolkit}.\n"
+            "\n"
+            "Weft (https://github.com/zwelz3/weft) built that source without changing it.\n"
+            "\n"
+            "No patch was applied.\n"
+        )
     lines = [
         "This wheel is a modified build of sysml-toolkit, whose license is in the file LICENSE",
         "beside this one.",
@@ -176,8 +187,6 @@ def modification_notice(toolkit: str, patches: list[Path]) -> str:
         "they were applied. Each patch changed the files listed under it. No other file of",
         "the source was changed.",
     ]
-    if not patches:
-        lines += ["", "No patch was applied."]
     for patch in patches:
         content = patch.read_bytes()
         changed = sorted(
@@ -200,11 +209,11 @@ def third_party_notices(
     """
     index = [
         "The crates listed below are those the wheel's SBOM names. The extension module in",
-        "this wheel is compiled from them, and the SBOM also names crates used only while",
-        "building and crates compiled only for other targets. Each line gives a crate, its",
-        "version, and the license its package declares. The license files of each crate that",
-        "is not part of sysml-toolkit are in the directory third-party, under the crate's name",
-        "and version.",
+        "this wheel is compiled from some of them, and the SBOM also names crates used only",
+        "while building and crates compiled only for other targets. Each line gives a crate,",
+        "its version, and the license its package declares. The license files of each crate",
+        "that is not part of sysml-toolkit are in the directory third-party, under the crate's",
+        "name and version.",
         "",
     ]
     files: dict[str, bytes] = {}
