@@ -234,6 +234,16 @@ def test_the_build_fetches_the_pinned_commit_and_checks_the_library_pin(build):
     assert build.position("git", "checkout") < build.position("maturin")
 
 
+def test_an_existing_checkout_is_moved_to_the_fetched_commit(build):
+    (build.source / ".git").mkdir(parents=True)
+    assert build.main() == 0
+    assert not any(command[:2] == ["git", "init"] for command, _ in build.commands)
+    checked_out, cwd = build.commands[build.position("git", "checkout")]
+    assert checked_out == ["git", "checkout", "-q", "--force", "FETCH_HEAD"]
+    assert cwd == build.source
+    assert build.position("git", "fetch") + 1 == build.position("git", "checkout")
+
+
 def test_a_library_submodule_at_another_commit_stops_the_build(build):
     build.library = "c" * 40
     with pytest.raises(SystemExit) as exit_info:
