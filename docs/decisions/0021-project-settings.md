@@ -132,7 +132,7 @@ Each choice states the default this record takes and its alternative. The mainta
 - `weft check` and `weft validate` ([zwelz3/weft#44](https://github.com/zwelz3/weft/issues/44)) take the project options this record makes optional.
 - A term in a version holon's context for a ref whose model settings came from the working tree while its configuration came from its commit (choice 3). It is an additive contract increment.
 - Decision [0019](0019-mbse-guide-extension.md) adds the start-up option `--guide` beside `--profile`, and the option is not built yet. The record that builds it decides whether the `[model]` table gains a matching `guide` key.
-- The repository's own models do not state a `[model]` table yet. `models/fprime-comccsds/weft.toml` is below its root and waits on choice 5.
+- `models/profile-corpus/weft.toml` states a `[model]` table, and a test checks the corpus with no option (AGENTS.md rule 8). `models/fprime-comccsds/weft.toml` is below its root, states no table, and waits on choice 5.
 
 ## Alternatives considered
 

@@ -25,9 +25,11 @@ import jsonschema  # noqa: E402
 
 from weft import profile, service  # noqa: E402
 from weft.cli import main  # noqa: E402
+from weft.configuration import ModelSettings  # noqa: E402
 from weft.normative import DerivationError, element_iris  # noqa: E402
 from weft.refs import RefError, sources_at  # noqa: E402
 from weft.service import Project, mapped, server  # noqa: E402
+from weft.settings import read_project  # noqa: E402
 from weft.test._checkout import ROOT, needs_checkout  # noqa: E402
 from weft.test._fprime import (  # noqa: E402
     FPRIME_CAPTURE_COMMIT,
@@ -2515,3 +2517,10 @@ def test_validate_reads_a_ref_with_the_model_table_of_its_commit(tmp_path, libra
     assert foci(committed, METHOD_MESSAGE) == {f"{SERVICE_BASE}requirement/R-2"}
     overridden = Project(project.root, project.configuration_file, ("other/*.sysml",), library)
     assert foci(output(overridden, "validate", {"ref": "main"}), METHOD_MESSAGE) == set()
+
+
+def test_the_corpus_states_its_model_settings_and_checks_without_options(corpus):
+    assert read_project(corpus.configuration_file)[1] == ModelSettings(("*.sysml",), True)
+    project = Project(corpus.root, corpus.configuration_file, None, corpus.library, None)
+    assert service.read_working_tree(project) == service.read_working_tree(corpus)
+    assert output(project, "check")["passed"] is True

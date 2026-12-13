@@ -1,6 +1,10 @@
 [project]
 base = "https://example.org/weft/profile-corpus/"
 
+[model]
+sources = ["*.sysml"]
+profile = true
+
 [key-kind.issue]
 base = "https://github.com/zwelz3/weft/issues/"
 
