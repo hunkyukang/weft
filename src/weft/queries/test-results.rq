@@ -1,0 +1,19 @@
+# Question: what is each result of each test, and which commit did its run test?
+# (Traceability matrix, tests.)
+# Expected columns: ?test ?result ?outcome ?commit ?started
+#   ?started is unbound for a result whose report gives no start time with a
+#   UTC offset.
+#
+# Test report source holon (Adapters): tst:resultOf, tst:outcome, tst:ranAt,
+# tst:startedAt.
+
+PREFIX tst: <https://example.org/weft/test-vocab#>
+
+SELECT ?test ?result ?outcome ?commit ?started
+WHERE {
+  ?result tst:resultOf ?test ;
+      tst:outcome ?outcome ;
+      tst:ranAt ?commit .
+  OPTIONAL { ?result tst:startedAt ?started }
+}
+ORDER BY ?test ?result
