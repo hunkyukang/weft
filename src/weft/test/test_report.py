@@ -354,6 +354,25 @@ def test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps(
     assert by_kind(fixture_analysis.gaps) == FIXTURE_GAPS
 
 
+def test_every_issue_of_a_requirement_is_closed_for_it_to_be_listed_whatever_the_reason(
+    fixture_graph, synchronized_analysis
+):
+    text = (GAPS / "issues.csv").read_text(encoding="utf-8")
+    declined = text.replace("3,closed,completed,", "3,closed,not_planned,")
+    assert declined != text
+    configuration = read_configuration(GAPS / CONFIGURATION_FILE)
+    graph = (
+        fixture_graph + read_issues(Document("issues.csv", declined.encode()), configuration).graph
+    )
+    assert by_kind(analyze(graph, issues_synchronized=True).gaps)["closed-issues"] == {"GAP-3"}
+    third = URIRef(row_of(synchronized_analysis.rows, "GAP-3").requirement.iri)
+    graph.add((third, TRACKED_BY, URIRef(f"{ISSUE}1")))
+    analysis = analyze(graph, issues_synchronized=True)
+    states = [link.state for link in row_of(analysis.rows, "GAP-3").issues]
+    assert states == ["open", "closed: not_planned"]
+    assert "closed-issues" not in by_kind(analysis.gaps)
+
+
 def test_a_snapshot_with_no_issue_leaves_every_issue_key_unsynchronized(fixture_graph):
     found = by_kind(analyze(fixture_graph, issues_synchronized=True).gaps)
     assert found["unsynchronized-issue"] == {
@@ -883,6 +902,50 @@ def test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_conf
     git(directory, "add", CONFIGURATION_FILE)
     assert main(report_arguments(directory, library)) == 0
     assert "Source holons: inventory." in capsys.readouterr().out
+
+
+def test_an_issue_snapshot_is_minted_with_the_bases_of_its_refs_configuration(
+    library, tmp_path, capsys
+):
+    directory = gap_repository(tmp_path)
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair the issue snapshot with main")
+    committed = (directory / CONFIGURATION_FILE).read_text(encoding="utf-8")
+    edited = committed.replace(ISSUE, "https://example.org/weft/elsewhere/issue/")
+    assert edited != committed
+    (directory / CONFIGURATION_FILE).write_text(edited, encoding="utf-8")
+    assert main(report_arguments(directory, library)) == 0
+    assert f"{ISSUE}1 (trackedBy, open)" in capsys.readouterr().out
+
+
+def test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    older = (GAPS / "issues.csv").read_text(encoding="utf-8")
+    older = older.replace(SYNCHRONIZED_AT, "2026-12-01T00:00:00Z")
+    older = older.replace("3,closed,completed,", "3,open,reopened,").replace(
+        ",false,2026-12-01T09:00:00Z", ",false,"
+    )
+    (directory / "older.csv").write_text(older, encoding="utf-8", newline="")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+            '\n[source.issues-older]\nadapter = "issues"\npath = "older.csv"\n'
+            'ref = "refs/heads/main"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair two issue snapshots with main")
+    assert main(report_arguments(directory, library)) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots paired with "
+        "refs/heads/main; a ref pairs with one issue snapshot, so that a report shows one "
+        "state of an issue\n"
+    )
 
 
 def test_weft_report_fails_on_a_source_file_it_cannot_read(library, tmp_path, capsys):

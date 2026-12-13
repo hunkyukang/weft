@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 
-from weft.configuration import Configuration
+from weft.configuration import Configuration, key_kind_setting
 from weft.normative import REQUIREMENT_METACLASSES, escape_name, resolve_key
 from weft.vocabulary import DICTIONARY, ISSUE, TEST, TOOLKIT_PROPERTY
 
@@ -72,10 +72,15 @@ ISSUE_COLUMNS = (
 SYNCHRONIZED_AT = "# synchronized-at: "
 """What the first line of an issue snapshot holds before the synchronization time."""
 
+SYNCHRONIZED_FROM = "# synchronized-from: "
+"""What the second line of an issue snapshot holds before the base of the IRIs of the
+issue system's issues."""
+
 ISSUE_STATES = ("open", "closed")
 BOOLEANS: Mapping[str, bool] = {"true": True, "false": False}
 UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 """A time as an issue snapshot holds it: UTC, to the second, with the suffix ``Z``."""
+UTC_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REPORT_ROOTS = ("testsuites", "testsuite")
@@ -131,7 +136,9 @@ class IssueSnapshot(NamedTuple):
     graph: Graph
     """The source holon's triples."""
     synchronized_at: str
-    """The synchronization time the snapshot records, as :data:`UTC_TIME` matches it."""
+    """The synchronization time the snapshot records, as :func:`utc_time` reads it."""
+    synchronized_from: str
+    """The issue system the snapshot records, as the base of the IRIs of its issues."""
 
 
 class SourceGraph(NamedTuple):
@@ -448,6 +455,29 @@ def read_test_results(
     return graph
 
 
+def utc_time(text: str) -> datetime | None:
+    """Return the time ``text`` gives, or ``None`` when it is not a time of an issue snapshot.
+
+    A time is one :data:`UTC_TIME` matches whose date and time of day exist.
+    """
+    if UTC_TIME.fullmatch(text) is None:
+        return None
+    try:
+        return datetime.strptime(text, UTC_TIME_FORMAT).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def labels(cell: str) -> list[str]:
+    """Return the label names a snapshot's ``labels`` cell holds.
+
+    The cell is one CSV record whose delimiter is ``;``, so a name that holds
+    ``;`` or ``"`` is quoted in it.
+    """
+    names = next(csv.reader([cell], delimiter=TAG_SEPARATOR), [])
+    return [name.strip() for name in names if name.strip()]
+
+
 def read_issues(path: Path | Document, configuration: Configuration) -> IssueSnapshot:
     """Read an issue snapshot into the graph of its source holon.
 
@@ -457,19 +487,24 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
 
     Args:
         path: A snapshot as ``weft sync issues`` writes it, or its contents:
-            a first line ``# synchronized-at: {time}``, then a CSV table with
-            the columns of :data:`ISSUE_COLUMNS`, whose ``labels`` are
-            separated by ``;``. A snapshot with no data row is one of an issue
+            a first line ``# synchronized-at: {time}``, a second line
+            ``# synchronized-from: {base}``, which names the issue system by
+            the base of the IRIs of its issues, then a CSV table with
+            the columns of :data:`ISSUE_COLUMNS`, whose ``labels`` cell is
+            read by :func:`labels`. A snapshot with no data row is one of an issue
             system that holds no issue.
         configuration: The project's configuration, which gives the ``issue`` base.
 
     Returns:
-        The graph, and the synchronization time.
+        The graph, the synchronization time, and the issue system.
 
     Raises:
         AdapterError: The snapshot is not UTF-8, has no first line that gives
-            a time :data:`UTC_TIME` matches, or lacks a column or names one
-            more than once; or a row has a number that is not ASCII digits, a
+            a time :func:`utc_time` reads, has no second line that names an
+            issue system, names another issue system than the one whose
+            issues the configuration's ``issue`` base identifies, or lacks a
+            column or names one more than once; or a row has a number that is
+            not ASCII digits, a
             state other than ``open`` and ``closed``, a ``pull_request`` other
             than ``true`` and ``false``, a ``closed_at`` that is not such a
             time, or the number of an earlier row.
@@ -477,20 +512,34 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
         OSError: The file cannot be read.
     """
     snapshot = document(path)
-    first, _, table = snapshot.data.removeprefix(b"\xef\xbb\xbf").partition(b"\n")
+    first, _, rest = snapshot.data.removeprefix(b"\xef\xbb\xbf").partition(b"\n")
+    second, _, table = rest.partition(b"\n")
     try:
-        heading = first.decode("utf-8").strip()
+        heading, origin = first.decode("utf-8").strip(), second.decode("utf-8").strip()
     except UnicodeDecodeError as error:
         raise AdapterError(f"{snapshot.name} is not UTF-8") from error
     synchronized_at = heading.removeprefix(SYNCHRONIZED_AT)
-    if not heading.startswith(SYNCHRONIZED_AT) or not UTC_TIME.fullmatch(synchronized_at):
+    if not heading.startswith(SYNCHRONIZED_AT) or utc_time(synchronized_at) is None:
         raise AdapterError(
             f"{snapshot.name}:1 is not {SYNCHRONIZED_AT!r} followed by a UTC time such as "
             "2026-12-13T08:30:00Z"
         )
+    synchronized_from = origin.removeprefix(SYNCHRONIZED_FROM)
+    if not origin.startswith(SYNCHRONIZED_FROM) or not synchronized_from:
+        raise AdapterError(
+            f"{snapshot.name}:2 is not {SYNCHRONIZED_FROM!r} followed by the base of the IRIs "
+            "of the issue system's issues, such as https://github.com/{owner}/{name}/issues/"
+        )
+    base = configuration.key_base(ISSUE_KIND)
+    if synchronized_from != base:
+        raise AdapterError(
+            f"{snapshot.name}:2 holds the issues of {synchronized_from}, and "
+            f"{key_kind_setting(ISSUE_KIND)} is {base}; a snapshot is read only under the "
+            "base of the issue system it was synchronized from"
+        )
     graph = new_graph("iss")
     for line, row in rows(Document(snapshot.name, table), ISSUE_COLUMNS, may_be_empty=True):
-        where = f"{snapshot.name}:{line + 1}"
+        where = f"{snapshot.name}:{line + 2}"
         number, state, closed_at = row["number"], row["state"], row["closed_at"]
         if not DIGITS.fullmatch(number):
             raise AdapterError(f"{where} has the number {number!r}, which is not ASCII digits")
@@ -501,7 +550,7 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
                 f"{where} has the pull_request {row['pull_request']!r}, not one of "
                 f"{sorted(BOOLEANS)}"
             )
-        if closed_at and not UTC_TIME.fullmatch(closed_at):
+        if closed_at and utc_time(closed_at) is None:
             raise AdapterError(f"{where} has the closed_at {closed_at!r}, which is not a UTC time")
         record = resolve_key(f"{ISSUE_KIND}:{int(number)}", configuration, where)
         refuse_repeated(graph, record, where)
@@ -514,6 +563,6 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
             graph.add((record, ISSUE.stateReason, Literal(row["state_reason"])))
         if closed_at:
             graph.add((record, ISSUE.closedAt, Literal(closed_at, datatype=XSD.dateTime)))
-        for name in filter(None, (name.strip() for name in row["labels"].split(TAG_SEPARATOR))):
+        for name in labels(row["labels"]):
             graph.add((record, ISSUE.label, Literal(name)))
-    return IssueSnapshot(graph, synchronized_at)
+    return IssueSnapshot(graph, synchronized_at, synchronized_from)

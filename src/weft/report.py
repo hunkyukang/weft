@@ -156,12 +156,12 @@ class Link(NamedTuple):
     """``trackedBy``, ``implementedBy``, or ``validatedBy`` for a trace link of the
     model, or ``tag`` for a test a test inventory tags with the requirement."""
     state: str | None = None
-    """An issue's state in the ref's issue snapshots: ``open``, or ``closed`` with its
-    state reason (``closed: completed``) when the snapshot gives one, or
-    ``not synchronized`` for an issue they do not hold. A test's state, its parts
-    separated by ``, ``: ``inventoried`` or ``not inventoried`` for a test a
-    ``validatedBy`` key names on a ref paired with a test inventory, and then, when
-    the model has a test report, each latest result of the test as
+    """An issue's state in the ref's issue snapshot: ``open`` or ``closed``, followed by
+    its state reason when the snapshot gives one (``closed: completed``,
+    ``open: reopened``), or ``not synchronized`` for an issue it does not hold. A
+    test's state, its parts separated by ``, ``: ``inventoried`` or ``not inventoried``
+    for a test a ``validatedBy`` key names on a ref paired with a test inventory, and
+    then, when the model has a test report, each latest result of the test as
     ``{outcome} at {commit}``, or ``no result``. ``None`` for a commit, and for an
     issue or a test with no such part."""
 

@@ -170,3 +170,11 @@ mdl:synchronizedAt
     rdfs:domain cga:Holon ;
     rdfs:range xsd:dateTime ;
     vs:term_status "draft" .
+
+mdl:synchronizedFrom
+    a owl:ObjectProperty ;
+    rdfs:isDefinedBy mdl: ;
+    rdfs:label "synchronized from" ;
+    rdfs:comment "The system outside git from which the state a source holon holds was read, in the source holon's context. An issue system is named by the base of the IRIs of its issues." ;
+    rdfs:domain cga:Holon ;
+    vs:term_status "draft" .

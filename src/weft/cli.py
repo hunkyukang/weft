@@ -9,8 +9,8 @@ JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools o
 the MCP service on a project's checkout over standard input and output (decision
 0017); it needs the extra ``weft[mcp]``. Neither makes a network request.
 ``weft sync issues`` reads the state of the project's issues from GitHub and
-writes it as a snapshot file into the checkout (R5.4); it is the one command
-that makes a network request.
+writes it as a snapshot file into the checkout (R5.4); it is a command that
+makes network requests, and validation and reports make none.
 """
 
 from __future__ import annotations
@@ -90,8 +90,9 @@ def add_sync_command(commands: Any) -> None:
         "sync",
         help="write a snapshot of the project's issues into the checkout",
         description=(
-            "Read the state of every issue and pull request of project.repository from "
-            "GitHub's REST API, and write it to the path of each [source.<name>] table "
+            "Read the state of every issue and pull request of the repository on github.com "
+            'whose issues key-kind."issue".base names (https://github.com/{owner}/{name}/issues/) '
+            "from GitHub's REST API, and write it to the path of each [source.<name>] table "
             'whose adapter is "issues" and that sets no "at". Sends the token of '
             "$GITHUB_TOKEN or $GH_TOKEN when one is set."
         ),
@@ -257,18 +258,20 @@ def run_sync(arguments: argparse.Namespace) -> str:
 
     The snapshot goes to the path, from the top level of the repository, of
     each ``[source.<name>]`` table of the file ``--configuration`` names whose
-    adapter is ``issues`` and that names no ``at`` commit.
+    adapter is ``issues`` and that names no ``at`` commit. A file that cannot
+    be written whole keeps its earlier content.
 
     Raises:
         CommandError: ``--root`` is not in a git working tree, or no such
             table names a path.
         weft.configuration.ConfigurationError: The configuration is invalid or
-            names no repository.
-        weft.issues.SyncError: The repository is not on github.com, or GitHub
-            cannot be read.
+            sets no ``issue`` key-kind base.
+        weft.issues.SyncError: The ``issue`` key-kind base names no repository
+            on github.com, or GitHub cannot be read.
         OSError: A configuration file cannot be read, or a snapshot cannot be written.
     """
     from weft import issues
+    from weft.adapters import ISSUE_KIND
     from weft.refs import RefError, top_level
 
     libraries = [profile.CONFIGURATION] if arguments.profile else []
@@ -289,14 +292,20 @@ def run_sync(arguments: argparse.Namespace) -> str:
         top = top_level(arguments.root)
     except RefError as error:
         raise CommandError(str(error)) from error
-    repository = configuration.repository_iri()
-    found = issues.read_issues(repository, issues.token(os.environ))
-    synchronized_at = issues.utc_time(datetime.now(UTC))
-    snapshot = issues.render_snapshot(found, synchronized_at)
+    issue_base = configuration.key_base(ISSUE_KIND)
+    repository, _ = issues.repository(issue_base)
+    found = issues.read_issues(issue_base, issues.token(os.environ))
+    synchronized_at = issues.snapshot_time(datetime.now(UTC))
+    snapshot = issues.render_snapshot(found, synchronized_at, issue_base)
     for path in paths:
         target = top.joinpath(*path.split("/"))
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(snapshot, encoding="utf-8", newline="")
+        partial = target.with_name(f".{target.name}.partial")
+        try:
+            partial.write_text(snapshot, encoding="utf-8", newline="")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
     return (
         f"Wrote the state of {len(found)} issues of {repository} at {synchronized_at} "
         f"to {', '.join(paths)}"

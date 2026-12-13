@@ -1,4 +1,5 @@
 # synchronized-at: 2026-12-13T18:32:55Z
+# synchronized-from: https://github.com/zwelz3/weft/issues/
 number,state,state_reason,title,labels,pull_request,closed_at
 13,closed,completed,Spike: Kotar round trip for graphical edits (OQ11),blocked,false,2026-12-05T13:27:48Z
 15,open,,Choose the domain for Weft's own vocabulary,release-1.0,false,

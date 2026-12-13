@@ -303,12 +303,16 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R5.4 An issue adapter SHOULD read issue state from an issue system as a separate step that writes a source holon with its synchronization time, and validation and reports MUST NOT call it (OQ13).
   - priority: SHOULD
-  - implementation: verified
+  - implementation: in-progress
   - constrains: IssueAdapter
   - acceptance: Given a recorded issue export, when the adapter runs, then each issue's key, status, and resolution are in the source holon with the export's timestamp.
   - verifiedBy: src/weft/test/test_issues.py::test_a_synchronization_pages_through_every_issue_and_pull_request
   - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_writes_the_snapshot_the_configuration_names
   - verifiedBy: src/weft/test/test_issues.py::test_an_issue_is_minted_as_the_target_of_its_key_with_its_state
+  - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_reads_the_repository_whose_issues_the_issue_base_names
+  - verifiedBy: src/weft/test/test_issues.py::test_a_snapshot_is_refused_under_the_base_of_another_issue_system
+  - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_state
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref
   - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_snapshot_holds_the_issue_the_model_tracks_and_uses_every_issue_term
   - verifiedBy: src/weft/test/test_holons.py::test_an_issue_snapshots_source_holon_states_its_synchronization_time_in_its_context
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request

@@ -1,17 +1,20 @@
 """The issue synchronization and the issue adapter (docs/SPEC.md R5.4)."""
 
+import http.client
 import io
 import json
 import re
 import shutil
+import subprocess
 import urllib.error
 import urllib.request
 from email.message import Message
+from pathlib import Path
 
 import pytest
-from rdflib import OWL, RDF, RDFS, Literal, URIRef
+from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
 
-from weft import issues
+from weft import issues, profile
 from weft.adapters import AdapterError, Document, read_issues, read_test_inventory
 from weft.adapters import vocabulary as adapter_vocabulary
 from weft.cli import main
@@ -22,12 +25,16 @@ from weft.configuration import (
     ConfigurationError,
     read_configuration,
 )
+from weft.holons import build_holons, source_holon
 from weft.issues import Issue, Page, SyncError
 from weft.normative import resolve_key
+from weft.report import render_report, report
+from weft.sources import read_sources
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import FPRIME_CONFIGURATION, git
 from weft.test._model import CORPUS
-from weft.vocabulary import ISSUE, TEST, TOOLKIT_PROPERTY
+from weft.versions import derive_versions
+from weft.vocabulary import ISSUE, MODEL, TEST, TOOLKIT_PROPERTY
 
 REPOSITORY = "https://github.com/example/pump"
 FIRST_URL = "https://api.github.com/repos/example/pump/issues?state=all&per_page=100"
@@ -76,6 +83,7 @@ PAGES = {
     ),
 }
 SNAPSHOT = f"""# synchronized-at: {SYNCHRONIZED_AT}
+# synchronized-from: {BASE}
 number,state,state_reason,title,labels,pull_request,closed_at
 2,open,reopened,Issue 2,,false,
 5,closed,,Issue 5,,true,2026-11-30T10:00:00Z
@@ -91,38 +99,48 @@ def responses(pages, requests):
     return fetch
 
 
-def snapshot(*rows, first=f"# synchronized-at: {SYNCHRONIZED_AT}"):
-    lines = [first, "number,state,state_reason,title,labels,pull_request,closed_at", *rows]
+def snapshot(
+    *rows,
+    first=f"# synchronized-at: {SYNCHRONIZED_AT}",
+    second=f"# synchronized-from: {BASE}",
+    header="number,state,state_reason,title,labels,pull_request,closed_at",
+):
+    lines = [first, second, header, *rows]
     return Document("0123:issues.csv", ("\n".join(lines) + "\n").encode())
 
 
 def test_a_synchronization_pages_through_every_issue_and_pull_request():
     requests: list[tuple[str, str | None]] = []
-    found = issues.read_issues(REPOSITORY + ".git", "secret", responses(PAGES, requests))
+    found = issues.read_issues(BASE, "secret", responses(PAGES, requests))
     assert requests == [(FIRST_URL, "secret"), (SECOND_URL, "secret")]
     assert [read.number for read in found] == [2, 5, 7]
     assert found[1] == Issue(5, "closed", "", "Issue 5", (), True, "2026-11-30T10:00:00Z")
     assert found[2].labels == ("mass", "requirement")
-    assert issues.render_snapshot(found, SYNCHRONIZED_AT) == SNAPSHOT
+    assert issues.render_snapshot(found, SYNCHRONIZED_AT, BASE) == SNAPSHOT
 
 
 @pytest.mark.parametrize(
-    ("repository", "message"),
+    "base",
     [
-        (
-            "https://gitlab.example.org/pump/skid",
-            r"reads only GitHub's REST API for a repository on github\.com, and "
-            r"project\.repository is https://gitlab\.example\.org/pump/skid",
-        ),
-        ("https://github.com/example", r"not https://github\.com/\{owner\}/\{name\}"),
-        ("http://github.com/example/pump", r"not https://github\.com/\{owner\}/\{name\}"),
-        ("https://github.com/example/pump/issues", r"not https://github\.com/"),
+        "https://gitlab.example.org/pump/skid/issues/",
+        "https://github.com/example/issues/",
+        "http://github.com/example/pump/issues/",
+        "https://github.com/example/pump/",
+        "https://github.com/example/pump/issues",
+        "https://user:secret@github.com/example/pump/issues/",
+        "https://github.com:8443/example/pump/issues/",
+        "https://github.com/example/pump/issues/?state=open",
     ],
 )
-def test_a_repository_that_is_not_on_github_is_refused_naming_the_limitation(repository, message):
+def test_an_issue_base_that_names_no_repository_on_github_is_refused(base):
     requests: list[tuple[str, str | None]] = []
+    message = (
+        r"reads only GitHub's REST API, for the repository whose issues "
+        rf'key-kind\."issue"\.base names, and that base is {re.escape(base)}, not '
+        r"https://github\.com/\{owner\}/\{name\}/issues/$"
+    )
     with pytest.raises(SyncError, match=message):
-        issues.read_issues(repository, None, responses(PAGES, requests))
+        issues.read_issues(base, None, responses(PAGES, requests))
     assert requests == []
 
 
@@ -130,20 +148,23 @@ def test_a_repository_that_is_not_on_github_is_refused_naming_the_limitation(rep
     ("page", "message"),
     [
         (Page(b"[]", '<https://example.org/next>; rel="next"'), "which is not under https://api"),
+        (Page(b"[]", f'<{FIRST_URL}>; rel="next"'), "which was already read"),
         (Page(b"<html>", None), "did not answer with JSON"),
         (Page(b'{"message": "Not Found"}', None), "did not answer with a list of issues"),
         (Page(b'["text"]', None), "in place of an issue"),
         (Page(json.dumps([recorded(1, "merged")]).encode(), None), "not as GitHub's REST API"),
         (Page(json.dumps([recorded("1")]).encode(), None), "not as GitHub's REST API"),
         (
-            Page(json.dumps([recorded(1, labels=[{"name": "a;b"}])]).encode(), None),
-            "issue 1 carries the label 'a;b'",
+            Page(
+                json.dumps([recorded(1, "closed", closed_at="2026-02-30T13:27:48Z")]).encode(), None
+            ),
+            "not as GitHub's REST API",
         ),
     ],
 )
 def test_a_response_that_is_not_githubs_issue_list_fails(page, message):
     with pytest.raises(SyncError, match=message):
-        issues.read_issues(REPOSITORY, None, lambda url, token: page)
+        issues.read_issues(BASE, None, lambda url, token: page)
 
 
 def test_the_token_is_github_token_then_gh_token():
@@ -152,48 +173,92 @@ def test_the_token_is_github_token_then_gh_token():
     assert issues.token({}) is None
 
 
-def test_a_request_sends_the_token_and_reads_the_link_header(monkeypatch):
-    sent = []
+class Opener:
+    def __init__(self, answer):
+        self.answer = answer
+        self.sent = []
 
+    def open(self, request, timeout):
+        self.sent.append((request, timeout))
+        return self.answer(request)
+
+
+def test_a_request_sends_the_token_and_reads_the_link_header(monkeypatch):
     class Response(io.BytesIO):
         headers = {"Link": '<https://api.github.com/next>; rel="next"'}
 
-    def urlopen(request):
-        sent.append(request)
-        return Response(b"[]")
+    opener = Opener(lambda request: Response(b"[]"))
+    handlers = []
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    def build_opener(*given):
+        handlers.append(given)
+        return opener
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
     assert issues.request_page(FIRST_URL, "secret") == Page(
         b"[]", '<https://api.github.com/next>; rel="next"'
     )
     assert issues.request_page(FIRST_URL, None).body == b"[]"
-    assert sent[0].full_url == FIRST_URL
-    assert sent[0].get_header("Authorization") == "Bearer secret"
-    assert sent[1].get_header("Authorization") is None
-    assert sent[1].get_header("Accept") == "application/vnd.github+json"
+    assert handlers == [(issues.ApiRedirects,)] * 2
+    (first, timeout), (second, _) = opener.sent
+    assert timeout == issues.TIMEOUT_SECONDS
+    assert first.full_url == FIRST_URL
+    assert first.get_header("Authorization") == "Bearer secret"
+    assert second.get_header("Authorization") is None
+    assert second.get_header("Accept") == "application/vnd.github+json"
 
 
-def test_a_request_github_refuses_or_that_cannot_be_made_fails(monkeypatch):
-    def refused(request):
-        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
+def test_a_redirect_is_followed_only_under_githubs_rest_api():
+    request = urllib.request.Request(FIRST_URL, headers={"Authorization": "Bearer secret"})
+    moved = "https://api.github.com/repositories/1/issues?state=all&per_page=100"
+    followed = issues.ApiRedirects().redirect_request(request, None, 301, "Moved", {}, moved)
+    assert followed is not None
+    assert followed.full_url == moved
+    for elsewhere in ("http://evil.example/x", "https://api.github.com.evil.example/x"):
+        with pytest.raises(SyncError, match=rf"redirected {re.escape(FIRST_URL)} to {elsewhere}"):
+            issues.ApiRedirects().redirect_request(request, None, 302, "Found", {}, elsewhere)
 
-    monkeypatch.setattr(urllib.request, "urlopen", refused)
-    with pytest.raises(SyncError, match="GitHub answered 404 Not Found for .*; set GITHUB_TOKEN"):
-        issues.request_page(FIRST_URL, None)
-    with pytest.raises(SyncError, match=r"GitHub answered 404 Not Found for \S+$"):
-        issues.request_page(FIRST_URL, "secret")
 
-    def unreachable(request):
-        raise urllib.error.URLError("no route")
+def raising(error):
+    def answer(request):
+        raise error(request) if callable(error) else error
 
-    monkeypatch.setattr(urllib.request, "urlopen", unreachable)
-    with pytest.raises(SyncError, match="cannot be read: no route"):
-        issues.request_page(FIRST_URL, None)
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("error", "token", "message"),
+    [
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url, 404, "Not Found", Message(), None
+            ),
+            None,
+            "GitHub answered 404 Not Found for .*; set GITHUB_TOKEN",
+        ),
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url, 404, "Not Found", Message(), None
+            ),
+            "secret",
+            r"GitHub answered 404 Not Found for \S+$",
+        ),
+        (urllib.error.URLError("no route"), None, "cannot be read: no route"),
+        (TimeoutError("timed out"), None, "cannot be read: timed out"),
+        (http.client.IncompleteRead(b"["), None, r"cannot be read: IncompleteRead\(1 bytes read\)"),
+        (http.client.InvalidURL("nonnumeric port"), None, "cannot be read: nonnumeric port"),
+    ],
+)
+def test_a_request_github_refuses_or_that_cannot_be_made_fails(monkeypatch, error, token, message):
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *given: Opener(raising(error)))
+    with pytest.raises(SyncError, match=message):
+        issues.request_page(FIRST_URL, token)
 
 
 def test_an_issue_is_minted_as_the_target_of_its_key_with_its_state():
     read = read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), CONFIGURATION)
     assert read.synchronized_at == SYNCHRONIZED_AT
+    assert read.synchronized_from == BASE
     graph = read.graph
     assert set(graph.subjects(RDF.type, ISSUE.Issue)) == {
         resolve_key(f"issue:{number}", CONFIGURATION, "") for number in (2, 5, 7)
@@ -229,7 +294,19 @@ def test_a_snapshot_with_no_row_is_one_of_a_repository_with_no_issue():
     read = read_issues(snapshot(), CONFIGURATION)
     assert len(read.graph) == 0
     assert read.synchronized_at == SYNCHRONIZED_AT
-    assert issues.render_snapshot((), SYNCHRONIZED_AT).encode() == snapshot().data
+    assert issues.render_snapshot((), SYNCHRONIZED_AT, BASE).encode() == snapshot().data
+
+
+def test_a_label_that_holds_the_separator_or_a_quote_is_read_as_it_was_synchronized():
+    names = ["a;b", 'say "when"', "plain", "status: blocked"]
+    page = Page(json.dumps([recorded(1, labels=[{"name": name} for name in names])]).encode(), None)
+    found = issues.read_issues(BASE, None, lambda url, token: page)
+    rendered = issues.render_snapshot(found, SYNCHRONIZED_AT, BASE)
+    assert rendered.splitlines()[3] == (
+        '1,open,,Issue 1,"""a;b"";plain;""say """"when"""""";status: blocked",false,'
+    )
+    graph = read_issues(Document("0123:issues.csv", rendered.encode()), CONFIGURATION).graph
+    assert set(graph.objects(URIRef(f"{BASE}1"), ISSUE.label)) == set(map(Literal, names))
 
 
 def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
@@ -243,18 +320,23 @@ def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
         (snapshot(first="number,state"), r"^0123:issues\.csv:1 is not '# synchronized-at: '"),
         (snapshot(first="# synchronized-at: yesterday"), r"issues\.csv:1 is not"),
         (snapshot(first="# synchronized-at: 2026-12-13T08:30:00+01:00"), r"issues\.csv:1 is not"),
+        (snapshot(first="# synchronized-at: 2026-02-30T08:30:00Z"), r"issues\.csv:1 is not"),
+        (snapshot(first="# synchronized-at: 2026-12-13T08:30:60Z"), r"issues\.csv:1 is not"),
         (Document("0123:issues.csv", b"\xff\n"), r"issues\.csv is not UTF-8"),
+        (snapshot(second="number,state"), r"^0123:issues\.csv:2 is not '# synchronized-from: '"),
+        (snapshot(second="# synchronized-from: "), r"issues\.csv:2 is not"),
+        (snapshot(header="number"), "the header has no column state"),
+        (snapshot("x1,open,,T,,false,"), r"issues\.csv:4 has the number 'x1'"),
+        (snapshot("1,merged,,T,,false,"), r"issues\.csv:4 has the state 'merged'"),
+        (snapshot("1,open,,T,,no,"), r"issues\.csv:4 has the pull_request 'no'"),
+        (snapshot("1,closed,,T,,false,today"), r"issues\.csv:4 has the closed_at 'today'"),
         (
-            Document("0123:issues.csv", f"# synchronized-at: {SYNCHRONIZED_AT}\nnumber\n".encode()),
-            "the header has no column state",
+            snapshot("1,closed,,T,,false,2026-02-30T13:27:48Z"),
+            r"issues\.csv:4 has the closed_at '2026-02-30T13:27:48Z'",
         ),
-        (snapshot("x1,open,,T,,false,"), r"issues\.csv:3 has the number 'x1'"),
-        (snapshot("1,merged,,T,,false,"), r"issues\.csv:3 has the state 'merged'"),
-        (snapshot("1,open,,T,,no,"), r"issues\.csv:3 has the pull_request 'no'"),
-        (snapshot("1,closed,,T,,false,today"), r"issues\.csv:3 has the closed_at 'today'"),
         (
             snapshot("1,open,,T,,false,", "01,open,,T,,false,"),
-            r"issues\.csv:4 repeats the record https://github\.com/example/pump/issues/1$",
+            r"issues\.csv:5 repeats the record https://github\.com/example/pump/issues/1$",
         ),
     ],
 )
@@ -268,7 +350,7 @@ def test_an_issue_kind_without_a_base_names_the_setting():
         read_issues(snapshot("1,open,,T,,false,"), Configuration("https://example.org/p/"))
 
 
-def repository_with(tmp_path, tables, repository=REPOSITORY):
+def repository_with(tmp_path, tables, repository=REPOSITORY, base=BASE):
     if shutil.which("git") is None:
         pytest.skip("git is not on the path")
     top = tmp_path / "checkout"
@@ -277,7 +359,7 @@ def repository_with(tmp_path, tables, repository=REPOSITORY):
     git(top, "init", "-q")
     (project / CONFIGURATION_FILE).write_text(
         f'[project]\nbase = "https://example.org/pump/"\nrepository = "{repository}"\n\n'
-        f'[key-kind.issue]\nbase = "{BASE}"\n\n[branch.main]\ncurrent = true\n{tables}',
+        f'[key-kind.issue]\nbase = "{base}"\n\n[branch.main]\ncurrent = true\n{tables}',
         encoding="utf-8",
     )
     return top, project
@@ -302,15 +384,19 @@ adapter = "issues"
 path = "data/issues.csv"
 ref = "main"
 
+[branch.feature]
+
+[branch.fixed]
+
 [source.issues-feature]
 adapter = "issues"
 path = "data/issues.csv"
-ref = "refs/heads/main"
+ref = "refs/heads/feature"
 
 [source.issues-fixed]
 adapter = "issues"
 path = "data/fixed.csv"
-ref = "main"
+ref = "fixed"
 at = "0123456789abcdef0123456789abcdef01234567"
 """
 
@@ -329,16 +415,38 @@ def test_weft_sync_issues_writes_the_snapshot_the_configuration_names(
     time = written.splitlines()[0].removeprefix("# synchronized-at: ")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", time)
     assert written == SNAPSHOT.replace(SYNCHRONIZED_AT, time)
+    assert written.splitlines()[1] == f"# synchronized-from: {BASE}"
     assert not (top / "data" / "fixed.csv").exists()
     assert capsys.readouterr().out == (
         f"Wrote the state of 3 issues of {REPOSITORY} at {time} to data/issues.csv\n"
     )
     read = read_issues(top / "data" / "issues.csv", read_configuration(project / "weft.toml"))
-    assert read.synchronized_at == time
+    assert (read.synchronized_at, read.synchronized_from) == (time, BASE)
     assert len(set(read.graph.subjects(RDF.type, ISSUE.Issue))) == 3
 
 
-def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_a_github_repository(
+def test_a_snapshot_that_cannot_be_written_whole_keeps_its_earlier_content(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES)
+    target = top / "data" / "issues.csv"
+    target.parent.mkdir()
+    target.write_text("earlier", encoding="utf-8")
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, []))
+    write_text = Path.write_text
+
+    def interrupted(path, text, **keywords):
+        write_text(path, text[:20], **keywords)
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", interrupted)
+    assert main(sync_arguments(project)) == 1
+    assert "No space left on device" in capsys.readouterr().err
+    assert [path.name for path in target.parent.iterdir()] == ["issues.csv"]
+    assert target.read_text(encoding="utf-8") == "earlier"
+
+
+def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_an_issue_base_on_github(
     tmp_path, monkeypatch, capsys
 ):
     monkeypatch.setattr(issues, "request_page", responses({}, []))
@@ -347,13 +455,40 @@ def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_a_github_reposito
     assert 'names no snapshot to write: no [source.<name>] table has adapter = "issues"' in (
         capsys.readouterr().err
     )
-    gitlab = "https://gitlab.example.org/pump/skid"
-    _, project = repository_with(tmp_path / "gitlab", ISSUE_TABLES, gitlab)
+    gitlab = "https://gitlab.example.org/pump/skid/-/issues/"
+    _, project = repository_with(tmp_path / "gitlab", ISSUE_TABLES, base=gitlab)
     assert main(sync_arguments(project)) == 1
     assert capsys.readouterr().err == (
-        "weft: weft sync issues reads only GitHub's REST API for a repository on github.com, "
-        f"and project.repository is {gitlab}\n"
+        "weft: weft sync issues reads only GitHub's REST API, for the repository whose issues "
+        f'key-kind."issue".base names, and that base is {gitlab}, not '
+        "https://github.com/{owner}/{name}/issues/\n"
     )
+
+
+def test_weft_sync_issues_reads_the_repository_whose_issues_the_issue_base_names(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES, "https://github.com/example/skid")
+    requests: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, requests))
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    assert main(sync_arguments(project)) == 0
+    assert requests == [(FIRST_URL, None), (SECOND_URL, None)]
+    written = (top / "data" / "issues.csv").read_text(encoding="utf-8")
+    assert written.splitlines()[1] == f"# synchronized-from: {BASE}"
+    assert f"Wrote the state of 3 issues of {REPOSITORY} at " in capsys.readouterr().out
+
+
+def test_a_snapshot_is_refused_under_the_base_of_another_issue_system():
+    skid = "https://github.com/example/skid/issues/"
+    configuration = Configuration("https://example.org/pump/", {}, {"issue": skid})
+    message = (
+        rf"^0123:issues\.csv:2 holds the issues of {re.escape(BASE)}, and "
+        rf'key-kind\."issue"\.base is {re.escape(skid)}'
+    )
+    with pytest.raises(AdapterError, match=message):
+        read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), configuration)
 
 
 @needs_checkout
@@ -412,3 +547,45 @@ def test_the_corpus_inventory_tags_each_test_with_a_requirement_of_the_model(
         "skid.test_transfer.test_the_pump_starts": set(),
         "skid.test_transfer.test_transfer_rate": {"SYS-003", "SYS-004"},
     }
+
+
+@needs_checkout
+def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_state(
+    library, tmp_path
+):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    top = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--no-checkout", "--shared", str(ROOT), str(top)],
+        capture_output=True,
+        check=True,
+    )
+    git(top, "update-ref", "refs/heads/main", git(ROOT, "rev-parse", "HEAD"))
+    path = top / CORPUS.relative_to(ROOT) / CONFIGURATION_FILE
+    path.parent.mkdir(parents=True)
+    path.write_bytes(git(ROOT, "show", f"HEAD:{path.relative_to(top).as_posix()}").encode())
+    git(top, "add", path.relative_to(top).as_posix())
+    configuration = read_configuration(path, profile.CONFIGURATION)
+    patterns = [f"{CORPUS.relative_to(ROOT).as_posix()}/*.sysml"]
+    versions = derive_versions(
+        top, configuration, path, patterns, library, [profile.source()], [profile.CONFIGURATION]
+    )
+    dataset = build_holons(configuration, versions, read_sources(top, configuration, versions))
+    base = configuration.project_base()
+    holon = URIRef(source_holon(base, "issues-main"))
+    info = dataset.get_holon(str(holon))
+    assert info is not None
+    context = Graph()
+    for graph in info.context_graphs:
+        context += dataset.backend.get_graph(graph)
+    assert set(context.predicates(holon)) == {MODEL.synchronizedAt, MODEL.synchronizedFrom}
+    assert context.value(holon, MODEL.synchronizedFrom) == URIRef(configuration.key_base("issue"))
+    synchronized = context.value(holon, MODEL.synchronizedAt)
+    assert isinstance(synchronized, Literal)
+    assert synchronized.datatype == DATE_TIME
+    lines = render_report(report(dataset, base, configuration.current_ref())).splitlines()
+    time = synchronized.toPython().strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert f"Issue state as synchronized at `{time}` (source holon issues-main)." in lines
+    (row,) = [line for line in lines if line.startswith("| SYS-001 |")]
+    assert f"{configuration.key_base('issue')}21 (trackedBy, closed: completed)" in row
