@@ -70,12 +70,14 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         pytest.UsageError: A ``requirement`` marker has an argument that is
             not a string, or one that holds ``;``, which separates the
             identifiers of a row; or two collected tests have one identifier.
+            The message names both node IDs, each with its file's path when
+            the two node IDs are equal.
     """
     target = session.config.getoption("weft_inventory")
     if not target or hasattr(session.config, "workerinput"):
         return
     prefix = session.config.getoption("junitprefix", None)
-    tests: dict[str, tuple[str, str, set[str]]] = {}
+    tests: dict[str, tuple[str, Path, str, set[str]]] = {}
     for item in session.items:
         identifiers = {argument for marker in item.iter_markers(MARKER) for argument in marker.args}
         for identifier in identifiers:
@@ -85,16 +87,19 @@ def pytest_collection_finish(session: pytest.Session) -> None:
                     f"string without {SEPARATOR!r}"
                 )
         test = junit_identifier(item.nodeid, prefix)
+        named = item.nodeid
         if test in tests:
+            other, other_path = tests[test][0], tests[test][1]
+            if other == named:
+                other, named = f"{other} of {other_path}", f"{named} of {item.path}"
             raise pytest.UsageError(
-                f"{tests[test][0]} and {item.nodeid} have one identifier in pytest's JUnit "
-                f"XML, {test}"
+                f"{other} and {named} have one identifier in pytest's JUnit XML, {test}"
             )
-        tests[test] = (item.nodeid, item.nodeid.partition("::")[0], identifiers)
+        tests[test] = (named, item.path, item.nodeid.partition("::")[0], identifiers)
     path = Path(target)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as inventory:
         table = csv.writer(inventory, lineterminator="\n")
         table.writerow(COLUMNS)
-        for test, (_, file, identifiers) in sorted(tests.items()):
+        for test, (_, _, file, identifiers) in sorted(tests.items()):
             table.writerow([test, file, SEPARATOR.join(sorted(identifiers))])

@@ -274,6 +274,34 @@ def test_two_tests_with_one_junit_identifier_are_refused(tmp_path):
     assert not (tmp_path / "tests.csv").exists()
 
 
+def test_two_files_outside_the_root_directory_with_one_node_id_are_refused_by_path(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    for directory in ("first", "second"):
+        (tmp_path / directory).mkdir()
+        (tmp_path / directory / "test_p.py").write_text(
+            "def test_one():\n    pass\n", encoding="utf-8"
+        )
+    result = run_pytest(
+        root,
+        "--collect-only",
+        "-q",
+        "--rootdir=.",
+        "--import-mode=importlib",
+        "../first/test_p.py",
+        "../second/test_p.py",
+        "--weft-inventory=tests.csv",
+    )
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR, result.stdout + result.stderr
+    first, second = (tmp_path / name / "test_p.py" for name in ("first", "second"))
+    assert (
+        f"::test_one of {first} and ::test_one of {second} have one identifier in pytest's "
+        "JUnit XML, test_one"
+    ) in result.stderr
+    assert not (root / "tests.csv").exists()
+
+
 def test_without_the_option_the_plugin_registers_the_marker_and_writes_nothing(suite):
     before = sorted(path.name for path in suite.iterdir())
     result = run_pytest(suite, "--collect-only", "-q", "--strict-markers")
