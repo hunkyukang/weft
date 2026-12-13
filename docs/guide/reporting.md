@@ -91,4 +91,4 @@ wrote 6 pages of refs/heads/main to site/model
 | `views.md` | The PlantUML text of the tree, interconnection, state, action, sequence, and case views of sysml-toolkit, with one section for each view the model has content for |
 | `unpackaged.md` | The named elements no package owns, when the model has any |
 
-The pages hold no date and no commit hash, so a second run on an unchanged model writes the same files. `site/` is not tracked by git here. [Publishing model documentation](publishing-model-documentation.md) describes how a site includes the pages, committed or generated when the site is built.
+The pages hold no date and no commit hash, so a second run on an unchanged model writes the same files. A name, a short name, a trace key, and the text of a `doc` body are written as text on one line, here and by `weft report`: Markdown and HTML in them are shown as their characters and are not rendered. `site/` is not tracked by git here. [Publishing model documentation](publishing-model-documentation.md) describes how a site includes the pages, committed or generated when the site is built.

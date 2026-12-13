@@ -202,6 +202,7 @@ class Guide:
         self.monkeypatch.chdir(self.project)
         assert self.recipe is not None, "no console block before the first section"
         self.console(*self.recipe)
+        assert self.git("status", "--porcelain") == [], "the recipe leaves a change"
 
     def follow(self, page, sections=True):
         """Carry out the blocks of ``page``, or with ``sections`` false those before its
@@ -311,9 +312,9 @@ def test_the_documentation_of_the_guides_project_lists_its_elements_and_links(fi
         report.splitlines()
     )
     requirements = (model / "packages" / "ThermostatRequirements.md").read_text(encoding="utf-8")
-    (row,) = [line for line in requirements.splitlines() if line.startswith("| `holdTemperature`")]
+    (row,) = [line for line in requirements.splitlines() if line.startswith("| holdTemperature |")]
     for cell in (
-        "| RequirementUsage | `REQ-1` | TraceLinks |",
+        "| RequirementUsage | REQ-1 | TraceLinks |",
         "The thermostat shall hold the room within 1 K of the setpoint.",
         "method: test",
         "satisfied by: CMP-2",
@@ -326,12 +327,11 @@ def test_the_documentation_of_the_guides_project_lists_its_elements_and_links(fi
     architecture = (model / "packages" / "Thermostat.md").read_text(encoding="utf-8")
     rows = {line.split(" | ")[0]: line for line in architecture.splitlines()}
     assert (
-        "| PartUsage | `CMP-2` | Component | none | satisfies: REQ-1 |"
-        in (rows["| `Unit::controller`"])
+        "| PartUsage | CMP-2 | Component | none | satisfies: REQ-1 |" in rows["| Unit::controller"]
     )
-    assert "| InterfaceUsage | `IF-2` | Interface |" in rows["| `Unit::wiring`"]
-    assert "connected to Thermostat::Sensor::reading" in rows["| `Unit::wiring`"]
-    assert "connected to Thermostat::Controller::reading" in rows["| `Unit::wiring`"]
+    assert "| InterfaceUsage | IF-2 | Interface |" in rows["| Unit::wiring"]
+    assert "connected to Thermostat::Sensor::reading" in rows["| Unit::wiring"]
+    assert "connected to Thermostat::Controller::reading" in rows["| Unit::wiring"]
 
 
 def test_the_agent_configuration_starts_the_service_on_the_guides_project(finished, monkeypatch):
