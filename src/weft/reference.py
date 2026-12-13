@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from weft.configuration import CONFIGURATION_FILE, MODEL_TABLE, SCHEMA, Key, Table
-from weft.report import markdown_cell, table
+from weft.markdown import BLANK, Markup, page, table, table_row, trusted
 
 PRECEDENCE = (
     "## Precedence of command-line options",
@@ -40,21 +40,27 @@ def heading(described: Table) -> str:
     return f"[{described.name}]" if described.entry is None else f"[{described.name}.<name>]"
 
 
-def key_row(key: Key) -> str:
+def key_row(key: Key) -> Markup:
     """Return the row of the keys table that states ``key``."""
     stated = "none" if key.default is None else f"`{toml_value(key.default)}`"
     cells = [f"`{key.name}`", key.type, key.required, stated, key.description]
-    return "| " + " | ".join(markdown_cell([cell]) for cell in cells) + " |"
+    return table_row(trusted(cell.replace("|", "&#124;")) for cell in cells)
 
 
-def table_section(described: Table) -> list[str]:
+def table_section(described: Table) -> list[Markup]:
     """Return the section of the page that states one table and its keys."""
-    lines = [f"## `{heading(described)}`", "", described.description]
+    stated = described.description
     if described.entry is not None:
-        lines[-1] += f" One table per entry; `<name>` is {described.entry}."
-    lines += ["", *table(["Key", "Type", "Required", "Default", "Meaning"])]
-    lines += [key_row(key) for key in described.keys]
-    return [*lines, ""]
+        stated += f" One table per entry; `<name>` is {described.entry}."
+    return [
+        trusted(f"## `{heading(described)}`"),
+        BLANK,
+        trusted(stated),
+        BLANK,
+        *table(["Key", "Type", "Required", "Default", "Meaning"]),
+        *(key_row(key) for key in described.keys),
+        BLANK,
+    ]
 
 
 def configuration_reference() -> str:
@@ -62,19 +68,22 @@ def configuration_reference() -> str:
 
     The page has one section per table of ``weft.configuration.SCHEMA``, in
     its order, each with one row per key, and a section on the precedence of
-    command-line options over the ``[model]`` table.
+    command-line options over the ``[model]`` table. The schema's texts are
+    Markdown this package's source holds, and are written as they are.
     """
     lines = [
-        f"# `{CONFIGURATION_FILE}` reference",
-        "",
-        f"A project's `{CONFIGURATION_FILE}` is a TOML file. "
-        "Weft refuses a table or a key this page does not list, and reports every problem "
-        "of a file in one error. "
-        "This page is generated from `weft.configuration.SCHEMA`, which the reader checks "
-        "a file against.",
-        "",
+        trusted(f"# `{CONFIGURATION_FILE}` reference"),
+        BLANK,
+        trusted(
+            f"A project's `{CONFIGURATION_FILE}` is a TOML file. "
+            "Weft refuses a table or a key this page does not list, and reports every problem "
+            "of a file in one error. "
+            "This page is generated from `weft.configuration.SCHEMA`, which the reader checks "
+            "a file against."
+        ),
+        BLANK,
     ]
     for described in SCHEMA:
         lines += table_section(described)
-    lines += [*PRECEDENCE, ""]
-    return "\n".join(lines)
+    lines += [*(trusted(line) for line in PRECEDENCE), BLANK]
+    return page(lines)

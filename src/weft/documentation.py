@@ -28,16 +28,22 @@ from rdflib.term import Node
 
 from weft.configuration import Configuration
 from weft.holons import Version
-from weft.projection import prepared
-from weft.report import (
-    BACKTICKS,
-    GAP_KINDS,
-    Report,
-    inline_text,
-    markdown_cell,
-    render_report,
+from weft.markdown import (
+    BLANK,
+    Markup,
+    cell,
+    fenced,
+    joined,
+    link,
+    markup,
+    page,
+    page_link,
     table,
+    table_row,
+    text,
 )
+from weft.projection import prepared
+from weft.report import GAP_KINDS, Report, render_report
 
 QUERIES = Path(__file__).with_name("queries") / "documentation"
 """The directory of the documentation's SELECT queries, one ``.rq`` file per question."""
@@ -228,19 +234,6 @@ def read_model(graph: Graph) -> Model:
     )
 
 
-def link_cell(values: Sequence[str]) -> str:
-    """Return Markdown values, which may hold links, as one table cell, one value per line."""
-    return "<br>".join(value.replace("|", "\\|") for value in values) or "none"
-
-
-def code(text: str) -> str:
-    """Return ``text`` as a Markdown code span, whatever backticks it holds."""
-    longest = max((len(run) for run in BACKTICKS.findall(text)), default=0)
-    fence = "`" * (longest + 1)
-    padding = " " if text.startswith("`") or text.endswith("`") or not text.strip() else ""
-    return f"{fence}{padding}{text}{padding}{fence}"
-
-
 def key_label(iri: str, configuration: Configuration) -> str | None:
     """Return the trace key ``kind:identifier`` that resolves to ``iri``, if a key kind's
     base is a prefix of it; the kind with the longest such base.
@@ -253,7 +246,7 @@ def key_label(iri: str, configuration: Configuration) -> str | None:
     return None
 
 
-def target_text(target: Node, labels: Mapping[str, str], configuration: Configuration) -> str:
+def target_text(target: Node, labels: Mapping[str, str], configuration: Configuration) -> Markup:
     """Return the Markdown a link target is rendered as.
 
     An element of the model is its label, an IRI under a key kind's base is a
@@ -261,24 +254,21 @@ def target_text(target: Node, labels: Mapping[str, str], configuration: Configur
     other IRI is a link to itself.
     """
     if not isinstance(target, URIRef):
-        return inline_text(str(target))
+        return text(target)
     iri = str(target)
     if iri in labels:
-        return inline_text(labels[iri])
-    text = inline_text(key_label(iri, configuration) or iri)
-    text = text.replace("[", "\\[").replace("]", "\\]")
-    destination = iri.replace("<", "%3C").replace(">", "%3E")
-    return f"[{text}](<{destination}>)"
+        return text(labels[iri])
+    return link(key_label(iri, configuration) or iri, iri)
 
 
 def end_text(end: End) -> str:
     """Return the text one end of an interface is rendered as."""
-    text = f"end {end.name}"
+    stated = f"end {end.name}"
     if end.type is not None:
-        text += f": {end.type}"
+        stated += f": {end.type}"
     if end.connected is not None:
-        text += f", connected to {end.connected}"
-    return inline_text(text)
+        stated += f", connected to {end.connected}"
+    return stated
 
 
 def file_names(packages: Mapping[str, str]) -> dict[str, str]:
@@ -313,32 +303,41 @@ def element_table(
     model: Model,
     labels: Mapping[str, str],
     configuration: Configuration,
-) -> list[str]:
+) -> list[Markup]:
     """Return the lines of the table that lists ``members``, each named relative to the
     qualified name ``owner`` when one is given.
     """
     lines = table(["Element", "Kind", "Short name", "Metadata", "Documentation", "Links"])
     for element in members:
         found = model.links.get(element.iri, {})
-        links = [
-            f"{relation}: "
-            + ", ".join(
-                sorted(target_text(target, labels, configuration) for target in found[relation])
+        links: list[object] = [
+            markup(
+                "{}: {}",
+                relation,
+                joined(
+                    ", ",
+                    sorted(
+                        target_text(target, labels, configuration) for target in found[relation]
+                    ),
+                ),
             )
             for relation in RELATIONS
             if relation in found
         ]
         links += [end_text(end) for end in model.ends.get(element.iri, ())]
         name = element.qualified_name if owner is None else relative_name(element, owner)
-        cells = [
-            code(name).replace("|", "\\|"),
-            element.kind,
-            "none" if element.short_name is None else code(element.short_name).replace("|", "\\|"),
-            markdown_cell(model.metadata.get(element.iri, ())),
-            markdown_cell(model.documentation.get(element.iri, ())),
-            link_cell(links),
-        ]
-        lines.append("| " + " | ".join(cells) + " |")
+        lines.append(
+            table_row(
+                [
+                    name,
+                    element.kind,
+                    cell([] if element.short_name is None else [element.short_name]),
+                    cell(model.metadata.get(element.iri, ())),
+                    cell(model.documentation.get(element.iri, ())),
+                    cell(links),
+                ]
+            )
+        )
     return lines
 
 
@@ -347,13 +346,15 @@ def package_page(
 ) -> str:
     """Return the page of the package with the IRI ``package``."""
     name = model.packages[package]
-    lines = [f"# Package {code(name)}", ""]
-    for text in model.documentation.get(package, ()):
-        lines += [inline_text(text), ""]
+    lines = [markup("# Package {}", name), BLANK]
+    for stated in model.documentation.get(package, ()):
+        lines += [text(stated), BLANK]
     members = [element for element in model.elements if element.package == package]
-    if not members:
-        return "\n".join([*lines, "The package declares no element by name.", ""])
-    return "\n".join([*lines, *element_table(members, name, model, labels, configuration), ""])
+    if members:
+        lines += element_table(members, name, model, labels, configuration)
+    else:
+        lines.append(markup("The package declares no element by name."))
+    return page([*lines, BLANK])
 
 
 def unpackaged_page(
@@ -363,14 +364,14 @@ def unpackaged_page(
     configuration: Configuration,
 ) -> str:
     """Return the page of the named elements no package owns."""
-    return "\n".join(
+    return page(
         [
-            "# Elements outside a package",
-            "",
-            "No package is among the owners of these elements.",
-            "",
+            markup("# Elements outside a package"),
+            BLANK,
+            markup("No package is among the owners of these elements."),
+            BLANK,
             *element_table(members, None, model, labels, configuration),
-            "",
+            BLANK,
         ]
     )
 
@@ -378,33 +379,33 @@ def unpackaged_page(
 def views_page(ref: str, views: Mapping[str, str]) -> str:
     """Return the page that holds the PlantUML text of each view that has content."""
     lines = [
-        f"# Views of {ref}",
-        "",
-        "Each section holds the PlantUML text sysml-toolkit renders of one view of the whole "
-        "model. "
-        "The text is not rendered here. "
-        "PlantUML draws a section's diagram from its text, with the `plantuml` command or a "
-        "PlantUML extension of the site builder.",
-        "",
+        markup("# Views of {}", ref),
+        BLANK,
+        markup(
+            "Each section holds the PlantUML text sysml-toolkit renders of one view of the whole "
+            "model. "
+            "The text is not rendered here. "
+            "PlantUML draws a section's diagram from its text, with the `plantuml` command or a "
+            "PlantUML extension of the site builder."
+        ),
+        BLANK,
     ]
     empty = []
-    for view, text in views.items():
-        if text.strip() == EMPTY_DIAGRAM:
+    for view, written in views.items():
+        if written.strip() == EMPTY_DIAGRAM:
             empty.append(view)
             continue
         lines += [
-            f"## {view.capitalize()} view",
-            "",
-            f"The {view} view shows {VIEW_CONTENT.get(view, 'the model')}.",
-            "",
-            "```plantuml",
-            text.rstrip("\n"),
-            "```",
-            "",
+            markup("## {} view", view.capitalize()),
+            BLANK,
+            markup("The {} view shows {}.", view, VIEW_CONTENT.get(view, "the model")),
+            BLANK,
+            *fenced("plantuml", written.rstrip("\n")),
+            BLANK,
         ]
     if empty:
-        lines += [f"The model has no content for these views: {', '.join(empty)}.", ""]
-    return "\n".join(lines)
+        lines += [markup("The model has no content for these views: {}.", ", ".join(empty)), BLANK]
+    return page(lines)
 
 
 def index_page(
@@ -412,46 +413,68 @@ def index_page(
 ) -> str:
     """Return the index page, which links to every other page."""
     repository = version.configuration.repository
-    origin = "" if repository is None else f"Repository: <{repository}>. "
+    origin = (
+        BLANK if repository is None else markup("Repository: {}. ", link(repository, repository))
+    )
     unpackaged = sum(1 for element in model.elements if element.package is None)
     counts = {kind.name: 0 for kind in GAP_KINDS}
     for gap in report.gaps:
         counts[gap.kind] += 1
     if report.working_tree is None:
-        configured = ""
+        configured = BLANK
     elif report.configuration_commit is None:
-        configured = "The configuration was read from the working tree's `weft.toml`. "
+        configured = markup("The configuration was read from the working tree's `weft.toml`. ")
     else:
-        configured = "The `[model]` settings were read from the working tree's `weft.toml`. "
+        configured = markup(
+            "The `[model]` settings were read from the working tree's `weft.toml`. "
+        )
     lines = [
-        f"# Model documentation of {report.ref}",
-        "",
-        f"{origin}{configured}Rows of the traceability matrix: {len(report.rows)}. "
-        f"Component sections: {len(report.components)}. "
-        f"Gaps: {len(report.gaps)}.",
-        "",
-        f"- [Traceability matrix and gap analysis]({TRACEABILITY})",
+        markup("# Model documentation of {}", report.ref),
+        BLANK,
+        markup(
+            "{}{}Rows of the traceability matrix: {}. Component sections: {}. Gaps: {}.",
+            origin,
+            configured,
+            len(report.rows),
+            len(report.components),
+            len(report.gaps),
+        ),
+        BLANK,
+        markup("- {}", page_link("Traceability matrix and gap analysis", TRACEABILITY)),
     ]
     if views:
-        lines.append(f"- [Views]({VIEWS})")
+        lines.append(markup("- {}", page_link("Views", VIEWS)))
     if unpackaged:
-        lines.append(f"- [Elements outside a package]({UNPACKAGED}): {unpackaged}")
-    lines += ["", "## Packages", ""]
+        lines.append(
+            markup("- {}: {}", page_link("Elements outside a package", UNPACKAGED), unpackaged)
+        )
+    lines += [BLANK, markup("## Packages"), BLANK]
     if model.packages:
         lines += table(["Package", "Named elements", "Documentation"])
     else:
-        lines.append("The model holds no package.")
+        lines.append(markup("The model holds no package."))
     for iri, name in sorted(model.packages.items(), key=lambda item: (item[1], item[0])):
         count = sum(1 for element in model.elements if element.package == iri)
-        link = f"[{code(name)}]({PACKAGES}/{names[iri]})".replace("|", "\\|")
-        lines.append(f"| {link} | {count} | {markdown_cell(model.documentation.get(iri, ()))} |")
-    lines += ["", "## Gaps", "", *table(["Gap", "Count"])]
-    lines += [f"| {kind.title} | {counts[kind.name]} |" for kind in GAP_KINDS]
-    return "\n".join([*lines, ""])
+        lines.append(
+            table_row(
+                [
+                    page_link(name, f"{PACKAGES}/{names[iri]}"),
+                    count,
+                    cell(model.documentation.get(iri, ())),
+                ]
+            )
+        )
+    lines += [BLANK, markup("## Gaps"), BLANK, *table(["Gap", "Count"])]
+    lines += [table_row([kind.title, counts[kind.name]]) for kind in GAP_KINDS]
+    return page([*lines, BLANK])
 
 
 def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[str, str]:
     """Return the documentation pages of one ref.
+
+    Every value read from the model or the configuration is written as
+    ``weft.markdown.text`` writes it, and the PlantUML text as
+    ``weft.markdown.fenced`` writes it.
 
     Args:
         report: The report of the ref, as ``weft.report.report`` returns it.
@@ -476,9 +499,7 @@ def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[st
     names = file_names(model.packages)
     found = {
         INDEX: index_page(report, version, model, names, bool(views)),
-        TRACEABILITY: render_report(report._replace(working_tree=None)).replace(
-            f"Commit `{report.commit}`. ", "", 1
-        ),
+        TRACEABILITY: render_report(report, derivation=False),
     }
     if views:
         found[VIEWS] = views_page(report.ref, views)
@@ -519,6 +540,23 @@ def listed_pages(directory: Path) -> set[str]:
     }
 
 
+def refuse_symbolic_link(directory: Path, path: str) -> None:
+    """Raise if the ``/``-separated ``path`` below ``directory``, or a directory on the
+    way to it, is a symbolic link.
+
+    Raises:
+        OSError: It is; the message names the link.
+    """
+    target = directory
+    for part in path.split("/"):
+        target = target / part
+        if target.is_symlink():
+            raise OSError(
+                f"{target} is a symbolic link; weft docs writes no page through one, and the "
+                "link is removed before the next run"
+            )
+
+
 def write_pages(found: Mapping[str, str], directory: Path) -> Sequence[Path]:
     """Write the pages :func:`pages` returns below ``directory``, and return their paths.
 
@@ -532,20 +570,24 @@ def write_pages(found: Mapping[str, str], directory: Path) -> Sequence[Path]:
 
     Raises:
         OSError: A directory cannot be created, a file cannot be written or
-            removed, or the manifest is refused as :func:`listed_pages` states.
+            removed, the manifest is refused as :func:`listed_pages` states,
+            or the path of a page or of the manifest is a symbolic link or
+            lies below one in ``directory``; no file is then written or removed.
     """
     directory.mkdir(parents=True, exist_ok=True)
     inside = directory.resolve()
+    for path in [*found, MANIFEST]:
+        refuse_symbolic_link(directory, path)
     for stale in sorted(listed_pages(directory) - set(found)):
         target = directory / stale
         if target.is_file() and target.resolve().is_relative_to(inside):
             target.unlink()
     written = []
-    for path, text in found.items():
+    for path, content in found.items():
         target = directory / path
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("w", encoding="utf-8", newline="\n") as file:
-            file.write(text)
+            file.write(content)
         written.append(target)
     with (directory / MANIFEST).open("w", encoding="utf-8", newline="\n") as file:
         file.write("".join(f"{path}\n" for path in sorted(found)))

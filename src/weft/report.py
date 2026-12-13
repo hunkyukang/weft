@@ -20,8 +20,6 @@ between two refs is reported as one removed and one added.
 
 from __future__ import annotations
 
-import re
-import string
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -33,6 +31,17 @@ from rdflib.term import Node
 
 from weft.configuration import RecordedRef
 from weft.holons import WorkingTreeConfiguration, model_holon, version_holon
+from weft.markdown import (
+    BLANK,
+    Markup,
+    cell,
+    hash_code,
+    joined,
+    markup,
+    page,
+    table,
+    table_row,
+)
 from weft.projection import prepared
 from weft.vocabulary import MODEL, PROJECTION, TEST
 
@@ -73,10 +82,6 @@ GAP_KINDS = (
     GapKind("violated-claim", "Satisfy claims verify reports as violated"),
 )
 """The gap kinds the gap analysis computes, in the order it lists them."""
-
-BACKTICKS = re.compile(r"`+")
-ASCII_PUNCTUATION = frozenset(string.punctuation)
-"""The characters a backslash escapes in Markdown."""
 
 NOT_COMPUTED = (
     "Issue keys in the model that resolve to no synchronized issue are not listed, "
@@ -681,176 +686,153 @@ def compare(base: Report, other: Report) -> Comparison:
     )
 
 
-def inline_text(text: str) -> str:
-    """Return ``text``, read as Markdown inline text, so that it opens no HTML element.
-
-    A code span, which a run of backticks opens and the next run of the same
-    length closes, is returned unchanged, because Markdown reads no HTML in
-    one. Outside a code span, each ``<`` is written ``&lt;``, a backslash
-    followed by an ASCII punctuation character is kept as the escape it is,
-    and each backtick of a run that no later run closes is escaped, so that
-    it cannot open a code span with a backtick of text joined after it.
-    """
-    written = []
-    index = 0
-    while index < len(text):
-        character = text[index]
-        if character == "\\" and text[index + 1 : index + 2] in ASCII_PUNCTUATION:
-            written.append(text[index : index + 2])
-            index += 2
-            if written[-1] == "\\`":
-                run = BACKTICKS.match(text, index)
-                if run is not None:
-                    written.append("\\`" * len(run.group()))
-                    index = run.end()
-        elif character == "`":
-            run = BACKTICKS.match(text, index)
-            assert run is not None
-            closing = next(
-                (
-                    later.end()
-                    for later in BACKTICKS.finditer(text, run.end())
-                    if len(later.group()) == len(run.group())
-                ),
-                None,
-            )
-            if closing is None:
-                written.append("\\`" * len(run.group()))
-                index = run.end()
-            else:
-                written.append(text[index:closing])
-                index = closing
-        else:
-            written.append("&lt;" if character == "<" else character)
-            index += 1
-    return "".join(written)
-
-
-def markdown_cell(values: Iterable[str]) -> str:
-    """Return values as one Markdown table cell, one value per line, each as
-    :func:`inline_text` returns it and with each ``|`` escaped.
-    """
-    joined = "<br>".join(inline_text(value).replace("|", "\\|") for value in values)
-    return joined or "none"
-
-
-def table(headings: Iterable[str]) -> list[str]:
-    """Return the heading and delimiter lines of a Markdown table."""
-    headings = list(headings)
-    return ["| " + " | ".join(headings) + " |", "|---" * len(headings) + "|"]
-
-
-def working_tree_note(report: Report, of: str = "") -> str:
+def working_tree_note(report: Report, of: str | None = None) -> Markup:
     """Return the sentence, with a leading space, that states what of ``report``'s ref was
-    read from the working tree's ``weft.toml``, or the empty string when nothing was.
+    read from the working tree's ``weft.toml``, or empty Markdown when nothing was.
 
     Args:
         report: The report of one ref.
-        of: Text that names the ref after the sentence's subject, with a leading space.
+        of: The name of the ref, when the sentence names it after its subject.
     """
     file = report.working_tree
     if file is None:
-        return ""
+        return BLANK
+    named = BLANK if of is None else markup(" of {}", of)
     if report.configuration_commit is None:
-        subject = f"The configuration{of} was"
+        subject = markup("The configuration{} was", named)
     else:
-        subject = f"The `[model]` settings{of} were"
+        subject = markup("The `[model]` settings{} were", named)
     if file.head is None:
-        head = "with no commit at `HEAD`"
+        head = markup("with no commit at `HEAD`")
     elif file.differs_from_head:
-        head = f"which `HEAD` (`{file.head}`) does not hold"
+        head = markup("which `HEAD` ({}) does not hold", hash_code(file.head))
     else:
-        head = f"as `HEAD` (`{file.head}`) holds it"
-    return f" {subject} read from the working tree's `weft.toml`, object id `{file.blob}`, {head}."
+        head = markup("as `HEAD` ({}) holds it", hash_code(file.head))
+    return markup(
+        " {} read from the working tree's `weft.toml`, object id {}, {}.",
+        subject,
+        hash_code(file.blob),
+        head,
+    )
 
 
-def render_report(report: Report) -> str:
+def render_report(report: Report, *, derivation: bool = True) -> str:
     """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
 
-    The line under the title names the ref's commit, then what the ref was
-    derived with that its commit does not hold (:func:`working_tree_note`).
+    Every value of the report is written as ``weft.markdown.text`` writes it.
+
+    Args:
+        report: The report of one ref.
+        derivation: Whether the line under the title names the ref's commit and
+            what the ref was derived with that its commit does not hold
+            (:func:`working_tree_note`), before the source holons.
     """
-    sources = ", ".join(report.sources) or "none"
+    sources = joined(", ", report.sources) or markup("none")
+    derived = BLANK
+    if derivation:
+        derived = markup("Commit {}.{} ", hash_code(report.commit), working_tree_note(report))
     lines = [
-        f"# Traceability of {report.ref}",
-        "",
-        f"Commit `{report.commit}`.{working_tree_note(report)} Source holons: {sources}.",
-        "",
-        "## Traceability matrix",
-        "",
+        markup("# Traceability of {}", report.ref),
+        BLANK,
+        markup("{}Source holons: {}.", derived, sources),
+        BLANK,
+        markup("## Traceability matrix"),
+        BLANK,
         *table(["Requirement", *COLUMNS.values()]),
     ]
-    for row in report.rows:
-        values = cells(row)
+    for item in report.rows:
+        values = cells(item)
         lines.append(
-            f"| {markdown_cell([row.requirement.label])} | "
-            + " | ".join(markdown_cell(values[column]) for column in COLUMNS)
-            + " |"
+            table_row([item.requirement.label, *(cell(values[column]) for column in COLUMNS)])
         )
-    lines += ["", "## Components", "", *table(["Component", *COMPONENT_COLUMNS.values()])]
+    lines += [
+        BLANK,
+        markup("## Components"),
+        BLANK,
+        *table(["Component", *COMPONENT_COLUMNS.values()]),
+    ]
     for component in report.components:
         values = component_cells(component)
         lines.append(
-            f"| {markdown_cell([component.component.label])} | "
-            + " | ".join(markdown_cell(values[column]) for column in COMPONENT_COLUMNS)
-            + " |"
+            table_row(
+                [
+                    component.component.label,
+                    *(cell(values[column]) for column in COMPONENT_COLUMNS),
+                ]
+            )
         )
-    lines += ["", "## Gap analysis", "", *table(["Gap", "Count", "Entries"])]
+    lines += [BLANK, markup("## Gap analysis"), BLANK, *table(["Gap", "Count", "Entries"])]
     for kind in GAP_KINDS:
         entries = [gap_text(gap) for gap in report.gaps if gap.kind == kind.name]
-        lines.append(f"| {kind.title} | {len(entries)} | {markdown_cell(entries)} |")
-    lines += ["", NOT_COMPUTED, ""]
-    return "\n".join(lines)
+        lines.append(table_row([kind.title, len(entries), cell(entries)]))
+    lines += [BLANK, markup(NOT_COMPUTED), BLANK]
+    return page(lines)
 
 
-def described(changed: Changed, headings: Mapping[str, str]) -> str:
+def described(changed: Changed, headings: Mapping[str, str]) -> Markup:
     """Return the changes of one requirement or component as one Markdown table cell."""
-    return markdown_cell(
-        f"{headings[change.column]}: "
-        + ", ".join(
-            [f"+{value}" for value in change.added] + [f"-{value}" for value in change.removed]
+    return cell(
+        markup(
+            "{}: {}",
+            headings[change.column],
+            joined(
+                ", ",
+                [markup("+{}", value) for value in change.added]
+                + [markup("-{}", value) for value in change.removed],
+            ),
         )
         for change in changed.changes
     )
 
 
 def render_comparison(comparison: Comparison) -> str:
-    """Return what differs between two refs' reports as Markdown."""
+    """Return what differs between two refs as Markdown, each value written as
+    ``weft.markdown.text`` writes it.
+    """
     base, other = comparison.base, comparison.other
     lines = [
-        f"# Comparison of {base.ref} with {other.ref}",
-        "",
-        f"From commit `{base.commit}` to commit `{other.commit}`."
-        + working_tree_note(base, f" of {base.ref}")
-        + working_tree_note(other, f" of {other.ref}"),
-        "",
-        "## Requirements",
-        "",
+        markup("# Comparison of {} with {}", base.ref, other.ref),
+        BLANK,
+        markup(
+            "From commit {} to commit {}.{}{}",
+            hash_code(base.commit),
+            hash_code(other.commit),
+            working_tree_note(base, base.ref),
+            working_tree_note(other, other.ref),
+        ),
+        BLANK,
+        markup("## Requirements"),
+        BLANK,
         *table(["Change", "Requirement", "Columns"]),
     ]
     for change, rows in (("new", comparison.added), ("removed", comparison.removed)):
-        for row in rows:
-            lines.append(f"| {change} | {markdown_cell([row.requirement.label])} | |")
+        for item in rows:
+            lines.append(table_row([change, item.requirement.label, BLANK]))
     for changed in comparison.changed:
-        subject = markdown_cell([changed.subject.label])
-        lines.append(f"| changed | {subject} | {described(changed, COLUMNS)} |")
-    lines += ["", "## Components", "", *table(["Change", "Component", "Columns"])]
+        lines.append(table_row(["changed", changed.subject.label, described(changed, COLUMNS)]))
+    lines += [
+        BLANK,
+        markup("## Components"),
+        BLANK,
+        *table(["Change", "Component", "Columns"]),
+    ]
     for change, components in (
         ("new", comparison.added_components),
         ("removed", comparison.removed_components),
     ):
         for component in components:
-            lines.append(f"| {change} | {markdown_cell([component.component.label])} | |")
+            lines.append(table_row([change, component.component.label, BLANK]))
     for changed in comparison.changed_components:
-        subject = markdown_cell([changed.subject.label])
-        lines.append(f"| changed | {subject} | {described(changed, COMPONENT_COLUMNS)} |")
+        lines.append(
+            table_row(["changed", changed.subject.label, described(changed, COMPONENT_COLUMNS)])
+        )
     titles = {kind.name: kind.title for kind in GAP_KINDS}
-    lines += ["", "## Gaps", "", *table(["Change", "Gap", "Entry"])]
+    lines += [BLANK, markup("## Gaps"), BLANK, *table(["Change", "Gap", "Entry"])]
     for change, found in (("new", comparison.opened), ("closed", comparison.closed)):
         for gap in found:
-            lines.append(f"| {change} | {titles[gap.kind]} | {markdown_cell([gap_text(gap)])} |")
-    lines.append("")
-    return "\n".join(lines)
+            lines.append(table_row([change, titles[gap.kind], gap_text(gap)]))
+    lines.append(BLANK)
+    return page(lines)
 
 
 def as_data(value: Any) -> Any:

@@ -13,6 +13,7 @@ from weft import profile, report
 from weft.cli import main, one_line
 from weft.configuration import CONFIGURATION_FILE, RecordedRef, read_configuration
 from weft.holons import WorkingTreeConfiguration
+from weft.markdown import cell
 from weft.normative import derive, element_iris
 from weft.projection import project
 from weft.report import (
@@ -681,8 +682,8 @@ def test_one_line_keeps_the_first_line_and_counts_the_rest():
 
 
 def test_a_table_cell_escapes_the_column_separator():
-    assert report.markdown_cell(["a|b", "c"]) == "a\\|b<br>c"
-    assert report.markdown_cell([]) == "none"
+    assert cell(["a|b", "c"]) == "a&#124;b<br>c"
+    assert cell([]) == "none"
 
 
 def test_two_violated_claims_on_one_requirement_are_two_gaps_across_refs():
@@ -702,3 +703,34 @@ def test_two_violated_claims_on_one_requirement_are_two_gaps_across_refs():
     comparison = compare(base, other)
     assert [gap.element for gap in comparison.opened] == [second]
     assert [gap.element for gap in comparison.closed] == [first]
+
+
+def test_no_text_of_a_report_or_a_comparison_is_markup():
+    hostile = "`x\n<script>alert(1)</script>` | ~~~{raw} html \\"
+    written = (
+        "&#96;x &#60;script&#62;alert(1)&#60;/script&#62;&#96; &#124; "
+        "&#126;&#126;&#126;&#123;raw&#125; html &#92;"
+    )
+    requirement = report.Labeled("urn:r", f"R {hostile}")
+    component = report.Labeled("urn:c", f"C {hostile}")
+    base = Report("refs/tags/v1", "a" * 40, (), (), (), ())
+    other = Report(
+        f"refs/heads/{hostile}",
+        "b" * 40,
+        (f"S {hostile}",),
+        (),
+        (report.Component(component, (requirement,), ()),),
+        (report.Gap("violated-claim", requirement, component),),
+    )
+    rendered = render_report(other)
+    assert rendered.splitlines()[0] == f"# Traceability of refs/heads/{written}"
+    assert f"Commit `{'b' * 40}`. Source holons: S {written}." in rendered.splitlines()
+    assert f"| C {written} | R {written} | none |" in rendered.splitlines()
+    compared = render_comparison(compare(base, other))
+    assert compared.splitlines()[0] == f"# Comparison of refs/tags/v1 with refs/heads/{written}"
+    assert f"| new | C {written} | |" in compared.splitlines()
+    for text in (rendered, compared):
+        assert "<script" not in text and "`x" not in text and "~~~" not in text
+        lines = text.splitlines()
+        assert len(lines) == len(text.split("\n")) - 1
+        assert all(line.endswith("|") for line in lines if line.startswith("|"))

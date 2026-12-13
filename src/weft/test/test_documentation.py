@@ -13,7 +13,6 @@ from weft.documentation import (
     EMPTY_DIAGRAM,
     MANIFEST,
     RELATIONS,
-    code,
     documentation_queries,
     file_names,
     key_label,
@@ -28,8 +27,6 @@ from weft.refs import sources_at
 from weft.report import (
     Report,
     analyze,
-    inline_text,
-    markdown_cell,
     render_report,
     report,
 )
@@ -47,9 +44,9 @@ ISSUE_21 = "[issue:21](<https://github.com/zwelz3/weft/issues/21>)"
 def rows(page):
     """Return the table rows of a package page, by the element's relative name."""
     return {
-        line.split(" | ")[0].removeprefix("| ").strip("`"): line
+        line.split(" | ")[0].removeprefix("| "): line
         for line in page.splitlines()
-        if line.startswith("| `")
+        if line.startswith("| ") and not line.startswith("| Element | ")
     }
 
 
@@ -88,14 +85,18 @@ def test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package(cor
         "views.md",
     ]
     assert f"Commit `{COMMIT}`. Source holons: none." in render_report(reported)
+    assert found["traceability.md"] == render_report(reported, derivation=False)
     assert found["traceability.md"] == render_report(reported).replace(f"Commit `{COMMIT}`. ", "")
     assert not any(COMMIT in page for page in found.values())
     index = found["index.md"].splitlines()
     assert index[0] == "# Model documentation of refs/heads/main"
-    assert index[2].startswith("Repository: <https://github.com/zwelz3/weft>. Rows of the ")
-    assert "- [Traceability matrix and gap analysis](traceability.md)" in index
-    assert "- [Views](views.md)" in index
-    assert any(line.startswith("| [`Plant`](packages/Plant.md) | ") for line in index)
+    assert index[2].startswith(
+        "Repository: [https://github.com/zwelz3/weft](<https://github.com/zwelz3/weft>). "
+        "Rows of the "
+    )
+    assert "- [Traceability matrix and gap analysis](<traceability.md>)" in index
+    assert "- [Views](<views.md>)" in index
+    assert any(line.startswith("| [Plant](<packages/Plant.md>) | ") for line in index)
     assert "| Satisfy claims verify reports as violated | 1 |" in index
     assert "| Requirements with no satisfying element | 5 |" in index
     assert "| Components no requirement concerns | 4 |" in index
@@ -128,15 +129,13 @@ def test_a_configuration_read_from_the_working_tree_is_stated_without_an_object_
 def test_a_package_page_lists_each_named_element_with_its_kind_and_metadata(corpus_pages):
     plant = rows(corpus_pages[2]["packages/Plant.md"])
     assert list(plant) == sorted(plant)
-    assert plant["Pump"].startswith("| `Pump` | PartDefinition | `CMP-001` | Component | ")
-    assert plant["Skid::chassis"].startswith(
-        "| `Skid::chassis` | PartUsage | `CMP-008` | Component | "
-    )
-    assert plant["FluidPort"].startswith("| `FluidPort` | PortDefinition | `IF-001` | Interface |")
+    assert plant["Pump"].startswith("| Pump | PartDefinition | CMP-001 | Component | ")
+    assert plant["Skid::chassis"].startswith("| Skid::chassis | PartUsage | CMP-008 | Component | ")
+    assert plant["FluidPort"].startswith("| FluidPort | PortDefinition | IF-001 | Interface |")
     assert plant["TransferFluid"].startswith(
-        "| `TransferFluid` | ActionDefinition | `PRC-001` | Process | "
+        "| TransferFluid | ActionDefinition | PRC-001 | Process | "
     )
-    assert plant["Pump::mass"].startswith("| `Pump::mass` | AttributeUsage | none | none | ")
+    assert plant["Pump::mass"].startswith("| Pump::mass | AttributeUsage | none | none | ")
     assert not any("~" in name for name in plant)
     profile_page = corpus_pages[2]["packages/WeftProfile.md"]
     assert "Draft. The stereotypes and trace metadata of docs/profile.md." in profile_page
@@ -159,7 +158,7 @@ def test_a_requirement_is_listed_with_its_text_and_its_links(corpus_pages):
     requirements = rows(corpus_pages[2]["packages/PlantRequirements.md"])
     mass = requirements["pumpMass"]
     assert mass.startswith(
-        "| `pumpMass` | RequirementUsage | `SYS-001` | TraceLinks | "
+        "| pumpMass | RequirementUsage | SYS-001 | TraceLinks | "
         "The pump shall have a mass of no more than 40 kg. | method: test<br>"
     )
     for link in (
@@ -229,41 +228,6 @@ def test_writing_removes_only_the_pages_an_earlier_run_wrote(corpus_pages, tmp_p
     assert (out / MANIFEST).read_text(encoding="utf-8").splitlines() == sorted(found)
 
 
-@pytest.mark.parametrize(
-    ("text", "written"),
-    [
-        ("<script>", "&lt;script>"),
-        ("\\<script>", "\\<script>"),
-        ("\\\\<script>", "\\\\&lt;script>"),
-        ("\\\\\\<script>", "\\\\\\<script>"),
-        ("use `Array<U32>` here", "use `Array<U32>` here"),
-        ("a ` b <script>", "a \\` b &lt;script>"),
-        ("\\`` <script> `", "\\`\\` &lt;script> \\`"),
-        ("x `` y ` <b> `` <i>", "x `` y ` <b> `` &lt;i>"),
-        (
-            "``` \\&lt;img src=x onerror=alert(1)&gt; ``` end",
-            "``` \\&lt;img src=x onerror=alert(1)&gt; ``` end",
-        ),
-        ("``` <img src=x> end", "\\`\\`\\` &lt;img src=x> end"),
-        ("a & b &amp; &lt;c", "a & b &amp; &lt;c"),
-        ("ends with \\", "ends with \\"),
-    ],
-)
-def test_text_opens_no_html_element_outside_a_code_span(text, written):
-    assert inline_text(text) == written
-
-
-def test_a_backtick_no_run_closes_cannot_pair_with_the_next_value_of_a_cell():
-    assert markdown_cell(["x ` y", "`<script>`"]) == "x \\` y<br>`<script>`"
-    assert markdown_cell(["a|b", "`c|d`"]) == "a\\|b<br>`c\\|d`"
-
-
-def test_a_code_span_holds_any_backticks():
-    assert code("ab") == "`ab`"
-    assert code("a`` <b>") == "```a`` <b>```"
-    assert code("`") == "`` ` ``"
-
-
 def test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
@@ -320,21 +284,27 @@ def test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base():
     assert key_label("https://example.org/k/7", configuration) == "a:7"
     assert key_label("https://example.org/k/", configuration) == "b:k/"
     assert key_label("https://example.com/k/7", configuration) is None
-    labels = {"urn:x:element": "CMP<1>"}
-    assert target_text(URIRef("urn:x:element"), labels, configuration) == "CMP&lt;1>"
-    assert target_text(Literal("a<b"), labels, configuration) == "a&lt;b"
+    labels = {"urn:x:element": "CMP<1>\n`x`"}
     assert (
-        target_text(URIRef("https://example.org/k/%3Cb%3E"), labels, configuration)
-        == "[a:&lt;b>](<https://example.org/k/%3Cb%3E>)"
+        target_text(URIRef("urn:x:element"), labels, configuration) == "CMP&#60;1&#62; &#96;x&#96;"
     )
-    assert target_text(URIRef("urn:a>b<c"), labels, configuration) == (
-        "[urn:a>b&lt;c](<urn:a%3Eb%3Cc>)"
+    assert target_text(Literal("a<b\rc"), labels, configuration) == "a&#60;b c"
+    assert (
+        target_text(URIRef("https://example.org/k/%60a%0A%3Cb%3E%60"), labels, configuration)
+        == "[a:&#96;a &#60;b&#62;&#96;](<https://example.org/k/%60a%0A%3Cb%3E%60>)"
     )
     assert (
         target_text(URIRef("https://example.org/k/a%5B1%5D"), labels, configuration)
-        == "[a:a\\[1\\]](<https://example.org/k/a%5B1%5D>)"
+        == "[a:a&#91;1&#93;](<https://example.org/k/a%5B1%5D>)"
     )
-    assert target_text(URIRef("urn:other"), labels, configuration) == "[urn:other](<urn:other>)"
+    assert (
+        target_text(URIRef("https://example.com/x"), labels, configuration)
+        == "[https://example.com/x](<https://example.com/x>)"
+    )
+    assert target_text(URIRef("urn:a>b<c"), labels, configuration) == "urn:a&#62;b&#60;c"
+    assert target_text(URIRef("javascript:alert(1)"), labels, configuration) == (
+        "javascript:alert(1)"
+    )
 
 
 def test_page_file_names_are_distinct_without_case():
@@ -384,16 +354,17 @@ def test_the_fprime_model_has_a_page_per_package_and_its_components_links(
         "packages/Svc.md",
         "packages/WeftProfile.md",
     ]
+    assert found["traceability.md"] == render_report(reported, derivation=False)
     assert found["traceability.md"] == render_report(reported).replace(
         f"Commit `{version.commit}`. ", ""
     )
     assert version.commit not in "".join(found.values())
-    assert "[`Svc::Ccsds`](packages/Svc.Ccsds.md)" in found["index.md"]
+    assert "[Svc::Ccsds](<packages/Svc.Ccsds.md>)" in found["index.md"]
     queue = rows(found["packages/ComCcsds.md"])["comQueue"]
-    assert queue.startswith("| `comQueue` | PartUsage | `ComCcsds.comQueue` | ")
+    assert queue.startswith("| comQueue | PartUsage | ComCcsds.comQueue | ")
     assert "SVC-COMQUEUE-013" in queue.split(" | ")[-1]
     requirement = rows(found["packages/ComQueueRequirements.md"])
-    (row,) = [line for line in requirement.values() if "`SVC-COMQUEUE-013`" in line]
+    (row,) = [line for line in requirement.values() if "| SVC-COMQUEUE-013 |" in line]
     assert "satisfied by: ComCcsds.comQueue" in row
     assert "## Tree view" in found["views.md"] and "## Interconnection view" in found["views.md"]
 
@@ -420,15 +391,16 @@ def test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing(
         "views.md",
     ]
     head = git(project, "rev-parse", "HEAD")
-    assert b"Repository: <https://example.org/cli-test.git>. " in first["index.md"]
+    assert (
+        b"Repository: [https://example.org/cli-test.git](<https://example.org/cli-test.git>). "
+        in first["index.md"]
+    )
     assert not any(head.encode() in page for page in first.values())
     assert main(["report", "main"]) == 0
     assert first["traceability.md"].decode("utf-8") == capsys.readouterr().out.replace(
         f"Commit `{head}`. ", ""
     )
-    assert (
-        b"| `pump` | PartUsage | `CMP-1` | Component | none | none |" in (first["packages/Pump.md"])
-    )
+    assert b"| pump | PartUsage | CMP-1 | Component | none | none |" in first["packages/Pump.md"]
     commit(project, "Add the pages")
     assert git(project, "rev-parse", "HEAD") != head
     assert main(["docs", "refs/heads/main", "--output", str(site)]) == 0
@@ -437,33 +409,154 @@ def test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing(
     }
 
 
-def test_a_backslash_or_a_code_fence_in_documentation_text_opens_no_html_element(
+HOSTILE_MODEL = (
+    "package P {\n"
+    "\tprivate import WeftProfile::*;\n"
+    "\tdoc /* ~~~{raw} html */\n"
+    "\tpart def <'B\n<script>alert(9)</script>\n``` <img src=x onerror=alert(10)> ```'> D {\n"
+    "\t\tdoc /* `<script>alert(40)</script>` and ends with \\ */\n"
+    "\t}\n"
+    "\trequirement <'R-1'> 'r`\n<script>alert(4)</script>`' {\n"
+    "\t\tdoc /* Shall not \\<script>alert(1)</script> run **now**. */\n"
+    '\t\t@TraceLinks { validatedBy = "test:`a\\n<script>alert(7)</script>`"; }\n'
+    "\t}\n"
+    "}\n"
+)
+
+
+def assert_no_markup_but_the_writers(text, tables):
+    """Assert that Markdown parsers read ``text`` as headings, paragraphs, lists, links,
+    code spans of the writer, and ``tables`` tables with one row per line, and no HTML."""
+    assert "<script" not in text and "<img" not in text
+    markdown_it = pytest.importorskip("markdown_it")
+    tokens = markdown_it.MarkdownIt("commonmark").enable("table").parse(text)
+    kinds = [token.type for token in tokens]
+    assert not {"html_block", "fence", "code_block", "blockquote_open", "hr"} & set(kinds)
+    assert kinds.count("table_open") == tables
+    assert kinds.count("tr_open") == sum(line.startswith("|") for line in text.splitlines()) - (
+        tables
+    )
+    for token in tokens:
+        for child in token.children or ():
+            assert child.type != "html_inline" or child.content == "<br>"
+            assert child.type not in ("image", "em_open", "strong_open", "softbreak")
+    pytest.importorskip("myst_parser")
+    from docutils import nodes
+    from docutils.core import publish_doctree
+    from myst_parser.parsers.docutils_ import Parser
+
+    doctree = publish_doctree(
+        text, parser=Parser(), settings_overrides={"report_level": 5, "halt_level": 5}
+    )
+    assert all(node.astext() == "<br>" for node in doctree.findall(nodes.raw))
+    assert not list(doctree.findall(nodes.literal_block))
+    assert len(list(doctree.findall(nodes.table))) == tables
+
+
+def test_no_text_of_a_model_is_markup_on_a_page_or_in_a_report(
     project,  # noqa: F811
     library,
     monkeypatch,
     capsys,
 ):
     monkeypatch.setenv(VARIABLE, str(library))
-    (project / "pump.sysml").write_text(
-        "package P {\n"
-        "\tdoc /* Package text ``` \\&lt;img src=x onerror=alert(1)&gt; ``` end. */\n"
-        "\trequirement <'R-2'> r2 { doc /* Shall not \\<script>alert(1)</script> run. */ }\n"
-        "\trequirement <'R-3'> r3 { doc /* Shall not \\\\<script>alert(2)</script> run. */ }\n"
-        "}\n",
-        encoding="utf-8",
-    )
-    assert main(INIT) == 0
+    (project / "pump.sysml").write_text(HOSTILE_MODEL, encoding="utf-8")
+    assert main([*INIT, "--profile"]) == 0
+    with (project / CONFIGURATION_FILE).open("a", encoding="utf-8") as file:
+        file.write('\n[key-kind.test]\nbase = "https://example.org/weft/cli-test/test/"\n')
     commit(project)
+    capsys.readouterr()
+    assert main(["report", "main"]) == 0
+    reported = capsys.readouterr().out
     assert main(["docs", "main", "--output", "site"]) == 0
     site = project / "site"
     package = (site / "packages" / "P.md").read_text(encoding="utf-8")
-    fenced = "Package text ``` \\&lt;img src=x onerror=alert(1)&gt; ``` end."
-    assert fenced in package.splitlines()
-    assert f"| {fenced} |" in (site / "index.md").read_text(encoding="utf-8")
-    for page in (package, (site / "traceability.md").read_text(encoding="utf-8")):
-        assert "Shall not \\<script>alert(1)&lt;/script> run." in page
-        assert "Shall not \\\\&lt;script>alert(2)&lt;/script> run." in page
-        assert "\\\\<" not in page
+    assert package.splitlines()[2] == "&#126;&#126;&#126;&#123;raw&#125; html"
+    found = rows(package)
+    quoted = "&#39;r&#96;&#92;n&#60;script&#62;alert(4)&#60;/script&#62;&#96;'"
+    assert list(found) == [quoted, "D"]
+    short = (
+        "B &#60;script&#62;alert(9)&#60;/script&#62; "
+        "&#96;&#96;&#96; &#60;img src=x onerror=alert(10)&#62; &#96;&#96;&#96;"
+    )
+    assert found["D"] == (
+        f"| D | PartDefinition | {short} | none | "
+        "&#96;&#60;script&#62;alert(40)&#60;/script&#62;&#96; and ends with &#92; | none |"
+    )
+    requirement = found[quoted]
+    assert (
+        "Shall not &#92;&#60;script&#62;alert(1)&#60;/script&#62; run &#42;&#42;now&#42;&#42;."
+        in requirement
+    )
+    assert (
+        "test: [test:&#96;a &#60;script&#62;alert(7)&#60;/script&#62;&#96;]"
+        "(<https://example.org/weft/cli-test/test/%60a%0A%3Cscript%3Ealert%287%29%3C%2Fscript%3E%60>)"
+        in requirement
+    )
+    assert_no_markup_but_the_writers(package, 1)
+    assert_no_markup_but_the_writers((site / "index.md").read_text(encoding="utf-8"), 2)
+    assert_no_markup_but_the_writers((site / "traceability.md").read_text(encoding="utf-8"), 3)
+    assert_no_markup_but_the_writers(reported, 3)
+    matrix = [line for line in reported.splitlines() if line.startswith("| R-1 | ")]
+    assert matrix and all(
+        "| r&#96; &#60;script&#62;alert(4)&#60;/script&#62;&#96; | Shall not " in line
+        for line in matrix
+    )
+
+
+def test_a_ref_name_is_text_in_the_title_of_each_page(corpus_pages, corpus_views):
+    reported, version, _ = corpus_pages
+    named = reported._replace(ref="refs/heads/<script>alert(22)</script>\n# `x`")
+    found = pages(named, version, corpus_views)
+    written = "refs/heads/&#60;script&#62;alert(22)&#60;/script&#62; &#35; &#96;x&#96;"
+    assert found["index.md"].splitlines()[0] == f"# Model documentation of {written}"
+    assert found["traceability.md"].splitlines()[0] == f"# Traceability of {written}"
+    assert found["views.md"].splitlines()[0] == f"# Views of {written}"
+    assert render_report(named).splitlines()[0] == f"# Traceability of {written}"
+
+
+def test_the_plantuml_text_cannot_close_its_code_block(corpus_pages):
+    reported, version, _ = corpus_pages
+    hostile = "@startuml\n```\n<script>alert(1)</script>\n````\n@enduml\n"
+    views = pages(reported, version, {"tree": hostile})["views.md"]
+    assert f"`````plantuml\n{hostile}`````\n" in views
+    markdown_it = pytest.importorskip("markdown_it")
+    tokens = markdown_it.MarkdownIt("commonmark").parse(views)
+    (block,) = [token for token in tokens if token.type == "fence"]
+    assert block.content == hostile
+    assert not any(token.type.startswith("html") for token in tokens)
+    assert not any(
+        child.type == "html_inline" for token in tokens for child in token.children or ()
+    )
+
+
+def test_no_page_is_written_through_a_symbolic_link(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "victim.md").write_text("kept", encoding="utf-8")
+    found = {"index.md": "# Index\n", "packages/P.md": "# P\n"}
+    for link, target in (
+        ("index.md", outside / "victim.md"),
+        ("packages", outside),
+        (MANIFEST, outside / "victim.md"),
+    ):
+        out = tmp_path / f"out-{link.strip('.')}"
+        out.mkdir()
+        (out / "old.md").write_text("stale", encoding="utf-8")
+        (out / "listed").write_text("old.md\n", encoding="utf-8")
+        if link != MANIFEST:
+            (out / "listed").rename(out / MANIFEST)
+        try:
+            (out / link).symlink_to(target, target_is_directory=target.is_dir())
+        except OSError:
+            pytest.skip("this platform does not let the test make a symbolic link")
+        with pytest.raises(OSError, match="is a symbolic link") as refused:
+            write_pages(found, out)
+        assert str(out / link) in str(refused.value)
+        assert (outside / "victim.md").read_text(encoding="utf-8") == "kept"
+        assert sorted(path.name for path in outside.iterdir()) == ["victim.md"]
+        assert (out / "old.md").exists()
+        assert not (out / "index.md").exists() or (out / "index.md").is_symlink()
 
 
 def test_weft_docs_reads_the_commit_and_not_the_working_tree(
@@ -530,13 +623,13 @@ def test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escape
     assert capsys.readouterr().out == "wrote 4 pages of refs/heads/main to site\n"
     site = project / "site"
     index = (site / "index.md").read_text(encoding="utf-8")
-    assert "- [Elements outside a package](unpackaged.md): 2" in index
+    assert "- [Elements outside a package](<unpackaged.md>): 2" in index
     assert "The model holds no package." in index
     unpackaged = rows((site / "unpackaged.md").read_text(encoding="utf-8"))
     assert unpackaged["Buffer"] == (
-        "| `Buffer` | PartDefinition | none | none | Holds Array&lt;U32> frames. | none |"
+        "| Buffer | PartDefinition | none | none | Holds Array&#60;U32&#62; frames. | none |"
     )
-    assert "The buffer shall hold &lt;script>x&lt;/script>." in unpackaged["r1"]
+    assert "The buffer shall hold &#60;script&#62;x&#60;/script&#62;." in unpackaged["r1"]
     text = "".join(
         path.read_text(encoding="utf-8") for path in site.rglob("*.md") if path.name != "views.md"
     )
