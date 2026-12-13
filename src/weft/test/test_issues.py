@@ -5,6 +5,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -554,17 +555,17 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
 ):
     if shutil.which("git") is None:
         pytest.skip("git is not on the path")
-    top = tmp_path / "checkout"
-    shutil.copytree(
-        CORPUS,
-        top / CORPUS.relative_to(ROOT),
-        ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"),
+    top = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--no-checkout", "--shared", str(ROOT), str(top)],
+        capture_output=True,
+        check=True,
     )
-    git(top, "init", "-q")
-    git(top, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(top, "add", ".")
-    git(top, "commit", "-q", "-m", "Corpus")
+    git(top, "update-ref", "refs/heads/main", git(ROOT, "rev-parse", "HEAD"))
     path = top / CORPUS.relative_to(ROOT) / CONFIGURATION_FILE
+    path.parent.mkdir(parents=True)
+    path.write_bytes(git(ROOT, "show", f"HEAD:{path.relative_to(top).as_posix()}").encode())
+    git(top, "add", path.relative_to(top).as_posix())
     configuration = read_configuration(path, profile.CONFIGURATION)
     patterns = [f"{CORPUS.relative_to(ROOT).as_posix()}/*.sysml"]
     versions = derive_versions(
