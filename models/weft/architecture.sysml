@@ -45,6 +45,7 @@ package WeftArchitecture {
 		doc /* The subcommands of the `weft` command (`weft.cli.COMMANDS`). */
 		enum report;
 		enum mcp;
+		enum sync;
 	}
 
 	enum def McpTool {
@@ -214,6 +215,14 @@ package WeftArchitecture {
 		doc /* Reads a project's `weft.toml` and the configuration of each library package. */
 	}
 
+	part def <'src/weft/issues.py'> IssuesModule {
+		doc /* Writes a snapshot of the state of a project's issues, read from GitHub, for `weft sync issues`. */
+	}
+
+	part def <'src/weft/pytest_plugin.py'> PytestPluginModule {
+		doc /* The pytest plugin `weft-inventory`, which writes the test inventory of a collected suite. */
+	}
+
 	part def <'src/weft/holons.py'> HolonsModule {
 		doc /* Organizes a project's derived graphs and its sources as holons. */
 	}
@@ -345,8 +354,9 @@ package WeftArchitecture {
 
 	part def <'Weft.TestInventoryAdapter'> TestInventoryAdapter {
 		@Component { bearer = information; }
-		doc /* The function `read_test_inventory` of the adapters module, which resolves each record's keys against the normative graph. */
+		doc /* The function `read_test_inventory` of the adapters module, which resolves each record's keys against the normative graph, and the pytest plugin that writes the inventory it reads. */
 		ref part module : AdaptersModule;
+		part plugin : PytestPluginModule;
 		port normativeGraph : ~NormativeGraphOutput;
 		port records : SourceGraphOutput;
 	}
@@ -360,7 +370,9 @@ package WeftArchitecture {
 
 	part def <'Weft.IssueAdapter'> IssueAdapter {
 		@Component { bearer = information; }
-		doc /* Not built. The adapters module holds no issue adapter. */
+		doc /* The function `read_issues` of the adapters module, which reads an issue snapshot from git, and the issues module, which writes the snapshot from GitHub as a separate step. Validation and reports call neither. */
+		ref part module : AdaptersModule;
+		part synchronization : IssuesModule;
 		port records : SourceGraphOutput;
 	}
 
@@ -377,6 +389,7 @@ package WeftArchitecture {
 		port dictionary : ~SourceGraphOutput;
 		port testInventory : ~SourceGraphOutput;
 		port testResults : ~SourceGraphOutput;
+		port issues : ~SourceGraphOutput;
 		port holonic : ~HolonicApi;
 		port dataset : HolonsOutput;
 	}
@@ -423,7 +436,7 @@ package WeftArchitecture {
 
 	part def <'Weft.Cli'> Cli {
 		@Component { bearer = information; }
-		doc /* The `weft` command. `report` derives the versions, reads the sources, builds the holons, and renders the report. `mcp` passes the paths and options of the command line to `weft.service.serve`, which serves the tools of McpService in the same process. McpService reads the configuration and the sources itself, so no item crosses from Cli to McpService and the model has no connection between them. */
+		doc /* The `weft` command. `report` derives the versions, reads the sources, builds the holons, and renders the report. `sync issues` writes an issue snapshot with the issues module of IssueAdapter. `mcp` passes the paths and options of the command line to `weft.service.serve`, which serves the tools of McpService in the same process. McpService reads the configuration and the sources itself, so no item crosses from Cli to McpService and the model has no connection between them. */
 		part module : CliModule;
 		port commandLine : CommandLine;
 		port configuration : ConfigurationFile;
@@ -566,6 +579,7 @@ package Weft {
 	interface : SourceGraphContract connect dictionaryAdapter.records to holons.dictionary;
 	interface : SourceGraphContract connect testInventoryAdapter.records to holons.testInventory;
 	interface : SourceGraphContract connect testResultAdapter.records to holons.testResults;
+	interface : SourceGraphContract connect issueAdapter.records to holons.issues;
 	interface : HolonsContract connect holons.dataset to validation.dataset;
 	interface : HolonsContract connect holons.dataset to intentRunner.dataset;
 	interface : HolonsContract connect holons.dataset to reports.dataset;

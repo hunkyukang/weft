@@ -89,17 +89,19 @@ MODULE_OWNERS = {
     "scripts/measurement.py": "Weft",
     "scripts/schema_table.py": "Weft",
     "src/weft/adapters.py": (
-        "Weft.DictionaryAdapter Weft.TestInventoryAdapter Weft.TestResultAdapter"
+        "Weft.DictionaryAdapter Weft.IssueAdapter Weft.TestInventoryAdapter Weft.TestResultAdapter"
     ),
     "src/weft/cli.py": "Weft.Cli",
     "src/weft/configuration.py": "Weft",
     "src/weft/holons.py": "Weft.Holons",
     "src/weft/intent.py": "Weft.IntentRunner",
+    "src/weft/issues.py": "Weft.IssueAdapter",
     "src/weft/metamodel.py": "Weft.Derivation",
     "src/weft/normative.py": "Weft.Derivation",
     "src/weft/ontology.py": "Weft.OntologyExport",
     "src/weft/profile.py": "Weft.Profile",
     "src/weft/projection.py": "Weft.Projection",
+    "src/weft/pytest_plugin.py": "Weft.TestInventoryAdapter",
     "src/weft/refs.py": "Weft.Holons",
     "src/weft/report.py": "Weft.Reports",
     "src/weft/runner.py": "Weft.IntentRunner",

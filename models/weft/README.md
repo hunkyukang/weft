@@ -36,7 +36,7 @@ Every file is maintained by hand. A script outside the repository wrote the firs
 | `implementation:` | 52 | `implementation` of `@SpecItem`, an `ImplementationKind`; it also selects `satisfy` or `allocate` | Normative graph; the report through the claim |
 | `constrains:` | 52 annotations, 69 names | `constrains` of `@SpecItem`, the names as written; one `satisfy` claim or allocation for each name | Report (Satisfied by, Components) for `satisfy` |
 | `acceptance:` on a requirement | 81 | `comment acceptance1`, `acceptance2`, ... in the requirement; a `String` attribute of the same name when the text holds `*/` or `/*` | Normative graph only |
-| `verifiedBy:` | 251 | `validatedBy` of `@TraceLinks`, one key `test:<pytest node id>` for each | Report (Tests) |
+| `verifiedBy:` | 267 | `validatedBy` of `@TraceLinks`, one key `test:<pytest node id>` for each | Report (Tests) |
 | Design considerations: identifier and text | 9 | `item <'DN1'> : DesignConsideration` with the text as `doc` | Normative graph only |
 | User stories: identifier, text, `role:`, `benefit:`, `acceptance:` | 3 | `use case <'US1'>` with the text as `doc`, `actor role` typed by the persona, `comment benefit`, `comment acceptance1` | Normative graph only |
 | Personas: identifier, text, `prefLabel:`, `altLabel:` | 3 | `part def <'P1'> :> Persona` with the text as `doc` and `@Labels` | Normative graph only |
@@ -67,7 +67,7 @@ A requirement usage has the item's identifier as its declared short name and no 
 
 A `satisfy` claim asserts that the element satisfies the requirement. A `constrains:` annotation only names the components a requirement concerns. A requirement whose `implementation:` is `implemented` or `verified` therefore has one `satisfy` claim for each component its `constrains:` names. A requirement whose `implementation:` is `not-started` or `in-progress` is allocated to each of those components (`allocate ... to ...`).
 
-Weft's report counts no allocation. It lists each requirement that is `not-started` or `in-progress` under "Requirements with no satisfying element", and each component that satisfies no requirement under "Components no requirement concerns": `weft.identityPatches`, `weft.issueAdapter`, and `weft.derivedShapes`, which are not built, and `weft.cli`, whose one requirement, R10.1, is `in-progress`.
+Weft's report counts no allocation. It lists each requirement that is `not-started` or `in-progress` under "Requirements with no satisfying element", and each component that satisfies no requirement under "Components no requirement concerns": `weft.identityPatches` and `weft.derivedShapes`, which are not built, `weft.issueAdapter`, whose requirements R3.2 and R5.4 are `not-started` and `in-progress`, and `weft.cli`, whose one requirement, R10.1, is `in-progress`.
 
 A requirement with no `verifiedBy:` annotation is verified by no case. `validate` reports each such requirement at Warning severity, and the gap analysis lists each as a requirement with no verification case and as a requirement with the method test and no traced test.
 
@@ -98,8 +98,7 @@ Every Python file under `src/weft/` outside `src/weft/test/`, and every file of 
 | `Profile` | `src/weft/profile.py`, `src/weft/library/WeftProfile.sysml`, `src/weft/shapes/weft-profile.ttl` |
 | `Derivation` | `src/weft/toolkit.py`, `src/weft/metamodel.py`, `src/weft/normative.py` |
 | `Projection` | `src/weft/projection.py`, `src/weft/construct/` |
-| `DictionaryAdapter`, `TestInventoryAdapter`, `TestResultAdapter` | One function each of `src/weft/adapters.py`, which each references |
-| `IssueAdapter` | None |
+| `DictionaryAdapter`, `TestInventoryAdapter`, `TestResultAdapter`, `IssueAdapter` | One function each of `src/weft/adapters.py`, which each references. `TestInventoryAdapter` also consists of `src/weft/pytest_plugin.py`, which writes the inventory, and `IssueAdapter` of `src/weft/issues.py`, which writes the issue snapshot |
 | `Holons` | `src/weft/refs.py`, `src/weft/versions.py`, `src/weft/sources.py`, `src/weft/holons.py`. `versions.py` is here because it gives what a version holon holds; it calls the modules of `Derivation` and `Projection` |
 | `Validation` | No module of its own. `weft.service.validate` calls holonic's membrane validation on a version holon with the profile's shapes and the project's policy shapes. `weft.runner.run_intent` validates its working holon against the intent's shape graph and applies no policy shape |
 | `IntentRunner` | `src/weft/intent.py`, `src/weft/runner.py`, `src/weft/intents/` |
@@ -145,7 +144,7 @@ The tests do not check the following, which are checked by review.
 - An alias, and a second part usage of a module definition in the component or package that owns the first.
 - Whether the ports, interfaces, connections, flows, and documentation of `architecture.sysml` match the code.
 - The files of code outside `src/weft/` and `scripts/`: `.claude/hooks/handoff.py`, which the documentation of `HandoffHook` names, and `docs/conf.py`.
-- That `IssueAdapter`, `IdentityPatches`, and `DerivedShapes` are not built.
+- That `IdentityPatches` and `DerivedShapes` are not built.
 
 `constrains` of `@SpecItem` restates as strings the components that the `satisfy` claims and allocations reference. The test holds the two equal.
 
