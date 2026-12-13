@@ -13,6 +13,7 @@ from weft.documentation import (
     EMPTY_DIAGRAM,
     MANIFEST,
     RELATIONS,
+    code,
     documentation_queries,
     file_names,
     key_label,
@@ -24,7 +25,14 @@ from weft.documentation import (
 from weft.holons import Version, WorkingTreeConfiguration
 from weft.projection import prepared
 from weft.refs import sources_at
-from weft.report import Report, analyze, render_report, report
+from weft.report import (
+    Report,
+    analyze,
+    inline_text,
+    markdown_cell,
+    render_report,
+    report,
+)
 from weft.standard_library import VARIABLE
 from weft.test._fprime import FPRIME_PATTERNS, git
 from weft.test._model import CORPUS, model_sources
@@ -221,6 +229,41 @@ def test_writing_removes_only_the_pages_an_earlier_run_wrote(corpus_pages, tmp_p
     assert (out / MANIFEST).read_text(encoding="utf-8").splitlines() == sorted(found)
 
 
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("<script>", "&lt;script>"),
+        ("\\<script>", "\\<script>"),
+        ("\\\\<script>", "\\\\&lt;script>"),
+        ("\\\\\\<script>", "\\\\\\<script>"),
+        ("use `Array<U32>` here", "use `Array<U32>` here"),
+        ("a ` b <script>", "a \\` b &lt;script>"),
+        ("\\`` <script> `", "\\`\\` &lt;script> \\`"),
+        ("x `` y ` <b> `` <i>", "x `` y ` <b> `` &lt;i>"),
+        (
+            "``` \\&lt;img src=x onerror=alert(1)&gt; ``` end",
+            "``` \\&lt;img src=x onerror=alert(1)&gt; ``` end",
+        ),
+        ("``` <img src=x> end", "\\`\\`\\` &lt;img src=x> end"),
+        ("a & b &amp; &lt;c", "a & b &amp; &lt;c"),
+        ("ends with \\", "ends with \\"),
+    ],
+)
+def test_text_opens_no_html_element_outside_a_code_span(text, written):
+    assert inline_text(text) == written
+
+
+def test_a_backtick_no_run_closes_cannot_pair_with_the_next_value_of_a_cell():
+    assert markdown_cell(["x ` y", "`<script>`"]) == "x \\` y<br>`<script>`"
+    assert markdown_cell(["a|b", "`c|d`"]) == "a\\|b<br>`c\\|d`"
+
+
+def test_a_code_span_holds_any_backticks():
+    assert code("ab") == "`ab`"
+    assert code("a`` <b>") == "```a`` <b>```"
+    assert code("`") == "`` ` ``"
+
+
 def test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
@@ -234,6 +277,33 @@ def test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing(
     write_pages({"index.md": "# Index\n"}, out)
     assert outside.exists() and (out / "data.txt").exists()
     assert not (out / "old.md").exists()
+
+
+def test_a_listed_path_that_a_link_takes_outside_or_that_is_a_directory_is_left(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (tmp_path / "outside").mkdir()
+    victim = tmp_path / "outside" / "victim.md"
+    victim.write_text("kept", encoding="utf-8")
+    try:
+        (out / "link").symlink_to(tmp_path / "outside", target_is_directory=True)
+    except OSError:
+        pytest.skip("this platform does not let the test make a symbolic link")
+    (out / "folder.md").mkdir()
+    (out / MANIFEST).write_text("link/victim.md\nfolder.md\n", encoding="utf-8")
+    write_pages({"index.md": "# Index\n"}, out)
+    assert victim.read_text(encoding="utf-8") == "kept"
+    assert (out / "folder.md").is_dir()
+
+
+def test_a_manifest_that_is_not_utf_8_is_named(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / MANIFEST).write_bytes(b"\xff\xfe")
+    with pytest.raises(OSError, match="is not UTF-8 text") as refused:
+        write_pages({"index.md": "# Index\n"}, out)
+    assert str(out / MANIFEST) in str(refused.value)
+    assert not (out / "index.md").exists()
 
 
 def test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base():
@@ -251,8 +321,15 @@ def test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base():
     assert key_label("https://example.org/k/", configuration) == "b:k/"
     assert key_label("https://example.com/k/7", configuration) is None
     labels = {"urn:x:element": "CMP<1>"}
-    assert target_text(URIRef("urn:x:element"), labels, configuration) == "CMP\\<1>"
-    assert target_text(Literal("a<b"), labels, configuration) == "a\\<b"
+    assert target_text(URIRef("urn:x:element"), labels, configuration) == "CMP&lt;1>"
+    assert target_text(Literal("a<b"), labels, configuration) == "a&lt;b"
+    assert (
+        target_text(URIRef("https://example.org/k/%3Cb%3E"), labels, configuration)
+        == "[a:&lt;b>](<https://example.org/k/%3Cb%3E>)"
+    )
+    assert target_text(URIRef("urn:a>b<c"), labels, configuration) == (
+        "[urn:a>b&lt;c](<urn:a%3Eb%3Cc>)"
+    )
     assert (
         target_text(URIRef("https://example.org/k/a%5B1%5D"), labels, configuration)
         == "[a:a\\[1\\]](<https://example.org/k/a%5B1%5D>)"
@@ -360,6 +437,35 @@ def test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing(
     }
 
 
+def test_a_backslash_or_a_code_fence_in_documentation_text_opens_no_html_element(
+    project,  # noqa: F811
+    library,
+    monkeypatch,
+    capsys,
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    (project / "pump.sysml").write_text(
+        "package P {\n"
+        "\tdoc /* Package text ``` \\&lt;img src=x onerror=alert(1)&gt; ``` end. */\n"
+        "\trequirement <'R-2'> r2 { doc /* Shall not \\<script>alert(1)</script> run. */ }\n"
+        "\trequirement <'R-3'> r3 { doc /* Shall not \\\\<script>alert(2)</script> run. */ }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert main(INIT) == 0
+    commit(project)
+    assert main(["docs", "main", "--output", "site"]) == 0
+    site = project / "site"
+    package = (site / "packages" / "P.md").read_text(encoding="utf-8")
+    fenced = "Package text ``` \\&lt;img src=x onerror=alert(1)&gt; ``` end."
+    assert fenced in package.splitlines()
+    assert f"| {fenced} |" in (site / "index.md").read_text(encoding="utf-8")
+    for page in (package, (site / "traceability.md").read_text(encoding="utf-8")):
+        assert "Shall not \\<script>alert(1)&lt;/script> run." in page
+        assert "Shall not \\\\&lt;script>alert(2)&lt;/script> run." in page
+        assert "\\\\<" not in page
+
+
 def test_weft_docs_reads_the_commit_and_not_the_working_tree(
     project,  # noqa: F811
     library,
@@ -428,11 +534,11 @@ def test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escape
     assert "The model holds no package." in index
     unpackaged = rows((site / "unpackaged.md").read_text(encoding="utf-8"))
     assert unpackaged["Buffer"] == (
-        "| `Buffer` | PartDefinition | none | none | Holds Array\\<U32> frames. | none |"
+        "| `Buffer` | PartDefinition | none | none | Holds Array&lt;U32> frames. | none |"
     )
-    assert "The buffer shall hold \\<script>x\\</script>." in unpackaged["r1"]
+    assert "The buffer shall hold &lt;script>x&lt;/script>." in unpackaged["r1"]
     text = "".join(
         path.read_text(encoding="utf-8") for path in site.rglob("*.md") if path.name != "views.md"
     )
-    assert not re.search(r"(?<!\\)<(script|U32)", text)
+    assert "<script" not in text and "<U32" not in text
     assert not (site / "packages").exists()

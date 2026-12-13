@@ -5,6 +5,7 @@ import shutil
 
 import pytest
 
+from weft.configuration import parse_configuration
 from weft.reference import configuration_reference
 from weft.standard_library import VARIABLE
 from weft.test._checkout import ROOT, needs_checkout
@@ -137,3 +138,18 @@ def test_without_git_the_index_says_so(script, tmp_path, monkeypatch, library):
     assert script.main() == 0
     index = (tmp_path / "models" / "index.md").read_text(encoding="utf-8")
     assert "The model pages are not generated in this build: git is not on the path." in index
+
+
+def test_the_clone_is_at_the_checkouts_head_with_each_recorded_branch_at_it(script, tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    recorded = parse_configuration(
+        (
+            "weft.toml",
+            '[project]\nbase = "https://example.org/p/"\n\n[branch.documented]\ncurrent = true\n',
+        )
+    )
+    head = script.git(ROOT, "rev-parse", "HEAD")
+    clone = script.clone(tmp_path, [recorded])
+    assert script.git(clone, "rev-parse", "HEAD") == head
+    assert script.git(clone, "rev-parse", "refs/heads/documented") == head

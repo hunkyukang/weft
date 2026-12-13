@@ -207,8 +207,8 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         metavar="DIR",
         help=(
-            "the directory the pages are written to; a page an earlier run wrote there and "
-            "this run does not write is removed"
+            "the directory the pages are written to; its file .weft-docs lists them, and a "
+            "page that file lists from an earlier run and this run does not write is removed"
         ),
     )
     add_project_options(documenting)

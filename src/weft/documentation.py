@@ -29,7 +29,15 @@ from rdflib.term import Node
 from weft.configuration import Configuration
 from weft.holons import Version
 from weft.projection import prepared
-from weft.report import GAP_KINDS, Report, markdown_cell, render_report, table
+from weft.report import (
+    BACKTICKS,
+    GAP_KINDS,
+    Report,
+    inline_text,
+    markdown_cell,
+    render_report,
+    table,
+)
 
 QUERIES = Path(__file__).with_name("queries") / "documentation"
 """The directory of the documentation's SELECT queries, one ``.rq`` file per question."""
@@ -220,20 +228,17 @@ def read_model(graph: Graph) -> Model:
     )
 
 
-def plain(text: str) -> str:
-    """Return ``text`` with each ``<`` escaped, so that Markdown reads no HTML in it."""
-    return text.replace("<", "\\<")
-
-
 def link_cell(values: Sequence[str]) -> str:
     """Return Markdown values, which may hold links, as one table cell, one value per line."""
     return "<br>".join(value.replace("|", "\\|") for value in values) or "none"
 
 
 def code(text: str) -> str:
-    """Return ``text`` as a Markdown code span."""
-    fence = "``" if "`" in text else "`"
-    return f"{fence}{text}{fence}"
+    """Return ``text`` as a Markdown code span, whatever backticks it holds."""
+    longest = max((len(run) for run in BACKTICKS.findall(text)), default=0)
+    fence = "`" * (longest + 1)
+    padding = " " if text.startswith("`") or text.endswith("`") or not text.strip() else ""
+    return f"{fence}{padding}{text}{padding}{fence}"
 
 
 def key_label(iri: str, configuration: Configuration) -> str | None:
@@ -256,12 +261,14 @@ def target_text(target: Node, labels: Mapping[str, str], configuration: Configur
     other IRI is a link to itself.
     """
     if not isinstance(target, URIRef):
-        return plain(str(target))
+        return inline_text(str(target))
     iri = str(target)
     if iri in labels:
-        return plain(labels[iri])
-    text = (key_label(iri, configuration) or iri).replace("[", "\\[").replace("]", "\\]")
-    return f"[{text}](<{iri}>)"
+        return inline_text(labels[iri])
+    text = inline_text(key_label(iri, configuration) or iri)
+    text = text.replace("[", "\\[").replace("]", "\\]")
+    destination = iri.replace("<", "%3C").replace(">", "%3E")
+    return f"[{text}](<{destination}>)"
 
 
 def end_text(end: End) -> str:
@@ -271,7 +278,7 @@ def end_text(end: End) -> str:
         text += f": {end.type}"
     if end.connected is not None:
         text += f", connected to {end.connected}"
-    return plain(text)
+    return inline_text(text)
 
 
 def file_names(packages: Mapping[str, str]) -> dict[str, str]:
@@ -324,9 +331,9 @@ def element_table(
         links += [end_text(end) for end in model.ends.get(element.iri, ())]
         name = element.qualified_name if owner is None else relative_name(element, owner)
         cells = [
-            code(name),
+            code(name).replace("|", "\\|"),
             element.kind,
-            "none" if element.short_name is None else code(element.short_name),
+            "none" if element.short_name is None else code(element.short_name).replace("|", "\\|"),
             markdown_cell(model.metadata.get(element.iri, ())),
             markdown_cell(model.documentation.get(element.iri, ())),
             link_cell(links),
@@ -342,7 +349,7 @@ def package_page(
     name = model.packages[package]
     lines = [f"# Package {code(name)}", ""]
     for text in model.documentation.get(package, ()):
-        lines += [plain(text), ""]
+        lines += [inline_text(text), ""]
     members = [element for element in model.elements if element.package == package]
     if not members:
         return "\n".join([*lines, "The package declares no element by name.", ""])
@@ -436,7 +443,7 @@ def index_page(
         lines.append("The model holds no package.")
     for iri, name in sorted(model.packages.items(), key=lambda item: (item[1], item[0])):
         count = sum(1 for element in model.elements if element.package == iri)
-        link = f"[{code(name)}]({PACKAGES}/{names[iri]})"
+        link = f"[{code(name)}]({PACKAGES}/{names[iri]})".replace("|", "\\|")
         lines.append(f"| {link} | {count} | {markdown_cell(model.documentation.get(iri, ()))} |")
     lines += ["", "## Gaps", "", *table(["Gap", "Count"])]
     lines += [f"| {kind.title} | {counts[kind.name]} |" for kind in GAP_KINDS]
@@ -487,13 +494,23 @@ def listed_pages(directory: Path) -> set[str]:
     """Return the pages the manifest of ``directory`` lists: those an earlier run wrote.
 
     A line that is not a relative path of a ``.md`` file below the directory is not returned.
+
+    Raises:
+        OSError: The manifest cannot be read, or is not UTF-8 text; the message names it.
     """
     manifest = directory / MANIFEST
     if not manifest.is_file():
         return set()
+    try:
+        lines = manifest.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise OSError(
+            f"{manifest} is not UTF-8 text; it lists the pages an earlier run of weft docs "
+            "wrote, and is removed or restored before the next run"
+        ) from None
     return {
         line
-        for line in manifest.read_text(encoding="utf-8").splitlines()
+        for line in lines
         if line.endswith(".md")
         and not line.startswith("/")
         and ".." not in line.split("/")
@@ -508,15 +525,21 @@ def write_pages(found: Mapping[str, str], directory: Path) -> Sequence[Path]:
     The directory is created when absent. The file :data:`MANIFEST` in it
     lists the pages written. A page the manifest of an earlier run lists and
     this run does not write is removed, so the page of a package the model no
-    longer holds does not stay. No other file is removed. Each file is UTF-8
-    with LF line ends.
+    longer holds does not stay. A listed path that is not a file, or that a
+    symbolic link takes outside the directory, is left. No other file is
+    removed, so without the manifest of the earlier run no page is removed.
+    Each file is UTF-8 with LF line ends.
 
     Raises:
-        OSError: A directory cannot be created, or a file cannot be written or removed.
+        OSError: A directory cannot be created, a file cannot be written or
+            removed, or the manifest is refused as :func:`listed_pages` states.
     """
     directory.mkdir(parents=True, exist_ok=True)
+    inside = directory.resolve()
     for stale in sorted(listed_pages(directory) - set(found)):
-        (directory / stale).unlink(missing_ok=True)
+        target = directory / stale
+        if target.is_file() and target.resolve().is_relative_to(inside):
+            target.unlink()
     written = []
     for path, text in found.items():
         target = directory / path

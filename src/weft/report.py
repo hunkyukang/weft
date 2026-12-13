@@ -20,6 +20,8 @@ between two refs is reported as one removed and one added.
 
 from __future__ import annotations
 
+import re
+import string
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -71,6 +73,10 @@ GAP_KINDS = (
     GapKind("violated-claim", "Satisfy claims verify reports as violated"),
 )
 """The gap kinds the gap analysis computes, in the order it lists them."""
+
+BACKTICKS = re.compile(r"`+")
+ASCII_PUNCTUATION = frozenset(string.punctuation)
+"""The characters a backslash escapes in Markdown."""
 
 NOT_COMPUTED = (
     "Issue keys in the model that resolve to no synchronized issue are not listed, "
@@ -675,11 +681,56 @@ def compare(base: Report, other: Report) -> Comparison:
     )
 
 
-def markdown_cell(values: Iterable[str]) -> str:
-    """Return values as one Markdown table cell, one value per line, with each ``<``
-    escaped so that Markdown reads no HTML in a value.
+def inline_text(text: str) -> str:
+    """Return ``text``, read as Markdown inline text, so that it opens no HTML element.
+
+    A code span, which a run of backticks opens and the next run of the same
+    length closes, is returned unchanged, because Markdown reads no HTML in
+    one. Outside a code span, each ``<`` is written ``&lt;``, a backslash
+    followed by an ASCII punctuation character is kept as the escape it is,
+    and each backtick of a run that no later run closes is escaped, so that
+    it cannot open a code span with a backtick of text joined after it.
     """
-    joined = "<br>".join(value.replace("|", "\\|").replace("<", "\\<") for value in values)
+    written = []
+    index = 0
+    while index < len(text):
+        character = text[index]
+        if character == "\\" and text[index + 1 : index + 2] in ASCII_PUNCTUATION:
+            written.append(text[index : index + 2])
+            index += 2
+            if written[-1] == "\\`":
+                run = BACKTICKS.match(text, index)
+                if run is not None:
+                    written.append("\\`" * len(run.group()))
+                    index = run.end()
+        elif character == "`":
+            run = BACKTICKS.match(text, index)
+            assert run is not None
+            closing = next(
+                (
+                    later.end()
+                    for later in BACKTICKS.finditer(text, run.end())
+                    if len(later.group()) == len(run.group())
+                ),
+                None,
+            )
+            if closing is None:
+                written.append("\\`" * len(run.group()))
+                index = run.end()
+            else:
+                written.append(text[index:closing])
+                index = closing
+        else:
+            written.append("&lt;" if character == "<" else character)
+            index += 1
+    return "".join(written)
+
+
+def markdown_cell(values: Iterable[str]) -> str:
+    """Return values as one Markdown table cell, one value per line, each as
+    :func:`inline_text` returns it and with each ``|`` escaped.
+    """
+    joined = "<br>".join(inline_text(value).replace("|", "\\|") for value in values)
     return joined or "none"
 
 
