@@ -2,10 +2,11 @@
 
 The pump model is a copy of spike 1's pump system. The F Prime ComCcsds
 stand-in under ``models/fprime-comccsds/`` is derived with the repository root
-as its project root. Both import the profile, as does the corpus model under
-``models/profile-corpus/``. ``WEFT_SYSML_LIBRARY`` names the standard library
-directory; without it, the tests use the one in the toolkit checkout
-``scripts/build_toolkit.py`` makes.
+as its project root. Both import the profile, as do the corpus model under
+``models/profile-corpus/`` and the model of Weft under ``models/weft/``, which
+is derived with the repository root as its project root.
+``WEFT_SYSML_LIBRARY`` names the standard library directory; without it, the
+tests use the one in the toolkit checkout ``scripts/build_toolkit.py`` makes.
 """
 
 from pathlib import Path
@@ -19,6 +20,8 @@ CORPUS = ROOT / "models" / "profile-corpus"
 """The profile's corpus model; present only in a source checkout."""
 FPRIME = ROOT / "models" / "fprime-comccsds"
 """The F Prime ComCcsds stand-in model; present only in a source checkout."""
+WEFT = ROOT / "models" / "weft"
+"""The model of Weft; present only in a source checkout."""
 
 
 def model_sources(root: Path) -> list[Path]:
