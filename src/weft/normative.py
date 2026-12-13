@@ -350,8 +350,9 @@ def resolve_key(key: str, configuration: Configuration, where: str) -> URIRef:
 def resolve_trace_key(key: str, configuration: Configuration, where: str) -> URIRef:
     """Return the IRI a trace key ``kind:identifier`` of the model resolves to.
 
-    An identifier that holds ``::``, under a kind whose configured identifier
-    form is ``pytest-node-id``, is read as a pytest node ID and resolves as
+    An identifier that holds ``::`` before any ``[``, under a kind whose
+    configured identifier form is ``pytest-node-id``, is read as a pytest node
+    ID (``weft.junit.is_pytest_node_id``) and resolves as
     the identifier pytest's JUnit XML gives that test
     (``weft.junit.junit_identifier``). Every other key resolves as
     :func:`resolve_key` states.

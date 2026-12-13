@@ -17,7 +17,7 @@ from weft import profile, pytest_plugin
 from weft.adapters import read_test_inventory, read_test_results
 from weft.configuration import Configuration, read_configuration
 from weft.junit import junit_identifier
-from weft.normative import derive
+from weft.normative import derive, resolve_key, resolve_trace_key
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._model import CORPUS
 from weft.vocabulary import TEST
@@ -119,7 +119,8 @@ def suite(tmp_path):
         ("test_mass.py::TestMass::test_dry[a.py::b]", None, "test_mass.TestMass.test_dry[a.py::b]"),
         ("pump/test_mass.py::test_dry_mass", "ci", "ci.pump.test_mass.test_dry_mass"),
         ("pump[1]/test_mass.py::test_dry[a/b]", None, "pump[1].test_mass.test_dry[a/b]"),
-        ("/abs/test_mass.py::test_dry", None, ".abs.test_mass.test_dry"),
+        ("::test_dry", None, "test_dry"),
+        ("::test_dry", "ci", "ci..test_dry"),
         ("test_mass.py::test_dry[\x07-\uffff]", None, "test_mass.test_dry[#x07-#xFFFF]"),
         ("pump/README.md", None, "pump.README.md"),
     ],
@@ -129,8 +130,32 @@ def test_a_test_is_identified_as_pytests_junit_xml_identifies_it(nodeid, prefix,
 
     assert junit_identifier(nodeid, prefix) == identifier
     *classnames, name = mangle_test_address(nodeid)
-    reported = ".".join([*([prefix] if prefix else []), *classnames, bin_xml_escape(name)])
-    assert reported == identifier
+    classname = ".".join([*([prefix] if prefix else []), *classnames])
+    assert identifier == f"{classname}.{bin_xml_escape(name)}".removeprefix(".")
+
+
+@pytest.mark.parametrize(
+    ("identifier", "mapped"),
+    [
+        ("pump/test_mass.py::test_dry[a::b]", "pump.test_mass.test_dry[a::b]"),
+        ("::test_dry", "test_dry"),
+        ("pump.test_mass.test_dry[a::b]", "pump.test_mass.test_dry[a::b]"),
+        ("pump.test_mass.test_dry[a/b.py]", "pump.test_mass.test_dry[a/b.py]"),
+        ("pump/test_mass.py", "pump/test_mass.py"),
+    ],
+)
+def test_a_test_key_is_mapped_only_when_it_holds_the_separator_before_its_parameters(
+    identifier, mapped
+):
+    configuration = Configuration(
+        CONFIGURATION.base, {}, CONFIGURATION.key_bases, key_identifiers={"test": "pytest-node-id"}
+    )
+    assert resolve_trace_key(f"test:{identifier}", configuration, "a model") == resolve_key(
+        f"test:{mapped}", configuration, "a model"
+    )
+    assert resolve_trace_key(f"test:{identifier}", CONFIGURATION, "a model") == resolve_key(
+        f"test:{identifier}", CONFIGURATION, "a model"
+    )
 
 
 def test_collect_only_writes_one_row_per_test_with_its_requirement_markers(suite):
@@ -202,6 +227,33 @@ def test_a_test_the_model_names_the_inventory_and_the_junit_report_hold_is_one_i
     )
     unmapped = set(derive(elements, without_the_form).objects(None, VALIDATED_BY))
     assert len(unmapped & inventoried) == 1
+
+
+def test_a_test_file_outside_the_root_directory_is_one_iri_in_the_three_places(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    (tmp_path / "test_out.py").write_text("def test_out():\n    pass\n", encoding="utf-8")
+    result = run_pytest(
+        root,
+        "-q",
+        "--rootdir=.",
+        "../test_out.py",
+        "--junitxml=results.xml",
+        "--weft-inventory=tests.csv",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    (case,) = ElementTree.parse(root / "results.xml").getroot().iter("testcase")
+    assert (case.get("classname"), case.get("name")) == ("", "test_out")
+    configuration = Configuration(
+        CONFIGURATION.base, {}, CONFIGURATION.key_bases, key_identifiers={"test": "pytest-node-id"}
+    )
+    inventory = read_test_inventory(root / "tests.csv", Graph(), configuration)
+    results = read_test_results(root / "results.xml", COMMIT, configuration, RUN)
+    named = resolve_trace_key("test:::test_out", configuration, "a model")
+    assert named == URIRef(f"{CONFIGURATION.key_bases['test']}test_out")
+    assert set(inventory.graph.subjects(RDF.type, TEST.Test)) == {named}
+    assert set(results.subjects(RDF.type, TEST.Test)) == {named}
 
 
 def test_two_tests_with_one_junit_identifier_are_refused(tmp_path):
