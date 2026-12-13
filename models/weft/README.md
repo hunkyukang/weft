@@ -20,7 +20,7 @@ The project's base and the key kinds for tests and decision records are in Weft'
 
 A `test:` key is the test's pytest node identifier as `docs/SPEC.md` writes it: the path of the test module from the repository root, `::`, and the test function, such as `test:src/weft/test/test_pins.py::test_toolkit_and_library_pins_agree`.
 
-A requirement with no `verifiedBy:` annotation is verified by no case. `validate` reports each of those 11 requirements at Warning severity, and the gap analysis lists each as unverified and as untested.
+A requirement with no `verifiedBy:` annotation is verified by no case. `validate` reports each such requirement at Warning severity, and the gap analysis lists each as a requirement with no verification case and as a requirement with the method test and no traced test.
 
 ## Architecture
 
@@ -59,6 +59,6 @@ weft report main --configuration models/weft/weft.toml --sources 'models/weft/*.
 weft mcp --configuration models/weft/weft.toml --sources 'models/weft/*.sysml' --profile
 ```
 
-`check` reports no finding. `validate` reports no Violation and 11 Warnings, one for each requirement that no verification case verifies. The report's matrix has 52 rows, and its gap analysis lists 11 requirements with no verification case, 11 with the method test and no traced test, and 16 with no issue.
+`check` reports no finding. `validate` reports no Violation, and one Warning for each requirement that no verification case verifies. The report's matrix has 52 rows. Its gap analysis lists the requirements with no `verifiedBy:` annotation and the requirements for which the Build issues table lists no issue, and no other gap.
 
-`weft report` reads a recorded ref from its commit. `check` and `validate` without a ref read the tracked files of the working tree.
+`weft report` reads a recorded ref from its commit, so `weft report main` reads the model as `main` holds it. `check` and `validate` without a ref read the files of the working tree that git tracks.

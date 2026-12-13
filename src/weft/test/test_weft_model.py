@@ -29,15 +29,6 @@ ITEM = re.compile(r"^- (R\d+\.\d+) (.*)$")
 ANNOTATION = re.compile(r"^  - (\w+): (.*)$")
 DECISIONS = re.compile(r"\bdecisions?\s+(\d{4})(?:\s+(to|and)\s+(\d{4}))?", re.IGNORECASE)
 CASE_MESSAGE = "No verification case verifies the requirement."
-GAP_COUNTS = {
-    "unsatisfied": 0,
-    "unverified": 11,
-    "untested": 11,
-    "untracked": 16,
-    "unconcerned-component": 0,
-    "derived-without-original": 0,
-    "violated-claim": 0,
-}
 
 
 def spec_items():
@@ -252,11 +243,26 @@ def test_the_report_renders_a_row_for_each_of_the_52_requirements(analysis):
         assert f"| {identifier} | none | {' '.join(text.split())} |" in rendered, identifier
 
 
-def test_the_gap_analysis_counts_are_the_recorded_ones(analysis):
-    counts = {kind.name: 0 for kind in GAP_KINDS}
+def test_the_gaps_are_the_requirements_with_no_test_and_those_with_no_issue(analysis):
+    untested = {
+        identifier
+        for identifier, (_, annotations) in spec_items().items()
+        if not annotations["verifiedBy"]
+    }
+    gaps: dict[str, set[str]] = {kind.name: set() for kind in GAP_KINDS}
     for gap in analysis.gaps:
-        counts[gap.kind] += 1
-    assert counts == GAP_COUNTS
+        gaps[gap.kind].add(gap.subject.label)
+    untracked = {row.requirement.label for row in analysis.rows if not row.issues}
+    assert untracked
+    assert gaps == {
+        "unsatisfied": set(),
+        "unverified": untested,
+        "untested": untested,
+        "untracked": untracked,
+        "unconcerned-component": set(),
+        "derived-without-original": set(),
+        "violated-claim": set(),
+    }
 
 
 def test_the_command_enumeration_holds_the_commands_of_the_cli(exported, index):
