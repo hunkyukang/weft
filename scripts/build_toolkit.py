@@ -199,10 +199,12 @@ def third_party_notices(
             a permitted license that satisfies the declaration.
     """
     index = [
-        "The extension module in this wheel is compiled from the crates listed below, which",
-        "the wheel's SBOM names. Each line gives a crate, its version, and the license its",
-        "package declares. The license files of each crate that is not part of sysml-toolkit",
-        "are in the directory third-party, under the crate's name and version.",
+        "The crates listed below are those the wheel's SBOM names. The extension module in",
+        "this wheel is compiled from them, and the SBOM also names crates used only while",
+        "building and crates compiled only for other targets. Each line gives a crate, its",
+        "version, and the license its package declares. The license files of each crate that",
+        "is not part of sysml-toolkit are in the directory third-party, under the crate's name",
+        "and version.",
         "",
     ]
     files: dict[str, bytes] = {}

@@ -324,6 +324,8 @@ def test_the_built_wheel_carries_each_crates_license_files(build):
     assert licenses["third-party/sha1-1.2.0/LICENSE"] == BSD_TEXT
     assert not any("README" in name or "sysmlv2-model" in name for name in licenses)
     index = licenses["THIRD-PARTY.txt"].decode("utf-8")
+    assert index.startswith("The crates listed below are those the wheel's SBOM names.")
+    assert "crates compiled only for other targets" in index
     assert "leftpad 1.2.0: MIT\n" in index
     assert "sha1 1.2.0: BSD-3-Clause\n" in index
     assert "sysmlv2-model 0.13.0: Apache-2.0 (sysml-toolkit, see LICENSE)\n" in index
