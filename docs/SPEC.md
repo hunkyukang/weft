@@ -585,6 +585,13 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_writes_a_toolkit_error_of_several_lines_as_one_line
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref
   - verifiedBy: src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration
+  - verifiedBy: src/weft/test/test_cli.py::test_check_writes_one_line_per_finding_and_fails
+  - verifiedBy: src/weft/test/test_cli.py::test_check_writes_the_tools_output_as_json
+  - verifiedBy: src/weft/test/test_cli.py::test_check_exits_with_2_when_it_cannot_run
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_fails_on_a_violation_and_groups_the_results_by_severity
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit
+  - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk
 
 - R10.2 A project's `weft.toml` MUST be able to state, in a `[model]` table, the patterns that select the model's sources and whether the model uses the packaged profile; a command-line option MUST override the table; and each recorded ref MUST be derived with the table of the configuration at its own commit, or with the working tree's table when that commit's configuration holds none (decision 0021).
   - priority: MUST

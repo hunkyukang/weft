@@ -48,6 +48,26 @@ weft report main
 
 `weft report REF` renders the traceability matrix and the gap analysis of a recorded ref. Weft reads the files git tracks, so the configuration and the sources are committed first. Without `--configuration`, a command uses the `weft.toml` in the working directory or the nearest directory above it in the git working tree, and takes that file's directory as the project's root. `--configuration`, `--root`, `--sources`, `--library`, and `--profile` or `--no-profile` override what is found, and a recorded ref is derived with the `[model]` table of its own commit unless an option is given. A command reports every problem of the configuration in one run.
 
+## Checking and validating
+
+`weft check` and `weft validate` run the `check` and `validate` tools of the MCP service from the command line, without the MCP Python SDK. They take the project options `weft report` takes.
+
+```sh
+weft check
+weft validate
+weft validate main
+```
+
+`weft check [PATH ...]` checks the sources of the working tree with sysml-toolkit and the standard library, and writes one line per finding, `path:line:column: severity: message`. A path limits the findings written to that source, and every source is still checked. `weft validate [REF]` runs the profile's shapes and the project's policy shapes over the working tree, or over a recorded ref at its commit. It writes whether the validation passed, then the results by severity, each with its focus element by declared short name or qualified name, its message, and its shape. A Warning does not fail the validation. With `--json`, each command writes the output its tool returns, in the schema decision [0017](docs/decisions/0017-mcp-service.md) states. A source git does not track is not read, and is named on standard error.
+
+| Exit status | `weft check` | `weft validate` |
+|---|---|---|
+| 0 | The check has no finding | No result and no untargeted node is at Violation |
+| 1 | The check has a finding, in a source the paths select or in another | A result or the untargeted nodes are at Violation |
+| 2 | The command cannot run: its arguments, the configuration, the standard library, or a source is refused | The same, or the ref is not recorded |
+
+`weft report`, `weft init`, `weft library`, and `weft mcp` exit with 0 on success and 1 on failure, and with 2 on arguments the command line does not accept.
+
 ## MCP service
 
 `weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `weft[mcp]` (`pip install "weft[mcp]"`). Started in a project, it takes no option. It takes the options `weft report` takes, without a ref, for a project that states no `[model]` table or whose `weft.toml` is below its root, as the F Prime stand-in's is:

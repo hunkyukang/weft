@@ -7,9 +7,15 @@ traceability matrix, the component sections, and the gap analysis of one
 ref, and with ``--compare`` what differs from another ref, as Markdown or
 JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
 the MCP service on a project's checkout over standard input and output (decision
-0017); it needs the extra ``weft[mcp]``. ``weft init`` writes a project's first
-``weft.toml``, and ``weft library`` finds and installs the standard library
-(decision 0021). Only ``weft library install`` makes a network request.
+0017); it needs the extra ``weft[mcp]``. ``weft check`` and ``weft validate``
+run the service's ``check`` and ``validate`` without the MCP Python SDK.
+``weft init`` writes a project's first ``weft.toml``, and ``weft library``
+finds and installs the standard library (decision 0021). Only
+``weft library install`` makes a network request.
+
+``weft check`` and ``weft validate`` exit with status 0 when the model passes,
+1 when it does not, and 2 when the command cannot run. Every other command
+exits with 0 on success and 1 on failure.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NamedTuple, TypeVar
+from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
 from weft import standard_library
 from weft.configuration import (
@@ -36,8 +42,21 @@ from weft.report import as_data, compare, render_comparison, render_report, repo
 from weft.settings import Selection, discover, initial_configuration, read_project
 from weft.standard_library import LibraryError
 
+if TYPE_CHECKING:
+    from weft.service import CheckOutput, Project, Validation
+
 DEFAULT_SOURCES = ("*.sysml",)
 """The source patterns ``weft init`` writes when it is given none."""
+
+FOUND = 1
+"""The exit status of ``weft check`` and ``weft validate`` on a model that does not pass."""
+
+FAILURE = {"check": 2, "validate": 2}
+"""The exit status of each subcommand that cannot run, where it is not 1."""
+
+EXIT_STATUSES = (
+    "Exit status: 0 when the model passes, 1 when it does not, and 2 when the command cannot run."
+)
 
 Checked = TypeVar("Checked")
 
@@ -167,6 +186,42 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     add_project_options(serving)
+    checking = commands.add_parser(
+        "check",
+        help="check the working tree's sources with sysml-toolkit",
+        description=(
+            "Check the sources of the working tree with sysml-toolkit and the standard "
+            "library, and write one line per finding as path:line:column: severity: message. "
+            + EXIT_STATUSES
+        ),
+    )
+    checking.add_argument(
+        "paths",
+        nargs="*",
+        metavar="PATH",
+        help=(
+            "a source, by its path from the checkout's top level, to limit the findings "
+            "written to; every source is still checked"
+        ),
+    )
+    add_project_options(checking)
+    checking.add_argument("--json", action="store_true", help="write the check tool's JSON")
+    validating = commands.add_parser(
+        "validate",
+        help="run the profile's shapes and the project's policy shapes",
+        description=(
+            "Run the profile's shapes and the project's policy shapes over the working "
+            "tree, or over a recorded ref at its commit, and write the results by severity. "
+            "A Warning does not fail the validation. " + EXIT_STATUSES
+        ),
+    )
+    validating.add_argument(
+        "ref",
+        nargs="?",
+        help="the recorded ref, by its name or its full name (default: the working tree)",
+    )
+    add_project_options(validating)
+    validating.add_argument("--json", action="store_true", help="write the validate tool's JSON")
     starting = commands.add_parser(
         "init",
         help=f"write a project's first {CONFIGURATION_FILE} in the working directory",
@@ -383,6 +438,142 @@ def run_mcp(arguments: argparse.Namespace) -> str:
     return ""
 
 
+class Outcome(NamedTuple):
+    """What a subcommand writes, and the status it exits with."""
+
+    output: str
+    status: int = 0
+
+
+def served_project(arguments: argparse.Namespace) -> Project:
+    """Return the project ``weft check`` and ``weft validate`` run the service's tools on.
+
+    Raises:
+        CommandError: The error holds each of: no standard library directory
+            is found, no configuration file is found, and, when the command
+            line leaves a model setting to the configuration, the
+            configuration is invalid or names no source pattern.
+    """
+    from weft.service import Project
+
+    checks = Preconditions()
+    selected = selection(arguments)
+    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    located = checks.attempt(lambda: locate(arguments))
+    if located is not None and None in selected:
+        file = located.configuration_file
+        checks.attempt(lambda: selected.over(read_configuration(file).model, str(file)))
+    if library is None or located is None or checks.problems:
+        raise checks.error()
+    return Project(
+        located.root, located.configuration_file, selected.sources, library, selected.profile
+    )
+
+
+def note_untracked(untracked: Sequence[str]) -> None:
+    """Write to standard error each source git does not track, which the command did not read."""
+    for path in untracked:
+        print(f"weft: {path} is not tracked by git and was not read", file=sys.stderr)
+
+
+def render_check(checked: CheckOutput) -> str:
+    """Return the findings of ``check`` as text, one line per finding."""
+    return "\n".join(
+        f"{finding['span']['path']}:{finding['span']['start']['line']}:"
+        f"{finding['span']['start']['column']}: {finding['severity']}: "
+        f"{one_line(finding['message'])}"
+        for finding in checked["findings"]
+    )
+
+
+def run_check(arguments: argparse.Namespace) -> Outcome:
+    """Return the output and the exit status of ``weft check``.
+
+    The check is the one the MCP service's ``check`` tool runs
+    (``weft.service.check``). The status is 0 when it passes and 1 when it
+    finds anything, in a source the paths select or in another.
+
+    Raises:
+        CommandError: As :func:`served_project` states.
+        ValueError: A path names no source, or the sources are refused.
+        OSError: A source or the configuration cannot be read.
+        sysmlv2.Error: The standard library cannot be loaded.
+    """
+    from weft.service import check
+
+    checked = check(served_project(arguments), arguments.paths or None)
+    status = 0 if checked["passed"] else FOUND
+    if arguments.json:
+        return Outcome(json.dumps(checked, indent=2), status)
+    note_untracked(checked["untracked"])
+    if not checked["passed"] and not checked["findings"]:
+        print("weft: the findings are in sources outside the paths given", file=sys.stderr)
+    return Outcome(render_check(checked), status)
+
+
+def render_validation(validated: Validation, ref: str | None) -> str:
+    """Return the output of ``validate`` on ``ref``, or on the working tree, as text.
+
+    The first line names what was validated and whether it passed. The
+    results follow by severity, each with its focus element by the name
+    ``weft.service.element_label`` gives, its message, and its shape.
+    """
+    from weft.service import SEVERITIES, WORKING_TREE, element_label
+
+    output = validated.output
+    subject = WORKING_TREE if ref is None else f"{ref} at {output['commit']}"
+    lines = [
+        f"{subject}: {'passed' if output['passed'] else 'failed'} "
+        f"(health {output['health']}, conforms {str(output['conforms']).lower()})"
+    ]
+    for severity in SEVERITIES:
+        results = [result for result in output["results"] if result["severity"] == severity]
+        if results:
+            lines.append(f"{severity} ({len(results)})")
+        for result in results:
+            focus = result["focus_node"]
+            label = "no focus node" if focus is None else element_label(validated.normative, focus)
+            lines.append(f"  {label}: {one_line(result['message'])}")
+            lines.append(f"    shape: {result['shape']}")
+            for detail, value in (("path", result["path"]), ("value", result["value"])):
+                if value is not None:
+                    lines.append(f"    {detail}: {one_line(value)}")
+    if output["infos"]:
+        lines.append(f"Info ({len(output['infos'])})")
+        lines.extend(f"  {one_line(info)}" for info in output["infos"])
+    untargeted = output["untargeted"]
+    if untargeted["count"]:
+        lines.append(
+            f"{untargeted['severity']}: {untargeted['count']} typed nodes are the target of "
+            "no shape"
+        )
+    return "\n".join(lines)
+
+
+def run_validate(arguments: argparse.Namespace) -> Outcome:
+    """Return the output and the exit status of ``weft validate``.
+
+    The validation is the one the MCP service's ``validate`` tool runs
+    (``weft.service.validation``). The status is 0 when it passes and 1 when
+    a result or the untargeted nodes are at Violation.
+
+    Raises:
+        CommandError: As :func:`served_project` states.
+        ValueError: The ref is not recorded, the configuration is invalid, or
+            the ref, the sources, or the policy shapes cannot be read or applied.
+        weft.toolkit.ToolkitError: The toolkit cannot export the sources.
+        OSError: The configuration cannot be read.
+    """
+    from weft.service import validation
+
+    validated = validation(served_project(arguments), arguments.ref)
+    status = 0 if validated.output["passed"] else FOUND
+    if arguments.json:
+        return Outcome(json.dumps(validated.output, indent=2), status)
+    note_untracked(validated.output["untracked"])
+    return Outcome(render_validation(validated, arguments.ref), status)
+
+
 def current_branch(directory: Path) -> str:
     """Return the name of the branch ``HEAD`` names in the working tree that holds ``directory``.
 
@@ -454,41 +645,60 @@ def run_library(arguments: argparse.Namespace) -> str:
     return str(standard_library.resolve())
 
 
-COMMANDS: dict[str, Callable[[argparse.Namespace], str]] = {
+COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
     "report": run_report,
     "mcp": run_mcp,
+    "check": run_check,
+    "validate": run_validate,
     "init": run_init,
     "library": run_library,
 }
-"""The function that runs each subcommand and returns its output."""
+"""The function that runs each subcommand and returns its output, with its exit
+status when that is not 0."""
+
+
+def reported_failures() -> tuple[type[Exception], ...]:
+    """Return the exceptions :func:`main` writes as one line each.
+
+    Returns:
+        ``ValueError``, and the toolkit's exceptions when its bindings are installed.
+    """
+    try:
+        import sysmlv2
+
+        from weft.toolkit import ToolkitError
+    except ImportError:
+        return (ValueError,)
+    return (ValueError, ToolkitError, sysmlv2.Error)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``weft`` command.
 
     Returns:
-        0 on success, and 1 when the command fails; the error is written to
-        standard error, one line per problem.
+        The status the subcommand's outcome gives, 0 otherwise; and when the
+        subcommand cannot run, its status in :data:`FAILURE`, or 1. The error
+        is written to standard error, one line per problem.
     """
     arguments = parser().parse_args(argv)
-    from weft.toolkit import ToolkitError
-
     try:
-        output = COMMANDS[arguments.command](arguments)
+        ran = COMMANDS[arguments.command](arguments)
     except OSError as error:
         described = f"{error.filename}: {error.strerror}" if error.filename else str(error)
-        print(f"weft: {one_line(described)}", file=sys.stderr)
-        return 1
+        problems: Sequence[str] = [described]
     except (CommandError, ConfigurationError) as error:
-        for problem in error.problems:
-            print(f"weft: {one_line(problem)}", file=sys.stderr)
-        return 1
-    except (ValueError, ToolkitError) as error:
-        print(f"weft: {one_line(str(error))}", file=sys.stderr)
-        return 1
-    if output:
-        sys.stdout.write(output if output.endswith("\n") else output + "\n")
-    return 0
+        problems = error.problems
+    except reported_failures() as error:
+        problems = [str(error)]
+    else:
+        outcome = Outcome(ran) if isinstance(ran, str) else ran
+        if outcome.output:
+            output = outcome.output
+            sys.stdout.write(output if output.endswith("\n") else output + "\n")
+        return outcome.status
+    for problem in problems:
+        print(f"weft: {one_line(problem)}", file=sys.stderr)
+    return FAILURE.get(arguments.command, 1)
 
 
 if __name__ == "__main__":

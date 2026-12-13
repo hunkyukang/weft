@@ -1,7 +1,11 @@
 """The ``weft`` command on a project that states its own settings (decision 0021;
-docs/SPEC.md R10.3 to R10.6)."""
+docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
+import json
+import os
 import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -281,3 +285,224 @@ def test_library_install_fills_the_per_user_directory_and_prints_it(project, mon
     assert standard_library.pinned_commit() in fetched[-2]
     assert main(["library", "path"]) == 0
     assert capsys.readouterr().out == f"{installed}\n"
+
+
+BROKEN = "package Broken {\n\tpart valve : Missing;\n}\n"
+UNRESOLVED = "broken.sysml:2:15: warning: unresolved reference `Missing`"
+POLICY = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+ex:RationaleShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:property [
+        sh:path tk:declaredName ;
+        sh:hasValue "rationale" ;
+        sh:severity sh:Violation ;
+        sh:message "A requirement is not named rationale." ;
+    ] .
+"""
+BLOCKED_SDK = """
+import sys
+
+class Blocked:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in ("mcp", "typing_extensions", "pydantic"):
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+sys.meta_path.insert(0, Blocked())
+from weft.cli import main
+
+status = main(sys.argv[1:])
+assert not {"mcp", "typing_extensions", "pydantic"} & set(sys.modules)
+sys.exit(status)
+"""
+
+
+@pytest.fixture
+def configured(project, library, monkeypatch, capsys):
+    """The project with its first configuration, the standard library named, and its
+    files in the index."""
+    pytest.importorskip("sysmlv2")
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    git(project, "add", "-A")
+    capsys.readouterr()
+    return project
+
+
+def served(directory, library):
+    from weft.service import Project
+
+    return Project(directory, directory / "weft.toml", None, library, None)
+
+
+def test_check_passes_a_model_without_findings(configured, capsys):
+    assert main(["check"]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "")
+
+
+def test_check_writes_one_line_per_finding_and_fails(configured, capsys):
+    (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    assert main(["check"]) == 0
+    assert errors(capsys) == ["weft: broken.sysml is not tracked by git and was not read"]
+    git(configured, "add", "-A")
+    assert main(["check"]) == 1
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (f"{UNRESOLVED}\n", "")
+
+
+def test_check_writes_the_tools_output_as_json(configured, library, capsys):
+    from weft.service import check
+
+    (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["check", "--json"]) == 1
+    written = json.loads(capsys.readouterr().out)
+    assert written == check(served(configured, library))
+    assert written["passed"] is False and len(written["findings"]) == 1
+
+
+def test_check_limits_the_findings_it_writes_to_the_paths_and_still_fails(configured, capsys):
+    (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["check", "pump.sysml"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "weft: the findings are in sources outside the paths given\n"
+    assert main(["check", "broken.sysml"]) == 1
+    assert capsys.readouterr().out == f"{UNRESOLVED}\n"
+
+
+def test_check_exits_with_2_when_it_cannot_run(configured, monkeypatch, capsys):
+    assert main(["check", "absent.sysml"]) == 2
+    assert errors(capsys) == ["weft: ['absent.sysml'] name no source of the project"]
+    (configured / "weft.toml").write_text("[project]\n", encoding="utf-8")
+    assert main(["check"]) == 2
+    assert errors(capsys) == [f"weft: {configured / 'weft.toml'}: project.base is not set"]
+    monkeypatch.delenv(VARIABLE)
+    (configured / "weft.toml").unlink()
+    assert main(["check"]) == 2
+    found = errors(capsys)
+    assert len(found) == 2
+    assert "weft library install" in found[0] and "run weft init" in found[1]
+    with pytest.raises(SystemExit) as exited:
+        main(["check", "--no-such-option"])
+    assert exited.value.code == 2
+
+
+def test_check_with_both_options_does_not_read_the_configuration(configured, capsys):
+    (configured / "weft.toml").write_text("[project]\n", encoding="utf-8")
+    assert main(["check", "--sources", "*.sysml", "--profile"]) == 0
+    assert main(["check", "--sources", "*.sysml", "--no-profile"]) == 1
+    assert capsys.readouterr().out.startswith("pump.sysml:2:")
+
+
+def test_validate_passes_the_working_tree_with_warnings(configured, capsys):
+    assert main(["validate"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "working tree: passed (health weakened, conforms false)"
+    assert lines[1].startswith("Warning (")
+    index = lines.index("  R-1: No verification case verifies the requirement.")
+    assert lines[index + 1] == (
+        "    shape: https://example.org/weft/shapes#RequirementVerificationCaseShape"
+    )
+    assert not any(line.startswith("Violation") for line in lines)
+
+
+def with_policy(directory):
+    """Add a policy shape at Violation that the requirement of ``MODEL`` does not meet."""
+    (directory / "policy").mkdir()
+    (directory / "policy" / "project.ttl").write_text(POLICY, encoding="utf-8")
+    path = directory / "weft.toml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace("[project]\n", '[project]\nshapes = ["policy/*.ttl"]\n'), encoding="utf-8"
+    )
+    git(directory, "add", "-A")
+
+
+def test_validate_fails_on_a_violation_and_groups_the_results_by_severity(configured, capsys):
+    with_policy(configured)
+    assert main(["validate"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "working tree: failed (health compromised, conforms false)"
+    assert lines[1:5] == [
+        "Violation (1)",
+        "  R-1: A requirement is not named rationale.",
+        "    shape: https://example.org/weft/cli-test/policy#RationaleShape",
+        "    path: https://example.org/weft/toolkit-vocab#declaredName",
+    ]
+    assert lines.index("Violation (1)") < next(
+        index for index, line in enumerate(lines) if line.startswith("Warning (")
+    )
+
+
+def test_validate_writes_the_tools_output_as_json(configured, library, capsys):
+    from weft.service import validate
+
+    with_policy(configured)
+    assert main(["validate", "--json"]) == 1
+    written = json.loads(capsys.readouterr().out)
+    assert written == validate(served(configured, library))
+    assert written["passed"] is False
+    assert [result["severity"] for result in written["results"]][0] == "Violation"
+
+
+def test_validate_reads_a_recorded_ref_at_its_commit(configured, capsys):
+    commit(configured)
+    head = git(configured, "rev-parse", "HEAD")
+    with_policy(configured)
+    assert main(["validate", "main"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f"main at {head}: passed (health weakened, conforms false)"
+    )
+    assert main(["validate", "main", "--json"]) == 0
+    written = json.loads(capsys.readouterr().out)
+    assert (written["commit"], written["configured_at"]) == (head, head)
+    assert written["holon"] == f"{BASE}holon/branch/main"
+    assert main(["validate"]) == 1
+
+
+def test_validate_names_a_focus_element_without_a_short_name_by_its_qualified_name(
+    configured, capsys
+):
+    (configured / "plain.sysml").write_text(
+        "package Plain {\n\trequirement plain;\n}\n", encoding="utf-8"
+    )
+    git(configured, "add", "-A")
+    assert main(["validate"]) == 0
+    assert "  Plain::plain: A requirement has no declared short name." in (
+        capsys.readouterr().out.splitlines()
+    )
+
+
+def test_validate_exits_with_2_when_it_cannot_run(configured, capsys):
+    assert main(["validate", "v9"]) == 2
+    assert errors(capsys)[0].startswith("weft: 'v9' is not a recorded ref")
+    (configured / "weft.toml").write_text(
+        '[project]\nbase = "relative/"\n\n[model]\nsources = 1\n', encoding="utf-8"
+    )
+    assert main(["validate"]) == 2
+    assert len(errors(capsys)) == 2
+
+
+def test_the_other_commands_still_exit_with_1_when_they_cannot_run(configured, capsys):
+    assert main(["report", "v9"]) == 1
+    assert main(INIT) == 1
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("command", ["check", "validate"])
+def test_check_and_validate_run_without_the_mcp_sdk(configured, command):
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    completed = subprocess.run(
+        [sys.executable, "-c", BLOCKED_SDK, command],
+        cwd=configured,
+        env=environment,
+        capture_output=True,
+        check=False,
+    )
+    assert (completed.returncode, completed.stderr.decode()) == (0, "")
