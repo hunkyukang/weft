@@ -474,7 +474,8 @@ def run_docs(arguments: argparse.Namespace) -> str:
     writes them.
 
     Returns:
-        One line that names the output directory and counts the pages.
+        One line that counts the pages and names the output directory with ``/``
+        between its parts on every platform.
 
     Raises:
         CommandError: As :func:`derived_project` states.
@@ -508,7 +509,7 @@ def run_docs(arguments: argparse.Namespace) -> str:
     )
     rendered = report(derived.dataset, configuration.project_base(), ref)
     written = write_pages(pages(rendered, version, views), arguments.output)
-    return f"wrote {len(written)} pages of {ref.full_name} to {arguments.output}"
+    return f"wrote {len(written)} pages of {ref.full_name} to {arguments.output.as_posix()}"
 
 
 def one_line(message: str) -> str:
