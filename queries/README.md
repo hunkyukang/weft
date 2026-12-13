@@ -22,7 +22,7 @@ The thread queries above select a requirement by `proj:Requirement`, which the p
 
 ### Traceability matrix
 
-The matrix has one row per thread requirement (`proj:ThreadRequirement`, `requirements.rq`), as `wsh:RequirementVerificationMethodShape` in `src/weft/shapes/weft-profile.ttl` selects them (maintainer, 2026-12-04): a requirement or concern usage that is not a verification objective, not the requirement a `verify` creates, and not a requirement with no declared short name owned by a requirement, a concern, or a definition of either. A row is labeled by the requirement's short name, then its qualified name, then its declared name, and the rows are ordered by label (R8.1). Every list of a report orders its labels with each run of digits compared as a number, so `R9.2` precedes `R9.10` and `R2.1` precedes `R10.1` (`weft.report.natural`).
+The matrix has one row per thread requirement (`proj:ThreadRequirement`, `requirements.rq`), as `wsh:RequirementVerificationMethodShape` in `src/weft/shapes/weft-profile.ttl` selects them (maintainer, 2026-12-04): a requirement or concern usage that is not a verification objective, not the requirement a `verify` creates, and not a requirement with no declared short name owned by a requirement, a concern, or a definition of either. A row is labeled by the requirement's short name, then its qualified name, then its declared name, and the rows are ordered by label (R8.1). The rows, the components, the values of each column, and the gaps of each kind are ordered by label with each run of digits compared as a number, so `R9.2` precedes `R9.10` and `R2.1` precedes `R10.1` (`weft.report.natural`). The names of a report's source holons are in code point order.
 
 | Column | Values | Query |
 |---|---|---|
