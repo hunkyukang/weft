@@ -449,9 +449,12 @@ def current_branch(directory: Path) -> str:
 
 
 SCP_LIKE_REMOTE = re.compile(
-    r"(?P<host>[^/:@\s]+@(?:\[[^\]\s]+\]|[^/:\[\s]+)):/?(?P<path>[^/\s]\S*)"
+    r"(?P<host>[^/:@\s]+@(?:\[[^\]\s]+\]|[^/:\[\s]+)):(?P<absolute>/)?(?P<path>[^/\s]\S*)"
 )
-"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI."""
+"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI.
+
+git reads a ``path`` that starts with neither ``/`` nor ``~`` from the remote
+user's home directory."""
 
 
 def run_init(arguments: argparse.Namespace) -> str:
@@ -473,7 +476,8 @@ def run_init(arguments: argparse.Namespace) -> str:
     repository = arguments.repository
     remote = SCP_LIKE_REMOTE.fullmatch(repository)
     if remote is not None:
-        repository = f"ssh://{remote['host']}/{remote['path']}"
+        home = "" if remote["absolute"] or remote["path"].startswith("~") else "~/"
+        repository = f"ssh://{remote['host'].replace('%', '%25')}/{home}{remote['path']}"
         checks.problems.append(
             f"--repository {arguments.repository} is git's short form of an SSH remote and "
             f"not an IRI; give {repository} or the https:// form"

@@ -164,9 +164,12 @@ def test_init_reports_every_value_it_refuses(project, capsys):
 @pytest.mark.parametrize(
     ("remote", "iri"),
     [
-        ("git@github.com:o/r.git", "ssh://git@github.com/o/r.git"),
-        ("git@[::1]:o/r.git", "ssh://git@[::1]/o/r.git"),
+        ("git@github.com:o/r.git", "ssh://git@github.com/~/o/r.git"),
+        ("git@[::1]:o/r.git", "ssh://git@[::1]/~/o/r.git"),
         ("git@host:/srv/r.git", "ssh://git@host/srv/r.git"),
+        ("git@host:~/r.git", "ssh://git@host/~/r.git"),
+        ("git@host:~other/r.git", "ssh://git@host/~other/r.git"),
+        ("git@[fe80::1%eth0]:/srv/r.git", "ssh://git@[fe80::1%25eth0]/srv/r.git"),
     ],
 )
 def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys, remote, iri):
@@ -176,7 +179,7 @@ def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys, rem
         f"not an IRI; give {iri} or the https:// form"
     ]
     assert not (project / "weft.toml").exists()
-    assert main(["init", "--base", BASE, "--repository", "ssh://git@github.com/o/r.git"]) == 0
+    assert main(["init", "--base", BASE, "--repository", iri]) == 0
 
 
 def test_init_in_a_bare_repository_does_not_name_git_init(tmp_path, monkeypatch, capsys):
