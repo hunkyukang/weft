@@ -108,6 +108,15 @@ DIST_INFO = "sysmlv2-0.13.0.dist-info"
 MIT_TEXT = b"Permission is hereby granted, free of charge,\nto any person"
 BSD_TEXT = b"Redistribution and use in source and binary forms, with or without modification"
 APACHE_TEXT = b"                              Apache License\n                        Version 2.0"
+UNICODE_TEXT = b"""UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction,
+"""
 
 
 class Build:
@@ -139,7 +148,14 @@ class Build:
             "licenses": [{"expression": "Apache-2.0"}],
         }
         return [own] + [
-            {"name": name, "version": version, "licenses": [{"expression": declared}]}
+            {
+                "name": name,
+                "version": version,
+                "licenses": [
+                    {"expression": entry}
+                    for entry in (declared if isinstance(declared, list) else [declared])
+                ],
+            }
             for (name, version), (declared, _) in self.crates.items()
         ]
 
@@ -392,6 +408,7 @@ def test_a_crate_without_a_license_file_stops_the_build(build):
         ("MIT", {"LICENSE-APACHE": APACHE_TEXT}),
         ("MIT AND BSD-3-Clause", {"LICENSE": MIT_TEXT}),
         ("MIT OR Apache-2.0", {"LICENSE": b"All rights reserved."}),
+        (["MIT OR Apache-2.0", "Unicode-3.0"], {"LICENSE-MIT": MIT_TEXT}),
     ],
 )
 def test_a_crate_whose_license_files_do_not_satisfy_its_declaration_stops_the_build(
@@ -417,6 +434,16 @@ def test_a_crate_whose_license_files_satisfy_its_declaration_is_carried(build, d
     assert set(files) == {
         name.rpartition("/")[2] for name in build.licenses() if "matching-1.2.0" in name
     }
+
+
+def test_a_crate_with_two_license_entries_must_satisfy_each_of_them(build):
+    build.crates["unicode", "1.2.0"] = (
+        ["MIT OR Apache-2.0", "Unicode-3.0"],
+        {"LICENSE-MIT": MIT_TEXT, "LICENSE-UNICODE": UNICODE_TEXT},
+    )
+    assert build.main() == 0
+    index = build.licenses()["THIRD-PARTY.txt"].decode("utf-8")
+    assert "unicode 1.2.0: (MIT OR Apache-2.0) AND (Unicode-3.0)\n" in index
 
 
 def test_a_wheel_without_an_sbom_stops_the_build(build):

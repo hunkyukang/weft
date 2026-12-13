@@ -219,9 +219,14 @@ def third_party_notices(
     files: dict[str, bytes] = {}
     for component in sorted(components, key=lambda c: (c["name"], c["version"])):
         name, version = component["name"], component["version"]
-        declared = " AND ".join(
+        entries = [
             entry.get("expression") or entry.get("license", {}).get("id", "")
             for entry in component.get("licenses", [])
+        ]
+        declared = (
+            " AND ".join(f"({entry})" for entry in entries)
+            if len(entries) > 1
+            else "".join(entries)
         )
         if not permitted(declared):
             sys.exit(f"{name} {version} declares the license {declared!r}, which is not permitted")
