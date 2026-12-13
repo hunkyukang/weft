@@ -1,15 +1,18 @@
 """The ``weft`` command on a project that states its own settings (decision 0021;
 docs/SPEC.md R10.3 to R10.6)."""
 
+import re
+import shlex
 import shutil
 
 import pytest
 
 from weft import standard_library
-from weft.cli import main
+from weft.cli import main, parser
 from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
-from weft.test._fprime import git
+from weft.test._checkout import ROOT, needs_checkout
+from weft.test._fprime import FPRIME_CONFIGURATION, clone, git
 
 BASE = "https://example.org/weft/cli-test/"
 REPOSITORY = "https://example.org/cli-test.git"
@@ -281,3 +284,45 @@ def test_library_install_fills_the_per_user_directory_and_prints_it(project, mon
     assert standard_library.pinned_commit() in fetched[-2]
     assert main(["library", "path"]) == 0
     assert capsys.readouterr().out == f"{installed}\n"
+
+
+DOCUMENTS = ("README.md", "queries/README.md")
+SHELL_BLOCK = re.compile(r"^```(?:sh|console)\n(.*?)^```", re.MULTILINE | re.DOTALL)
+
+
+def documented_commands():
+    """Return the arguments of each ``weft`` command line in the documents' shell blocks."""
+    commands = []
+    for document in DOCUMENTS:
+        text = (ROOT / document).read_text(encoding="utf-8")
+        for block in SHELL_BLOCK.findall(text):
+            for line in block.replace("\\\n", " ").splitlines():
+                words = shlex.split(line)
+                if words[:1] == ["weft"]:
+                    commands.append(words[1:])
+    return commands
+
+
+@needs_checkout
+def test_the_parser_accepts_each_weft_command_the_documents_give():
+    commands = documented_commands()
+    assert {command[0] for command in commands} >= {"report", "mcp", "init", "library"}
+    for command in commands:
+        parser().parse_args(command)
+
+
+@needs_checkout
+def test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone(
+    library, tmp_path, monkeypatch, capsys
+):
+    commands = [
+        command
+        for command in documented_commands()
+        if command[0] == "report" and FPRIME_CONFIGURATION in command
+    ]
+    assert commands
+    monkeypatch.chdir(clone(tmp_path))
+    monkeypatch.setenv(VARIABLE, str(library))
+    for command in commands:
+        assert main(command) == 0, capsys.readouterr().err
+        assert capsys.readouterr().out.startswith(f"# Traceability of refs/tags/{command[1]}\n")

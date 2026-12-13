@@ -80,7 +80,7 @@ The F Prime pair records its sources at each tag ([docs/outreach/openmbee-2027-p
 
 ```console
 weft report fprime-capture --compare fprime-base \
-  --configuration models/fprime-comccsds/weft.toml \
+  --configuration models/fprime-comccsds/weft.toml --root . \
   --sources 'models/fprime-comccsds/*.sysml' --profile
 ```
 
