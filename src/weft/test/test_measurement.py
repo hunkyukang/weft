@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from weft.configuration import read_configuration
+from weft.report import INVENTORIED, NO_RESULT, Labeled, Link, cell_value
 from weft.test._checkout import ROOT, needs_checkout
 
 pytestmark = needs_checkout
@@ -227,6 +228,21 @@ def test_each_arm_allows_or_withholds_every_tool_the_weft_service_offers(
     }
 
 
+def tagged_test(state: str | None) -> str:
+    test = Labeled("https://example.org/test/OffNominal%2EA", "OffNominal.BufferAsyncIngressDrop")
+    return cell_value(Link(test, "tag", state))
+
+
+@pytest.mark.parametrize(
+    "state", [None, NO_RESULT, "passed at https://example.org/commit/1", INVENTORIED]
+)
+def test_the_leak_check_finds_a_tagged_test_as_the_report_renders_it(measurement, state):
+    line = f"| SVC-COMQUEUE-013 | {tagged_test(state)} |\n"
+    assert measurement.text_leaks("report.md", line, set()) == [
+        "report.md: a test traced by its tag"
+    ]
+
+
 def test_the_leak_check_finds_each_way_a_link_could_reach_an_arm(measurement, tmp_path):
     (tmp_path / "Svc").mkdir()
     (tmp_path / "Svc" / "TestMain.cpp").write_bytes((SOURCE / measurement.TEST_MAIN).read_bytes())
@@ -236,7 +252,7 @@ def test_the_leak_check_finds_each_way_a_link_could_reach_an_arm(measurement, tm
         (ROOT / "data" / "fprime-comccsds" / "trace" / "commits.csv").read_bytes()
     )
     (tmp_path / "report.md").write_text(
-        "| SVC-COMQUEUE-013 | OffNominal.BufferAsyncIngressDrop (tag) |\n", encoding="utf-8"
+        f"| SVC-COMQUEUE-013 | {tagged_test(None)} |\n", encoding="utf-8"
     )
     (tmp_path / "clean.md").write_text("TEST(Nominal, Send) {\n}\n", encoding="utf-8")
     (tmp_path / "at" / "fbdc473").mkdir()
