@@ -154,6 +154,35 @@ def test_a_marker_argument_that_is_not_an_identifier_is_refused(suite):
     assert not (suite / "tests.csv").exists()
 
 
+def test_a_marker_keyword_argument_is_refused(suite):
+    (suite / "test_top.py").write_text(
+        "import pytest\n\n\n@pytest.mark.requirement(identifier='R1')\ndef test_one():\n    pass\n",
+        encoding="utf-8",
+    )
+    result = run_pytest(suite, "--collect-only", "-q", "--weft-inventory=tests.csv")
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR
+    assert (
+        "test_top.py::test_one: the requirement marker takes identifiers as positional "
+        "arguments, not the keyword ['identifier']"
+    ) in result.stderr
+    assert not (suite / "tests.csv").exists()
+
+
+def test_a_collection_that_does_not_finish_leaves_the_inventory_as_it_was(suite):
+    inventory = suite / "tests.csv"
+    inventory.write_text("earlier", encoding="utf-8")
+    arguments = ("--collect-only", "-q", "--weft-inventory=tests.csv")
+    missing = run_pytest(suite, *arguments, ".", "no_such_directory")
+    assert missing.returncode == pytest.ExitCode.USAGE_ERROR, missing.stdout + missing.stderr
+    assert inventory.read_text(encoding="utf-8") == "earlier"
+    (suite / "test_broken.py").write_text("import no_such_module\n", encoding="utf-8")
+    for more in ((), ("--continue-on-collection-errors",)):
+        broken = run_pytest(suite, *arguments, *more)
+        assert "ERROR test_broken.py" in broken.stdout
+        assert broken.returncode != 0
+        assert inventory.read_text(encoding="utf-8") == "earlier"
+
+
 def test_a_run_pytest_xdist_distributes_is_refused(suite):
     if find_spec("xdist") is None:
         pytest.skip("pytest-xdist is not installed")

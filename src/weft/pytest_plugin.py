@@ -26,6 +26,8 @@ import pytest
 
 OPTION = "--weft-inventory"
 MARKER = "requirement"
+COLLECTED = pytest.StashKey[bool]()
+"""Whether pytest collected every argument of the session without stopping."""
 COLUMNS = ("test", "file", "requirements")
 SEPARATOR = ";"
 PYTHON_SUFFIX = re.compile(r"\.py$")
@@ -78,20 +80,36 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         )
 
 
+def pytest_collection_modifyitems(config: pytest.Config) -> None:
+    """Record that the session's collection was not stopped."""
+    config.stash[COLLECTED] = True
+
+
 def pytest_collection_finish(session: pytest.Session) -> None:
     """Write the inventory of the collected tests, by identifier.
 
+    Nothing is written when a file failed to collect or pytest stopped the
+    collection, as it does for an argument that names no file.
+
     Raises:
-        pytest.UsageError: A ``requirement`` marker has an argument that is
-            not a string, or one that holds ``;``, which separates the
-            identifiers of a row.
+        pytest.UsageError: A ``requirement`` marker has a keyword argument, an
+            argument that is not a string, or one that holds ``;``, which
+            separates the identifiers of a row.
     """
     target = session.config.getoption("weft_inventory")
     if not target or hasattr(session.config, "workerinput"):
         return
+    if session.testsfailed or not session.config.stash.get(COLLECTED, False):
+        return
     prefix = session.config.getoption("junitprefix", None)
     tests: dict[str, tuple[str, set[str]]] = {}
     for item in session.items:
+        keywords = sorted(key for marker in item.iter_markers(MARKER) for key in marker.kwargs)
+        if keywords:
+            raise pytest.UsageError(
+                f"{item.nodeid}: the {MARKER} marker takes identifiers as positional "
+                f"arguments, not the keyword {keywords}"
+            )
         identifiers = {argument for marker in item.iter_markers(MARKER) for argument in marker.args}
         for identifier in identifiers:
             if not isinstance(identifier, str) or SEPARATOR in identifier:
