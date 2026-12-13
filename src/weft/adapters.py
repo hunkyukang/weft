@@ -15,6 +15,7 @@ import re
 import xml.etree.ElementTree as ElementTree
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -79,6 +80,7 @@ ISSUE_STATES = ("open", "closed")
 BOOLEANS: Mapping[str, bool] = {"true": True, "false": False}
 UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 """A time as an issue snapshot holds it: UTC, to the second, with the suffix ``Z``."""
+UTC_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REPORT_ROOTS = ("testsuites", "testsuite")
@@ -131,7 +133,7 @@ class IssueSnapshot(NamedTuple):
     graph: Graph
     """The source holon's triples."""
     synchronized_at: str
-    """The synchronization time the snapshot records, as :data:`UTC_TIME` matches it."""
+    """The synchronization time the snapshot records, as :func:`utc_time` reads it."""
     synchronized_from: str
     """The issue system the snapshot records, as the base of the IRIs of its issues."""
 
@@ -403,6 +405,29 @@ def read_test_results(path: Path | Document, commit: str, configuration: Configu
     return graph
 
 
+def utc_time(text: str) -> datetime | None:
+    """Return the time ``text`` gives, or ``None`` when it is not a time of an issue snapshot.
+
+    A time is one :data:`UTC_TIME` matches whose date and time of day exist.
+    """
+    if UTC_TIME.fullmatch(text) is None:
+        return None
+    try:
+        return datetime.strptime(text, UTC_TIME_FORMAT).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def labels(cell: str) -> list[str]:
+    """Return the label names a snapshot's ``labels`` cell holds.
+
+    The cell is one CSV record whose delimiter is ``;``, so a name that holds
+    ``;`` or ``"`` is quoted in it.
+    """
+    names = next(csv.reader([cell], delimiter=TAG_SEPARATOR), [])
+    return [name.strip() for name in names if name.strip()]
+
+
 def read_issues(path: Path | Document, configuration: Configuration) -> IssueSnapshot:
     """Read an issue snapshot into the graph of its source holon.
 
@@ -415,8 +440,8 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
             a first line ``# synchronized-at: {time}``, a second line
             ``# synchronized-from: {base}``, which names the issue system by
             the base of the IRIs of its issues, then a CSV table with
-            the columns of :data:`ISSUE_COLUMNS`, whose ``labels`` are
-            separated by ``;``. A snapshot with no data row is one of an issue
+            the columns of :data:`ISSUE_COLUMNS`, whose ``labels`` cell is
+            read by :func:`labels`. A snapshot with no data row is one of an issue
             system that holds no issue.
         configuration: The project's configuration, which gives the ``issue`` base.
 
@@ -425,7 +450,7 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
 
     Raises:
         AdapterError: The snapshot is not UTF-8, has no first line that gives
-            a time :data:`UTC_TIME` matches, has no second line that names an
+            a time :func:`utc_time` reads, has no second line that names an
             issue system, names another issue system than the one whose
             issues the configuration's ``issue`` base identifies, or lacks a
             column or names one more than once; or a row has a number that is
@@ -444,7 +469,7 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
     except UnicodeDecodeError as error:
         raise AdapterError(f"{snapshot.name} is not UTF-8") from error
     synchronized_at = heading.removeprefix(SYNCHRONIZED_AT)
-    if not heading.startswith(SYNCHRONIZED_AT) or not UTC_TIME.fullmatch(synchronized_at):
+    if not heading.startswith(SYNCHRONIZED_AT) or utc_time(synchronized_at) is None:
         raise AdapterError(
             f"{snapshot.name}:1 is not {SYNCHRONIZED_AT!r} followed by a UTC time such as "
             "2026-12-13T08:30:00Z"
@@ -475,7 +500,7 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
                 f"{where} has the pull_request {row['pull_request']!r}, not one of "
                 f"{sorted(BOOLEANS)}"
             )
-        if closed_at and not UTC_TIME.fullmatch(closed_at):
+        if closed_at and utc_time(closed_at) is None:
             raise AdapterError(f"{where} has the closed_at {closed_at!r}, which is not a UTC time")
         record = resolve_key(f"{ISSUE_KIND}:{int(number)}", configuration, where)
         refuse_repeated(graph, record, where)
@@ -488,6 +513,6 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
             graph.add((record, ISSUE.stateReason, Literal(row["state_reason"])))
         if closed_at:
             graph.add((record, ISSUE.closedAt, Literal(closed_at, datatype=XSD.dateTime)))
-        for name in filter(None, (name.strip() for name in row["labels"].split(TAG_SEPARATOR))):
+        for name in labels(row["labels"]):
             graph.add((record, ISSUE.label, Literal(name)))
     return IssueSnapshot(graph, synchronized_at, synchronized_from)

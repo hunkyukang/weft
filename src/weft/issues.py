@@ -26,7 +26,8 @@ from weft.adapters import (
     SYNCHRONIZED_AT,
     SYNCHRONIZED_FROM,
     TAG_SEPARATOR,
-    UTC_TIME,
+    UTC_TIME_FORMAT,
+    utc_time,
 )
 
 ISSUE_BASE = re.compile(r"(https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+))/issues/")
@@ -42,8 +43,6 @@ TIMEOUT_SECONDS = 30
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;[^,]*\brel="next"')
 TOKEN_VARIABLES = ("GITHUB_TOKEN", "GH_TOKEN")
 """The environment variables that hold a GitHub token, in order of preference."""
-
-TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 class SyncError(ValueError):
@@ -72,7 +71,7 @@ class Issue(NamedTuple):
     """The names of the issue's labels, sorted."""
     pull_request: bool
     closed_at: str
-    """The time the issue was closed, as ``weft.adapters.UTC_TIME`` matches it, or ``""``."""
+    """The time the issue was closed, as ``weft.adapters.utc_time`` reads it, or ``""``."""
 
 
 Fetch = Callable[[str, str | None], Page]
@@ -158,7 +157,7 @@ def issue(record: Any, url: str) -> Issue:
 
     Raises:
         SyncError: The object lacks a field a snapshot holds or gives it
-            another type, or a label holds the separator of a snapshot's labels.
+            another type.
     """
     if not isinstance(record, dict):
         raise SyncError(f"{url} holds {record!r} in place of an issue")
@@ -174,15 +173,9 @@ def issue(record: Any, url: str) -> Issue:
         and state in ISSUE_STATES
         and isinstance(labels, list)
         and all(isinstance(text, str) for text in (title, reason, closed_at, *names))
-        and (not closed_at or UTC_TIME.fullmatch(closed_at) is not None)
+        and (not closed_at or utc_time(closed_at) is not None)
     ):
         raise SyncError(f"{url} holds an issue that is not as GitHub's REST API states: {record}")
-    separated = [name for name in names if TAG_SEPARATOR in name]
-    if separated:
-        raise SyncError(
-            f"issue {number} carries the label {separated[0]!r}, and a snapshot separates "
-            f"labels with {TAG_SEPARATOR!r}"
-        )
     return Issue(
         number,
         state,
@@ -238,9 +231,16 @@ def read_issues(
     return tuple(found[number] for number in sorted(found))
 
 
-def utc_time(moment: datetime) -> str:
-    """Return ``moment`` in UTC to the second, as ``weft.adapters.UTC_TIME`` matches it."""
-    return moment.astimezone(UTC).strftime(TIME_FORMAT)
+def snapshot_time(moment: datetime) -> str:
+    """Return ``moment`` in UTC to the second, as ``weft.adapters.utc_time`` reads it."""
+    return moment.astimezone(UTC).strftime(UTC_TIME_FORMAT)
+
+
+def labels_cell(names: Sequence[str]) -> str:
+    """Return the ``labels`` cell ``weft.adapters.labels`` reads ``names`` from."""
+    cell = io.StringIO(newline="")
+    csv.writer(cell, delimiter=TAG_SEPARATOR, lineterminator="").writerow(names)
+    return cell.getvalue()
 
 
 def render_snapshot(issues: Sequence[Issue], synchronized_at: str, issue_base: str) -> str:
@@ -262,7 +262,7 @@ def render_snapshot(issues: Sequence[Issue], synchronized_at: str, issue_base: s
                 read.state,
                 read.state_reason,
                 read.title,
-                TAG_SEPARATOR.join(read.labels),
+                labels_cell(read.labels),
                 "true" if read.pull_request else "false",
                 read.closed_at,
             ]

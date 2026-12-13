@@ -295,7 +295,7 @@ def run_sync(arguments: argparse.Namespace) -> str:
     issue_base = configuration.key_base(ISSUE_KIND)
     repository, _ = issues.repository(issue_base)
     found = issues.read_issues(issue_base, issues.token(os.environ))
-    synchronized_at = issues.utc_time(datetime.now(UTC))
+    synchronized_at = issues.snapshot_time(datetime.now(UTC))
     snapshot = issues.render_snapshot(found, synchronized_at, issue_base)
     for path in paths:
         target = top.joinpath(*path.split("/"))

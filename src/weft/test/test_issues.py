@@ -150,8 +150,10 @@ def test_an_issue_base_that_names_no_repository_on_github_is_refused(base):
         (Page(json.dumps([recorded(1, "merged")]).encode(), None), "not as GitHub's REST API"),
         (Page(json.dumps([recorded("1")]).encode(), None), "not as GitHub's REST API"),
         (
-            Page(json.dumps([recorded(1, labels=[{"name": "a;b"}])]).encode(), None),
-            "issue 1 carries the label 'a;b'",
+            Page(
+                json.dumps([recorded(1, "closed", closed_at="2026-02-30T13:27:48Z")]).encode(), None
+            ),
+            "not as GitHub's REST API",
         ),
     ],
 )
@@ -287,6 +289,18 @@ def test_a_snapshot_with_no_row_is_one_of_a_repository_with_no_issue():
     assert issues.render_snapshot((), SYNCHRONIZED_AT, BASE).encode() == snapshot().data
 
 
+def test_a_label_that_holds_the_separator_or_a_quote_is_read_as_it_was_synchronized():
+    names = ["a;b", 'say "when"', "plain", "status: blocked"]
+    page = Page(json.dumps([recorded(1, labels=[{"name": name} for name in names])]).encode(), None)
+    found = issues.read_issues(BASE, None, lambda url, token: page)
+    rendered = issues.render_snapshot(found, SYNCHRONIZED_AT, BASE)
+    assert rendered.splitlines()[3] == (
+        '1,open,,Issue 1,"""a;b"";plain;""say """"when"""""";status: blocked",false,'
+    )
+    graph = read_issues(Document("0123:issues.csv", rendered.encode()), CONFIGURATION).graph
+    assert set(graph.objects(URIRef(f"{BASE}1"), ISSUE.label)) == set(map(Literal, names))
+
+
 def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
     graph = read_issues(snapshot("007,open,,Seven,,false,"), CONFIGURATION).graph
     assert set(graph.subjects(RDF.type, ISSUE.Issue)) == {URIRef(f"{BASE}7")}
@@ -298,6 +312,8 @@ def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
         (snapshot(first="number,state"), r"^0123:issues\.csv:1 is not '# synchronized-at: '"),
         (snapshot(first="# synchronized-at: yesterday"), r"issues\.csv:1 is not"),
         (snapshot(first="# synchronized-at: 2026-12-13T08:30:00+01:00"), r"issues\.csv:1 is not"),
+        (snapshot(first="# synchronized-at: 2026-02-30T08:30:00Z"), r"issues\.csv:1 is not"),
+        (snapshot(first="# synchronized-at: 2026-12-13T08:30:60Z"), r"issues\.csv:1 is not"),
         (Document("0123:issues.csv", b"\xff\n"), r"issues\.csv is not UTF-8"),
         (snapshot(second="number,state"), r"^0123:issues\.csv:2 is not '# synchronized-from: '"),
         (snapshot(second="# synchronized-from: "), r"issues\.csv:2 is not"),
@@ -306,6 +322,10 @@ def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
         (snapshot("1,merged,,T,,false,"), r"issues\.csv:4 has the state 'merged'"),
         (snapshot("1,open,,T,,no,"), r"issues\.csv:4 has the pull_request 'no'"),
         (snapshot("1,closed,,T,,false,today"), r"issues\.csv:4 has the closed_at 'today'"),
+        (
+            snapshot("1,closed,,T,,false,2026-02-30T13:27:48Z"),
+            r"issues\.csv:4 has the closed_at '2026-02-30T13:27:48Z'",
+        ),
         (
             snapshot("1,open,,T,,false,", "01,open,,T,,false,"),
             r"issues\.csv:5 repeats the record https://github\.com/example/pump/issues/1$",
