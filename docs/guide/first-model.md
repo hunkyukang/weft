@@ -37,7 +37,7 @@ $ weft check
 ```console
 $ weft validate
 working tree: passed (health intact, conforms true)
-Info: <count> typed nodes are the target of no shape
+Untargeted nodes (Info): <count> typed nodes are the target of no shape
 ```
 
 `<count>` stands for a number that grows with the model. `weft validate` runs the profile's SHACL shapes, and the policy shapes `project.shapes` selects, over the working tree. `weft validate main` runs them over the recorded ref `main` at its commit. The first line names what was validated and whether it passed. The results follow, grouped by severity.
@@ -46,7 +46,7 @@ Info: <count> typed nodes are the target of no shape
 |---|---|---|
 | Violation | The model breaks a rule of the profile or of the project's policy | Yes: `failed`, exit status 1 |
 | Warning | The model is incomplete for the digital thread, for example a requirement that no verification case verifies | No |
-| Info | A count of the typed nodes of the graph that no shape targets, and each result of a policy shape at Info severity | No |
+| Info | Each result of a policy shape at Info severity. The last line, `Untargeted nodes (Info)`, counts the typed nodes of the graph that no shape targets | No |
 
 `health` is `intact` with no result, `weakened` with a Warning, and `compromised` with a Violation. `conforms` is false when any result exists, a Warning included, so `passed` and not `conforms` states whether the validation passed. The exit status is 0 when it passed, 1 when it failed, and 2 when the command cannot run.
 
@@ -135,5 +135,5 @@ The `verify` in the objective of `HoldTest` states that the case verifies `REQ-1
 $ weft check
 $ weft validate
 working tree: passed (health intact, conforms true)
-Info: <count> typed nodes are the target of no shape
+Untargeted nodes (Info): <count> typed nodes are the target of no shape
 ```

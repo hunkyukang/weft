@@ -21,7 +21,7 @@ from weft.documentation import (
     target_text,
     write_pages,
 )
-from weft.holons import Version
+from weft.holons import Version, WorkingTreeConfiguration
 from weft.projection import prepared
 from weft.refs import sources_at
 from weft.report import Report, analyze, render_report, report
@@ -92,6 +92,29 @@ def test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package(cor
     assert "| Requirements with no satisfying element | 5 |" in index
     assert "| Components no requirement concerns | 4 |" in index
     assert not any("unpackaged" in line for line in index)
+
+
+def test_a_configuration_read_from_the_working_tree_is_stated_without_an_object_id(
+    corpus_pages, corpus_views
+):
+    reported, version, _ = corpus_pages
+    blob, head = "b" * 40, "d" * 40
+    file = WorkingTreeConfiguration(blob, head, False)
+    whole = reported._replace(working_tree=file)
+    assert blob in render_report(whole) and head in render_report(whole)
+    found = pages(whole, version, corpus_views)
+    assert (
+        "The configuration was read from the working tree's `weft.toml`. Rows of"
+        in (found["index.md"])
+    )
+    table_only = pages(whole._replace(configuration_commit=COMMIT), version, corpus_views)
+    assert (
+        "The `[model]` settings were read from the working tree's `weft.toml`. Rows of"
+        in (table_only["index.md"])
+    )
+    text = "".join(found.values()) + "".join(table_only.values())
+    assert blob not in text and head not in text and COMMIT not in text
+    assert "working tree" not in pages(reported, version, corpus_views)["index.md"]
 
 
 def test_a_package_page_lists_each_named_element_with_its_kind_and_metadata(corpus_pages):

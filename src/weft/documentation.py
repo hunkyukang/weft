@@ -410,10 +410,16 @@ def index_page(
     counts = {kind.name: 0 for kind in GAP_KINDS}
     for gap in report.gaps:
         counts[gap.kind] += 1
+    if report.working_tree is None:
+        configured = ""
+    elif report.configuration_commit is None:
+        configured = "The configuration was read from the working tree's `weft.toml`. "
+    else:
+        configured = "The `[model]` settings were read from the working tree's `weft.toml`. "
     lines = [
         f"# Model documentation of {report.ref}",
         "",
-        f"{origin}Rows of the traceability matrix: {len(report.rows)}. "
+        f"{origin}{configured}Rows of the traceability matrix: {len(report.rows)}. "
         f"Component sections: {len(report.components)}. "
         f"Gaps: {len(report.gaps)}.",
         "",
@@ -450,9 +456,10 @@ def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[st
         The Markdown text of each page by its ``/``-separated path relative to
         the output directory: ``index.md``; ``traceability.md``, which is
         ``weft.report.render_report`` without the sentence that states the
-        commit; ``views.md``; ``packages/<name>.md`` for each package
-        (:func:`file_names`); and ``unpackaged.md`` when a named element has
-        no package among its owners.
+        commit and the sentence on the working tree's configuration file,
+        which the index page states without its object ids; ``views.md``;
+        ``packages/<name>.md`` for each package (:func:`file_names`); and
+        ``unpackaged.md`` when a named element has no package among its owners.
     """
     graph = version.normative + version.projection.graph + version.projection.report
     model = read_model(graph)
@@ -462,7 +469,9 @@ def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[st
     names = file_names(model.packages)
     found = {
         INDEX: index_page(report, version, model, names, bool(views)),
-        TRACEABILITY: render_report(report).replace(f"Commit `{report.commit}`. ", "", 1),
+        TRACEABILITY: render_report(report._replace(working_tree=None)).replace(
+            f"Commit `{report.commit}`. ", "", 1
+        ),
     }
     if views:
         found[VIEWS] = views_page(report.ref, views)
