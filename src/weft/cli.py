@@ -322,17 +322,18 @@ def run_report(arguments: argparse.Namespace) -> str:
                 )
     dataset = build_holons(configuration, versions, sources)
     base = configuration.project_base()
-    rendered = report(dataset, base, ref)
+    keys = configuration.key_bases
+    rendered = report(dataset, base, ref, keys)
     if base_ref is None:
         if arguments.json:
             return json.dumps({"report": as_data(rendered)}, indent=2)
-        return render_report(rendered)
-    comparison = compare(report(dataset, base, base_ref), rendered)
+        return render_report(rendered, keys)
+    comparison = compare(report(dataset, base, base_ref, keys), rendered)
     if arguments.json:
         return json.dumps(
             {"report": as_data(rendered), "comparison": as_data(comparison)}, indent=2
         )
-    return render_report(rendered) + "\n" + render_comparison(comparison)
+    return render_report(rendered, keys) + "\n" + render_comparison(comparison)
 
 
 def one_line(message: str) -> str:

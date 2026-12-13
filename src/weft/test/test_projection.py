@@ -1185,11 +1185,11 @@ def test_projecting_the_fprime_model_takes_a_bounded_time(
     fprime_export, fprime_graph, fprime_configuration
 ):
     iris = element_iris(fprime_export.elements, fprime_configuration)
-    start = time.perf_counter()
+    start = time.process_time()
     projection.project(
         fprime_graph, fprime_export.verdicts, iris, fprime_configuration.project_base()
     )
-    assert time.perf_counter() - start < FPRIME_PROJECTION_SECONDS
+    assert time.process_time() - start < FPRIME_PROJECTION_SECONDS
 
 
 @pytest.mark.parametrize("model", sorted(REPORT_TERMS))

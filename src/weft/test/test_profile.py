@@ -1163,6 +1163,25 @@ def test_the_most_specific_bearer_binding_of_unrelated_definitions(library, tmp_
     }
 
 
+def test_the_pump_models_only_violations_are_its_two_unnamed_verified_requirements(
+    model_elements, model_graph
+):
+    _, report = shape_validation(model_graph)
+    violations = {row for row in results(report) if row[0] == SH.Violation}
+    objective = "PumpLibrary::PumpSystemAcceptance::acceptanceObjective"
+    assert violations == {
+        (
+            SH.Violation,
+            f"https://example.org/pump-library/element/{element['elementId']}",
+            LINKED_MESSAGE,
+        )
+        for element in model_elements
+        if element.get("qualifiedName")
+        in (f"{objective}::maxPressureVerdict", f"{objective}::responseTimeVerdict")
+    }
+    assert len(violations) == 2
+
+
 def test_every_stereotype_and_a_specialization_of_one_requires_a_short_name(library, tmp_path):
     elements, graph = derive_text(tmp_path, library, STEREOTYPED, project_configuration())
     _, report = shape_validation(graph)
