@@ -135,6 +135,50 @@ def test_a_key_kind_outside_the_name_pattern_is_refused(tmp_path, kind):
         read_configuration(path)
 
 
+def test_a_key_kind_states_that_its_keys_hold_pytest_node_ids(tmp_path):
+    path = write(
+        tmp_path / "weft.toml",
+        '[key-kind.test]\nbase = "https://example.org/t/"\nidentifier = "pytest-node-id"\n'
+        '[key-kind.issue]\nbase = "https://example.org/i/"\n',
+    )
+    configuration = read_configuration(path)
+    assert configuration.key_identifiers == {"test": "pytest-node-id"}
+    assert configuration.key_base("test") == "https://example.org/t/"
+
+
+@pytest.mark.parametrize(
+    ("table", "message"),
+    [
+        ('identifier = "junit"', r'key-kind\."test"\.identifier must be one of'),
+        ("identifier = 1", r'key-kind\."test"\.identifier must be one of'),
+        ('form = "pytest-node-id"', r"unknown keys \['form'\]"),
+    ],
+)
+def test_an_identifier_form_weft_does_not_define_is_refused(tmp_path, table, message):
+    path = write(
+        tmp_path / "weft.toml", f'[key-kind.test]\nbase = "https://example.org/t/"\n{table}\n'
+    )
+    with pytest.raises(ConfigurationError, match=message):
+        read_configuration(path)
+
+
+def test_two_identifier_forms_for_one_key_kind_are_refused(tmp_path):
+    table = '[key-kind.test]\nbase = "https://example.org/t/"\n'
+    first = write(tmp_path / "a.toml", table + 'identifier = "pytest-node-id"\n')
+    second = write(tmp_path / "b.toml", table)
+    with pytest.raises(ConfigurationError, match=r'key-kind\."test"\.identifier differs'):
+        read_configuration(first, second)
+
+
+def test_a_library_package_table_takes_no_identifier_form(tmp_path):
+    path = write(
+        tmp_path / "weft.toml",
+        '[library-package.L]\nbase = "https://example.org/l/"\nidentifier = "pytest-node-id"\n',
+    )
+    with pytest.raises(ConfigurationError, match=r"unknown keys \['identifier'\]"):
+        read_configuration(path)
+
+
 def test_two_bases_for_one_key_kind_are_refused(tmp_path):
     first = write(tmp_path / "a.toml", '[key-kind.issue]\nbase = "https://example.org/a/"\n')
     second = write(tmp_path / "b.toml", '[key-kind.issue]\nbase = "https://example.org/b/"\n')

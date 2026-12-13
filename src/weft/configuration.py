@@ -12,6 +12,13 @@ the file shipped with a library package names that package's base::
     [key-kind.issue]
     base = "https://gitlab.example.org/pump/-/issues/"
 
+A key kind can state that its keys hold pytest node IDs, which the derivation
+maps to the identifier pytest's JUnit XML gives the test (decision 0022)::
+
+    [key-kind.test]
+    base = "https://example.org/pump-system/test/"
+    identifier = "pytest-node-id"
+
 A project's file can also name the project's repository and record the git
 refs whose versions the model holon describes (decision 0010)::
 
@@ -73,6 +80,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from weft.junit import PYTEST_NODE_ID
+
 CONFIGURATION_FILE = "weft.toml"
 """The name of a project's configuration file; :func:`read_configuration` takes its path."""
 
@@ -86,6 +95,9 @@ SOURCE_TABLE = "source"
 INTENT_TABLE = "intent"
 KEY_KIND = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 BASE_KEY = "base"
+IDENTIFIER_KEY = "identifier"
+IDENTIFIER_FORMS = (PYTEST_NODE_ID,)
+"""The values of a key kind's ``identifier`` key."""
 REPOSITORY_KEY = "repository"
 CURRENT_KEY = "current"
 COMMIT_KEY = "commit"
@@ -132,6 +144,11 @@ def library_setting(package: str) -> str:
 def key_kind_setting(kind: str) -> str:
     """Return the dotted TOML key of a key kind's base."""
     return f'{KEY_KIND_TABLE}."{kind}".{BASE_KEY}'
+
+
+def key_identifier_setting(kind: str) -> str:
+    """Return the dotted TOML key of a key kind's identifier form."""
+    return f'{KEY_KIND_TABLE}."{kind}".{IDENTIFIER_KEY}'
 
 
 def repository_setting() -> str:
@@ -263,6 +280,10 @@ class Configuration:
     intents: tuple[ConfiguredIntent, ...] = ()
     """The intents the model offers, in name order."""
 
+    key_identifiers: Mapping[str, str] = field(default_factory=dict)
+    """The identifier form of each key kind that states one, keyed by the kind's
+    name, each one of :data:`IDENTIFIER_FORMS`."""
+
     def project_base(self) -> str:
         """Return the project's base.
 
@@ -375,17 +396,19 @@ def checked_base(value: Any, setting: str, path: str) -> str:
     return value
 
 
-def table_base(table: Any, setting: str, path: str) -> str:
+def table_base(
+    table: Any, setting: str, path: str, keys: frozenset[str] = frozenset({BASE_KEY})
+) -> str:
     """Return the base a configuration table holds.
 
     Raises:
-        ConfigurationError: The table is not a table, holds a key other than
-            ``base``, or holds no valid base.
+        ConfigurationError: The table is not a table, holds a key outside
+            ``keys``, or holds no valid base.
     """
     prefix = setting.rsplit(".", 1)[0]
     if not isinstance(table, dict):
         raise ConfigurationError(f"{path}: {prefix} must be a table")
-    unknown = sorted(set(table) - {BASE_KEY})
+    unknown = sorted(set(table) - keys)
     if unknown:
         raise ConfigurationError(f"{path}: {prefix} has unknown keys {unknown}")
     if BASE_KEY not in table:
@@ -661,22 +684,46 @@ def configured_intents(
 
 
 def merge_bases(
-    bases: dict[str, str], tables: Any, table: str, setting: Callable[[str], str], path: str
+    bases: dict[str, str],
+    tables: Any,
+    table: str,
+    setting: Callable[[str], str],
+    path: str,
+    keys: frozenset[str] = frozenset({BASE_KEY}),
 ) -> None:
     """Add the base of each entry of one table of named bases to ``bases``.
 
     Raises:
-        ConfigurationError: The table is not a table of valid bases, or names an
-            entry ``bases`` already holds with a different base.
+        ConfigurationError: The table is not a table of valid bases whose
+            entries hold only ``keys``, or names an entry ``bases`` already
+            holds with a different base.
     """
     if not isinstance(tables, dict):
         raise ConfigurationError(f"{path}: {table} must be a table")
     for name, entry in tables.items():
-        base = table_base(entry, setting(name), path)
+        base = table_base(entry, setting(name), path, keys)
         if bases.setdefault(name, base) != base:
             raise ConfigurationError(
                 f"{path}: {setting(name)} differs from its value in another file"
             )
+
+
+def merge_identifier_forms(forms: dict[str, str | None], kinds: dict[str, Any], path: str) -> None:
+    """Add the identifier form of each key kind of one file to ``forms``, ``None`` without one.
+
+    Raises:
+        ConfigurationError: A form is not one of :data:`IDENTIFIER_FORMS`, or
+            another file gives the kind another form or none.
+    """
+    for kind, entry in kinds.items():
+        form = entry.get(IDENTIFIER_KEY)
+        setting = key_identifier_setting(kind)
+        if form is not None and form not in IDENTIFIER_FORMS:
+            raise ConfigurationError(
+                f"{path}: {setting} must be one of {list(IDENTIFIER_FORMS)}, not {form!r}"
+            )
+        if forms.setdefault(kind, form) != form:
+            raise ConfigurationError(f"{path}: {setting} differs from its value in another file")
 
 
 def parse_configuration(*documents: tuple[str, str]) -> Configuration:
@@ -700,14 +747,16 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             :func:`configured_intents` states, records refs or names source
             holons or intents without a ``[project]`` table, or records refs of which not
             exactly one is marked current; more than one document sets the
-            project's base; or two documents set different bases for one
-            library package or one key kind.
+            project's base; two documents set different bases for one
+            library package or one key kind; or a key kind's ``identifier`` is
+            not one of :data:`IDENTIFIER_FORMS` or differs between two documents.
     """
     base: str | None = None
     repository: str | None = None
     shapes: tuple[str, ...] = ()
     libraries: dict[str, str] = {}
     keys: dict[str, str] = {}
+    forms: dict[str, str | None] = {}
     refs: list[RecordedRef] = []
     sources: list[ConfiguredSource] = []
     intents: list[ConfiguredIntent] = []
@@ -749,12 +798,28 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             libraries, document.get(LIBRARY_TABLE, {}), LIBRARY_TABLE, library_setting, path
         )
         kinds = document.get(KEY_KIND_TABLE, {})
-        merge_bases(keys, kinds, KEY_KIND_TABLE, key_kind_setting, path)
+        merge_bases(
+            keys,
+            kinds,
+            KEY_KIND_TABLE,
+            key_kind_setting,
+            path,
+            frozenset({BASE_KEY, IDENTIFIER_KEY}),
+        )
+        merge_identifier_forms(forms, kinds, path)
         invalid = sorted(kind for kind in kinds if not KEY_KIND.fullmatch(kind))
         if invalid:
             raise ConfigurationError(f"{path}: key kinds {invalid} do not match {KEY_KIND.pattern}")
     return Configuration(
-        base, libraries, keys, repository, tuple(refs), tuple(sources), shapes, tuple(intents)
+        base,
+        libraries,
+        keys,
+        repository,
+        tuple(refs),
+        tuple(sources),
+        shapes,
+        tuple(intents),
+        {kind: form for kind, form in forms.items() if form is not None},
     )
 
 

@@ -1,4 +1,5 @@
-"""The pytest plugin that writes a test inventory (docs/SPEC.md R5.2)."""
+"""The pytest plugin that writes a test inventory (docs/SPEC.md R5.2), and the identity
+of a test across the model, the inventory, and a JUnit XML report (decision 0022)."""
 
 import os
 import subprocess
@@ -9,13 +10,14 @@ from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
-from rdflib import RDF, Graph
+from rdflib import RDF, Graph, URIRef
 
 import weft
-from weft import pytest_plugin
+from weft import profile, pytest_plugin
 from weft.adapters import read_test_inventory, read_test_results
-from weft.configuration import Configuration
-from weft.pytest_plugin import junit_identifier
+from weft.configuration import Configuration, read_configuration
+from weft.junit import junit_identifier
+from weft.normative import derive
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._model import CORPUS
 from weft.vocabulary import TEST
@@ -27,6 +29,24 @@ CONFIGURATION = Configuration(
     {"test": "https://example.org/p/test/", "commit": "https://example.org/p/commit/"},
 )
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+RUN = "https://example.org/p/holon/source/results"
+VALIDATED_BY = URIRef("http://open-services.net/ns/rm#validatedBy")
+MODEL = """
+package Traced {
+    private import WeftProfile::*;
+    requirement <'T-1'> traced {
+        @TraceLinks {
+            validatedBy = (
+                "test:pump/test_mass.py::test_marked",
+                "test:pump/test_mass.py::TestMass::test_fails",
+                "test:pump/test_mass.py::TestMass::test_dry[kg]",
+                "test:pump.test_mass.TestMass.test_dry[lb]",
+                "test:test_top.py::test_at_the_top"
+            );
+        }
+    }
+}
+"""
 SUITE = """import pytest
 
 pytestmark = pytest.mark.requirement("R-MODULE")
@@ -98,10 +118,19 @@ def suite(tmp_path):
         ("pump/test_mass.py::test_dry_mass", None, "pump.test_mass.test_dry_mass"),
         ("test_mass.py::TestMass::test_dry[a.py::b]", None, "test_mass.TestMass.test_dry[a.py::b]"),
         ("pump/test_mass.py::test_dry_mass", "ci", "ci.pump.test_mass.test_dry_mass"),
+        ("pump[1]/test_mass.py::test_dry[a/b]", None, "pump[1].test_mass.test_dry[a/b]"),
+        ("/abs/test_mass.py::test_dry", None, ".abs.test_mass.test_dry"),
+        ("test_mass.py::test_dry[\x07-\uffff]", None, "test_mass.test_dry[#x07-#xFFFF]"),
+        ("pump/README.md", None, "pump.README.md"),
     ],
 )
 def test_a_test_is_identified_as_pytests_junit_xml_identifies_it(nodeid, prefix, identifier):
+    from _pytest.junitxml import bin_xml_escape, mangle_test_address
+
     assert junit_identifier(nodeid, prefix) == identifier
+    *classnames, name = mangle_test_address(nodeid)
+    reported = ".".join([*([prefix] if prefix else []), *classnames, bin_xml_escape(name)])
+    assert reported == identifier
 
 
 def test_collect_only_writes_one_row_per_test_with_its_requirement_markers(suite):
@@ -123,11 +152,74 @@ def test_the_inventory_and_the_junit_report_of_a_run_mint_one_iri_per_test(suite
     reported = {f"{case.get('classname')}.{case.get('name')}" for case in cases}
     assert len(reported) == len(SUITE_INVENTORY.splitlines()) - 1
     inventory = read_test_inventory(suite / "tests.csv", Graph(), CONFIGURATION)
-    results = read_test_results(suite / "results.xml", COMMIT, CONFIGURATION)
+    results = read_test_results(suite / "results.xml", COMMIT, CONFIGURATION, RUN)
     tests = set(inventory.graph.subjects(RDF.type, TEST.Test))
     assert tests == set(results.subjects(RDF.type, TEST.Test))
     assert len(tests) == len(reported)
     assert all(key.startswith("ci.") for key in reported)
+
+
+def test_a_test_the_model_names_the_inventory_and_the_junit_report_hold_is_one_iri(
+    suite, library, tmp_path_factory
+):
+    from weft.toolkit import full_json
+
+    result = run_pytest(suite, "-q", "--junitxml=results.xml", "--weft-inventory=tests.csv")
+    assert result.returncode == 1, result.stdout + result.stderr
+    profile_configuration = read_configuration(profile.CONFIGURATION)
+    configuration = Configuration(
+        CONFIGURATION.base,
+        profile_configuration.library_bases,
+        CONFIGURATION.key_bases,
+        key_identifiers={"test": "pytest-node-id"},
+    )
+    directory = tmp_path_factory.mktemp("model")
+    (directory / "model.sysml").write_text(MODEL, encoding="utf-8")
+    elements = full_json(directory, [directory / "model.sysml"], library, [profile.source()])
+    named = set(derive(elements, configuration).objects(None, VALIDATED_BY))
+    inventory = read_test_inventory(suite / "tests.csv", Graph(), configuration)
+    results = read_test_results(suite / "results.xml", COMMIT, configuration, RUN)
+    inventoried = set(inventory.graph.subjects(RDF.type, TEST.Test))
+    assert inventoried == set(results.subjects(RDF.type, TEST.Test))
+    assert len(named) == 5
+    assert named < inventoried
+    assert {str(results.value(test, TEST.name)) for test in named} == {
+        "pump.test_mass.test_marked",
+        "pump.test_mass.TestMass.test_fails",
+        "pump.test_mass.TestMass.test_dry[kg]",
+        "pump.test_mass.TestMass.test_dry[lb]",
+        "test_top.test_at_the_top",
+    }
+    for test in named:
+        (outcome,) = (
+            str(results.value(result, TEST.outcome))
+            for result in results.subjects(TEST.resultOf, test)
+        )
+        failed = str(results.value(test, TEST.name)).endswith("test_fails")
+        assert outcome == ("failed" if failed else "passed")
+    without_the_form = Configuration(
+        CONFIGURATION.base, profile_configuration.library_bases, CONFIGURATION.key_bases
+    )
+    unmapped = set(derive(elements, without_the_form).objects(None, VALIDATED_BY))
+    assert len(unmapped & inventoried) == 1
+
+
+def test_two_tests_with_one_junit_identifier_are_refused(tmp_path):
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    for directory in ("a.b", "a/b"):
+        (tmp_path / directory).mkdir(parents=True)
+        (tmp_path / directory / "test_x.py").write_text(
+            "def test_one():\n    pass\n", encoding="utf-8"
+        )
+    result = run_pytest(
+        tmp_path, "--collect-only", "-q", "--import-mode=importlib", "--weft-inventory=tests.csv"
+    )
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR, result.stdout + result.stderr
+    assert (
+        "a/b/test_x.py::test_one and a.b/test_x.py::test_one have one identifier in pytest's "
+        "JUnit XML, a.b.test_x.test_one"
+    ) in result.stderr
+    assert not (tmp_path / "tests.csv").exists()
 
 
 def test_without_the_option_the_plugin_registers_the_marker_and_writes_nothing(suite):
@@ -176,7 +268,7 @@ def test_a_run_pytest_xdist_distributes_is_refused(suite):
     assert (suite / "tests.csv").read_bytes().decode() == SUITE_INVENTORY
 
 
-def test_the_plugin_imports_no_other_module_of_weft_and_no_graph_library():
+def test_the_plugin_imports_only_the_identifier_rule_of_weft_and_no_graph_library():
     script = (
         "import sys, weft.pytest_plugin\n"
         "loaded = sorted(name for name in sys.modules if name.split('.')[0] in "
@@ -187,7 +279,7 @@ def test_the_plugin_imports_no_other_module_of_weft_and_no_graph_library():
     result = subprocess.run(
         [sys.executable, "-c", script], env=environment, capture_output=True, text=True, check=True
     )
-    assert result.stdout.strip() == str(["weft", "weft.pytest_plugin"])
+    assert result.stdout.strip() == str(["weft", "weft.junit", "weft.pytest_plugin"])
 
 
 @needs_checkout
