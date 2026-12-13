@@ -106,7 +106,6 @@ TESTED_COMMIT_KEY = "tested-commit"
 CLOSED_KEY = "closed"
 SOURCES_KEY = "sources"
 PROFILE_KEY = "profile"
-SOURCE_KEYS = frozenset({ADAPTER_KEY, PATH_KEY, REF_KEY, AT_KEY, TESTED_COMMIT_KEY})
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FULL_REF_PREFIXES = ("refs/heads/", "refs/tags/")
 
@@ -124,6 +123,228 @@ HOST_SCHEMES = frozenset({"http", "https"})
 
 REPOSITORY_TOP = "the top level of the repository"
 PROJECT_ROOT = "the project's root directory"
+
+
+@dataclass(frozen=True)
+class Key:
+    """A key a configuration table can hold."""
+
+    name: str
+    """The key."""
+    type: str
+    """The kind of value the key takes, as the reference page states it."""
+    description: str
+    """One sentence on what the key states."""
+    required: str = "no"
+    """``"yes"``, ``"no"``, or the condition under which the key is required."""
+    default: Any = None
+    """The value an absent key has, or ``None`` when an absent key has none."""
+
+
+@dataclass(frozen=True)
+class Table:
+    """A table a configuration file can hold, and every key the reader accepts in it."""
+
+    name: str
+    """The table's name."""
+    description: str
+    """One sentence on what the table states."""
+    keys: tuple[Key, ...]
+    """The keys of the table, or of each of its entries when :attr:`entry` is set."""
+    entry: str | None = None
+    """What names an entry ``[<table>.<name>]``, or ``None`` for a table with no entries."""
+
+    def key_names(self) -> frozenset[str]:
+        """Return the names of the keys the table accepts."""
+        return frozenset(key.name for key in self.keys)
+
+    def key(self, name: str) -> Key:
+        """Return the key named ``name``.
+
+        Raises:
+            KeyError: The table has no such key.
+        """
+        for key in self.keys:
+            if key.name == name:
+                return key
+        raise KeyError(name)
+
+
+CURRENT = Key(
+    CURRENT_KEY,
+    "boolean",
+    "Whether this ref is the current one; exactly one recorded ref is marked current.",
+    default=False,
+)
+
+SCHEMA = (
+    Table(
+        PROJECT_TABLE,
+        "The project's identity.",
+        (
+            Key(
+                BASE_KEY,
+                "absolute IRI ending in `/` or `#`",
+                "The base the project's elements and holons are minted under.",
+                required="yes",
+            ),
+            Key(
+                REPOSITORY_KEY,
+                "absolute IRI",
+                "The project's repository, which the model holon names and a report needs.",
+                required="for `weft report`, `weft docs`, and the service's `run_intent`",
+            ),
+            Key(
+                SHAPES_KEY,
+                f"list of patterns relative to {REPOSITORY_TOP}",
+                "The Turtle files that hold the project's policy shapes.",
+                default=[],
+            ),
+        ),
+    ),
+    Table(
+        MODEL_TABLE,
+        "Which files hold the model and whether it uses the packaged profile (decision 0021).",
+        (
+            Key(
+                SOURCES_KEY,
+                f"list of patterns relative to {PROJECT_ROOT}",
+                "The SysML files of the model; `*` does not cross `/`, and `**` is refused.",
+                required="unless every command is given `--sources`",
+                default=[],
+            ),
+            Key(
+                PROFILE_KEY,
+                "boolean",
+                "Whether the model is derived with the `WeftProfile` library package Weft ships.",
+                default=False,
+            ),
+        ),
+    ),
+    Table(
+        BRANCH_TABLE,
+        "A branch whose version the model holon describes (decision 0010).",
+        (CURRENT,),
+        entry="the branch's name without `refs/heads/`",
+    ),
+    Table(
+        TAG_TABLE,
+        "A tag, which is a baseline, whose version the model holon describes (decision 0010).",
+        (
+            CURRENT,
+            Key(
+                COMMIT_KEY,
+                "full lowercase commit hash",
+                "The commit the tag must resolve to.",
+                required="yes",
+            ),
+        ),
+        entry="the tag's name without `refs/tags/`",
+    ),
+    Table(
+        KEY_KIND_TABLE,
+        "A kind of trace key, such as `issue` in the key `issue:42` (decision 0013).",
+        (
+            Key(
+                BASE_KEY,
+                "absolute IRI ending in `/` or `#`",
+                "The base a key of this kind resolves under.",
+                required="yes",
+            ),
+        ),
+        entry="the prefix a trace key of the kind carries in the model",
+    ),
+    Table(
+        LIBRARY_TABLE,
+        "A library package among the model's sources (decisions 0009 and 0014).",
+        (
+            Key(
+                BASE_KEY,
+                "absolute IRI ending in `/` or `#`",
+                "The base the library package's elements are minted under.",
+                required="yes",
+            ),
+        ),
+        entry="the library package's qualified name",
+    ),
+    Table(
+        SOURCE_TABLE,
+        "A source holon: a file an adapter reads into a graph (decision 0010).",
+        (
+            Key(
+                ADAPTER_KEY,
+                "one of " + ", ".join(f"`{adapter}`" for adapter in ADAPTERS),
+                "The adapter that reads the file.",
+                required="yes",
+            ),
+            Key(
+                PATH_KEY,
+                f"path relative to {REPOSITORY_TOP}",
+                "The file the adapter reads.",
+                required="yes",
+            ),
+            Key(
+                REF_KEY,
+                "name or full name of a recorded ref",
+                "The ref whose normative graph the file's keys are resolved against.",
+                required=(
+                    f"for `{DICTIONARY_ADAPTER}` and `{TEST_INVENTORY_ADAPTER}`; "
+                    f"refused for `{TEST_RESULTS_ADAPTER}`"
+                ),
+            ),
+            Key(
+                AT_KEY,
+                "full lowercase commit hash",
+                "The commit the file is read at, in place of the commit `ref` resolves to.",
+                required=f"for `{TEST_RESULTS_ADAPTER}`",
+            ),
+            Key(
+                TESTED_COMMIT_KEY,
+                "full lowercase commit hash",
+                "The commit the test run tested.",
+                required=f"for `{TEST_RESULTS_ADAPTER}`; refused for the other adapters",
+            ),
+        ),
+        entry="the source holon's name",
+    ),
+    Table(
+        INTENT_TABLE,
+        "An intent Weft ships that the model offers (decision 0010).",
+        (
+            Key(
+                CLOSED_KEY,
+                "list of source holon names",
+                "The source holons of this file whose input to the intent is closed.",
+                default=[],
+            ),
+        ),
+        entry="the intent's name",
+    ),
+)
+"""Every table and key a configuration file can hold. The reader refuses a table or a
+key this does not name, and ``weft.reference`` renders the reference page from it."""
+
+
+def schema_table(name: str) -> Table:
+    """Return the table of :data:`SCHEMA` named ``name``.
+
+    Raises:
+        KeyError: :data:`SCHEMA` names no such table.
+    """
+    for table in SCHEMA:
+        if table.name == name:
+            return table
+    raise KeyError(name)
+
+
+def unknown_keys(table: str, entry: Mapping[str, Any]) -> list[str]:
+    """Return the keys of ``entry`` that the table ``table`` of :data:`SCHEMA` does not name."""
+    return sorted(set(entry) - schema_table(table).key_names())
+
+
+def default(table: str, key: str) -> Any:
+    """Return the value an absent ``key`` of ``table`` has in :data:`SCHEMA`."""
+    return schema_table(table).key(key).default
 
 
 class ConfigurationError(ValueError):
@@ -441,8 +662,8 @@ def checked_base(value: Any, setting: str, path: str) -> str:
     return value
 
 
-def table_base(table: Any, setting: str, path: str) -> str:
-    """Return the base a configuration table holds.
+def table_base(table: Any, setting: str, path: str, named: str) -> str:
+    """Return the base an entry of the configuration table ``named`` holds.
 
     Raises:
         ConfigurationError: The table is not a table, holds a key other than
@@ -452,7 +673,7 @@ def table_base(table: Any, setting: str, path: str) -> str:
     if not isinstance(table, dict):
         raise ConfigurationError(f"{path}: {prefix} must be a table")
     problems = Problems()
-    unknown = sorted(set(table) - {BASE_KEY})
+    unknown = unknown_keys(named, table)
     if unknown:
         problems.add(f"{path}: {prefix} has unknown keys {unknown}")
     if BASE_KEY not in table:
@@ -526,7 +747,7 @@ def project_table(table: Any, path: str) -> tuple[str, str | None, tuple[str, ..
     if not isinstance(table, dict):
         raise ConfigurationError(f"{path}: {PROJECT_TABLE} must be a table")
     problems = Problems()
-    unknown = sorted(set(table) - {BASE_KEY, REPOSITORY_KEY, SHAPES_KEY})
+    unknown = unknown_keys(PROJECT_TABLE, table)
     if unknown:
         problems.add(f"{path}: {PROJECT_TABLE} has unknown keys {unknown}")
     if BASE_KEY not in table:
@@ -539,7 +760,12 @@ def project_table(table: Any, path: str) -> tuple[str, str | None, tuple[str, ..
         problems.add(f"{path}: {repository_setting()} must be an absolute IRI, not {repository!r}")
     shapes: tuple[str, ...] = ()
     with problems.collecting():
-        shapes = checked_patterns(table.get(SHAPES_KEY, []), shapes_setting(), path, REPOSITORY_TOP)
+        shapes = checked_patterns(
+            table.get(SHAPES_KEY, default(PROJECT_TABLE, SHAPES_KEY)),
+            shapes_setting(),
+            path,
+            REPOSITORY_TOP,
+        )
     problems.check()
     return table[BASE_KEY], repository, shapes
 
@@ -556,15 +782,18 @@ def model_table(table: Any, path: str) -> ModelSettings:
     if not isinstance(table, dict):
         raise ConfigurationError(f"{path}: {MODEL_TABLE} must be a table")
     problems = Problems()
-    unknown = sorted(set(table) - {SOURCES_KEY, PROFILE_KEY})
+    unknown = unknown_keys(MODEL_TABLE, table)
     if unknown:
         problems.add(f"{path}: {MODEL_TABLE} has unknown keys {unknown}")
     sources: tuple[str, ...] = ()
     with problems.collecting():
         sources = checked_patterns(
-            table.get(SOURCES_KEY, []), model_setting(SOURCES_KEY), path, PROJECT_ROOT
+            table.get(SOURCES_KEY, default(MODEL_TABLE, SOURCES_KEY)),
+            model_setting(SOURCES_KEY),
+            path,
+            PROJECT_ROOT,
         )
-    profile = table.get(PROFILE_KEY, False)
+    profile = table.get(PROFILE_KEY, default(MODEL_TABLE, PROFILE_KEY))
     if not isinstance(profile, bool):
         problems.add(f"{path}: {model_setting(PROFILE_KEY)} must be a boolean")
     problems.check()
@@ -599,11 +828,10 @@ def recorded_ref(table: str, name: str, entry: Any, path: str) -> RecordedRef:
     if not isinstance(entry, dict):
         problems.add(f"{path}: {prefix} must be a table")
         problems.check()
-    allowed = {CURRENT_KEY, COMMIT_KEY} if table == TAG_TABLE else {CURRENT_KEY}
-    unknown = sorted(set(entry) - allowed)
+    unknown = unknown_keys(table, entry)
     if unknown:
         problems.add(f"{path}: {prefix} has unknown keys {unknown}")
-    current = entry.get(CURRENT_KEY, False)
+    current = entry.get(CURRENT_KEY, default(table, CURRENT_KEY))
     if not isinstance(current, bool):
         problems.add(f"{path}: {ref_setting(table, name, CURRENT_KEY)} must be a boolean")
     commit = entry.get(COMMIT_KEY)
@@ -692,7 +920,7 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
     if not isinstance(entry, dict):
         raise ConfigurationError(f"{path}: {prefix} must be a table")
     problems = Problems()
-    unknown = sorted(set(entry) - SOURCE_KEYS)
+    unknown = unknown_keys(SOURCE_TABLE, entry)
     if unknown:
         problems.add(f"{path}: {prefix} has unknown keys {unknown}")
     adapter = entry.get(ADAPTER_KEY)
@@ -776,11 +1004,11 @@ def configured_intent(
     if not isinstance(entry, dict):
         raise ConfigurationError(f"{path}: {intent_setting(name)} must be a table")
     problems = Problems()
-    unknown = sorted(set(entry) - {CLOSED_KEY})
+    unknown = unknown_keys(INTENT_TABLE, entry)
     if unknown:
         problems.add(f"{path}: {intent_setting(name)} has unknown keys {unknown}")
     setting = intent_setting(name, CLOSED_KEY)
-    closed = entry.get(CLOSED_KEY, [])
+    closed = entry.get(CLOSED_KEY, default(INTENT_TABLE, CLOSED_KEY))
     if not isinstance(closed, list) or not all(isinstance(item, str) for item in closed):
         problems.add(f"{path}: {setting} must be a list of source holon names")
         problems.check()
@@ -844,16 +1072,13 @@ def merge_bases(
     problems = Problems()
     for name, entry in tables.items():
         with problems.collecting():
-            base = table_base(entry, setting(name), path)
+            base = table_base(entry, setting(name), path, table)
             if bases.setdefault(name, base) != base:
                 problems.add(f"{path}: {setting(name)} differs from its value in another file")
     problems.check()
 
 
-TABLES = frozenset(
-    {PROJECT_TABLE, LIBRARY_TABLE, KEY_KIND_TABLE, SOURCE_TABLE, INTENT_TABLE, MODEL_TABLE}
-    | set(REF_TABLES)
-)
+TABLES = frozenset(table.name for table in SCHEMA)
 PROJECT_FILE_TABLES = (*REF_TABLES, SOURCE_TABLE, INTENT_TABLE)
 
 
