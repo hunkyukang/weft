@@ -68,7 +68,7 @@ A test's identifier in the inventory is the one pytest's `--junitxml` report giv
 `weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It is a command that makes network requests, and validation and reports make none. It requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
 
 ```sh
-weft sync issues --configuration weft.toml --sources "*.sysml"
+weft sync issues
 ```
 
 `weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with one issue snapshot, and a snapshot is read only under the `issue` key-kind base it was synchronized from.

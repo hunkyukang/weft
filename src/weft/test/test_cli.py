@@ -405,7 +405,7 @@ def documented_commands():
 @needs_checkout
 def test_the_parser_accepts_each_weft_command_the_documents_give():
     commands = documented_commands()
-    assert {command[0] for command in commands} >= {"report", "mcp", "init", "library"}
+    assert {command[0] for command in commands} >= {"report", "mcp", "init", "library", "sync"}
     for command in commands:
         parser().parse_args(command)
 
