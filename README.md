@@ -48,6 +48,8 @@ weft report main
 
 `weft report REF` renders the traceability matrix and the gap analysis of a recorded ref. Weft reads the files git tracks, so the configuration and the sources are committed first. Without `--configuration`, a command uses the `weft.toml` in the working directory or the nearest directory above it in the git working tree, and takes that file's directory as the project's root. `--configuration`, `--root`, `--sources`, `--library`, and `--profile` or `--no-profile` override what is found, and a recorded ref is derived with the `[model]` table of its own commit unless an option is given. A command reports every problem of the configuration in one run.
 
+The [getting-started guide](docs/guide/index.md) builds a first model with the profile step by step, and every command and model fragment in it is run by `src/weft/test/test_guide.py`. `docs/weft-toml.md`, a page the documentation build generates from `weft.configuration.SCHEMA`, lists every table and key of `weft.toml`.
+
 ## Checking and validating
 
 `weft check` and `weft validate` run the `check` and `validate` tools of the MCP service from the command line, without the MCP Python SDK. They take the project options `weft report` takes.
@@ -66,7 +68,11 @@ weft validate main
 | 1 | The check has a finding, in a source the paths select or in another | A result or the untargeted nodes are at Violation |
 | 2 | The command cannot run: its arguments, the configuration, the standard library, or a source is refused | The same, or the ref is not recorded |
 
-`weft report`, `weft init`, `weft library`, and `weft mcp` exit with 0 on success and 1 on failure, and with 2 on arguments the command line does not accept.
+`weft report`, `weft docs`, `weft init`, `weft library`, and `weft mcp` exit with 0 on success and 1 on failure, and with 2 on arguments the command line does not accept.
+
+## Model documentation
+
+`weft docs REF --output DIR` writes the documentation of a recorded ref as Markdown pages a static site builder includes: an index, the traceability matrix and the gap analysis as `weft report REF` writes them, one page per package that lists each named element with its kind, short name, metadata, documentation, and links, and the PlantUML text of the views sysml-toolkit renders. It takes the project options `weft report` takes and reads the ref at its commit. The pages hold the commit's hash and no date, so a second run on an unchanged model changes no file. [docs/guide/publishing-model-documentation.md](docs/guide/publishing-model-documentation.md) states how another project publishes the pages on GitHub Pages or Read the Docs.
 
 ## MCP service
 
@@ -114,7 +120,7 @@ In a harness that runs none of these hooks, the agent runs `python .claude/hooks
 - [docs/VERSIONS.md](docs/VERSIONS.md) records the version of each dependency and the commit it is pinned at.
 - [CONTRIBUTING.md](CONTRIBUTING.md) describes the development environment, checks, and pull requests; [STYLE_GUIDE.md](STYLE_GUIDE.md) the code and prose style.
 
-The documentation, with an API reference generated from the package, builds with `pixi run -e dev build_html_docs` and is published from `main` to GitHub Pages.
+The documentation, with an API reference generated from the package, the `weft.toml` reference, and the pages `weft docs` writes for each model in `models/`, builds with `pixi run -e dev build_html_docs` and is published from `main` to GitHub Pages.
 
 ## License
 
