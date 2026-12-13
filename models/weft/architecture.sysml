@@ -410,7 +410,7 @@ package WeftArchitecture {
 
 	part def <'Weft.McpService'> McpService {
 		@Component { bearer = information; }
-		doc /* The local MCP service (decision 0017). Its tools call sysml-toolkit, the derivation, the holons modules, holonic's membrane validation, and the intent runner. */
+		doc /* The local MCP service (decision 0017). Its tools call sysml-toolkit and the derivation, and take the holons, the validation report of Validation, and the result of the intent runner. Its module also holds `weft.service.validate`, the call of Validation, which has no module of its own. */
 		part module : ServiceModule;
 		port tools : McpTools;
 		port configuration : ConfigurationFile;
@@ -423,7 +423,7 @@ package WeftArchitecture {
 
 	part def <'Weft.Cli'> Cli {
 		@Component { bearer = information; }
-		doc /* The `weft` command. `report` derives the versions, reads the sources, builds the holons, and renders the report. `mcp` starts the MCP service. */
+		doc /* The `weft` command. `report` derives the versions, reads the sources, builds the holons, and renders the report. `mcp` passes the paths and options of the command line to `weft.service.serve`, which serves the tools of McpService in the same process. McpService reads the configuration and the sources itself, so no item crosses from Cli to McpService and the model has no connection between them. */
 		part module : CliModule;
 		port commandLine : CommandLine;
 		port configuration : ConfigurationFile;
