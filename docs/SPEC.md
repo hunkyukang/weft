@@ -644,7 +644,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_a_configuration_names_weft_init
   - verifiedBy: src/weft/test/test_cli.py::test_the_root_is_the_directory_of_the_configuration
 
-- R10.4 A command MUST resolve the standard library from `--library`, then from `WEFT_SYSML_LIBRARY`, then from a per-user directory keyed by the pinned library commit, and MUST name all three when none gives a directory. `weft library install` MUST fill that directory from the commit the package pins, which MUST agree with `toolkit/pins.toml`, and MUST be the only command that makes a network request (decision 0021; AGENTS.md rule 9 and rule 12).
+- R10.4 A command MUST resolve the standard library from `--library`, then from `WEFT_SYSML_LIBRARY`, then from a per-user directory keyed by the pinned library commit, and MUST name all three when none gives a directory. `weft library install` MUST fill that directory from the commit the package pins, which MUST agree with `toolkit/pins.toml`. `weft library install` and `weft sync issues` MUST be the only commands that make network requests, and validation, checks, reports, the service, and derivation MUST make none (decision 0021; AGENTS.md rule 9 and rule 12).
   - priority: MUST
   - implementation: verified
   - constrains: Cli, Repository
@@ -656,7 +656,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory
-  - verifiedBy: src/weft/test/test_standard_library.py::test_install_is_the_one_function_that_reaches_a_remote_and_only_the_cli_calls_it
+  - verifiedBy: src/weft/test/test_standard_library.py::test_only_install_and_weft_issues_reach_a_remote_and_only_their_commands_call_them
   - verifiedBy: src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file
   - verifiedBy: src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use
   - verifiedBy: src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it

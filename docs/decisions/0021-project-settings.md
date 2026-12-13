@@ -68,7 +68,7 @@ The data directory is `%LOCALAPPDATA%` on Windows when it is an absolute path (`
 
 `weft library install` fills the per-user directory. It makes a sparse git checkout of `sysml.library` from SysML-v2-Release at the pinned commit, as `scripts/build_toolkit.py --library` does, and prints the library's directory. `weft library path` prints the directory the resolution gives. The package ships the pin as `src/weft/data/pins.toml`, a copy of `toolkit/pins.toml`, and the pin-agreement test of AGENTS.md rule 12 compares the two files. Because the directory is keyed by the commit, a Weft with a new pin does not read the library an older pin installed.
 
-`weft library install` is the one command that makes a network request. It is a setup step a person runs, and no check, derivation, validation, or intent run calls it (AGENTS.md rule 9; R1.5). The wheel does not hold the library (choice 1).
+`weft library install` and `weft sync issues` (R5.4) are the commands that make network requests. Validation, checks, reports, the service, and derivation make none. `weft library install` is a setup step a person runs, and no check, derivation, validation, or intent run calls it (AGENTS.md rule 9; R1.5). The wheel does not hold the library (choice 1).
 
 ### `weft init`
 
@@ -124,7 +124,7 @@ Each choice states the default this record takes and its alternative. The mainta
 - A call that names a configuration in another directory and gives no `--root` reads another root than before.
 - `weft.configuration.ConfigurationError` carries several problems. A caller that matched the whole message of a file with one problem is unaffected, and a caller that assumed one problem per error sees one line per problem.
 - The service reads `weft.toml` on every call that needs a setting the command line did not give, so `check` fails on an invalid configuration when the service was started without `--sources`.
-- Weft has one command that uses the network, and it is not on any validation path.
+- Weft has two commands that make network requests, `weft library install` and `weft sync issues`, and neither is on any validation path.
 - The Python API gains `weft.settings`, `weft.standard_library`, `weft.versions.derive_ref`, and `weft.versions.derive_refs`. `weft.service.Project` takes `None` for `patterns` and `profile`. `weft.versions.derive_version` and `derive_versions` are unchanged.
 
 ## Follow-up work
