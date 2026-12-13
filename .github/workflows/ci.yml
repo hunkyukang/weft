@@ -333,9 +333,14 @@ jobs:
           )
           failed=0
           for pattern in "${expected[@]}"; do
-            found=(release/${pattern})
-            if (( ${#found[@]} != 1 )); then
-              echo "::error::expected one asset matching ${pattern}, found ${#found[@]}"
+            found=0
+            for asset in release/${pattern}; do
+              if [[ -e "${asset}" ]]; then
+                found=$((found + 1))
+              fi
+            done
+            if (( found != 1 )); then
+              echo "::error::expected one asset matching ${pattern}, found ${found}"
               failed=1
             fi
           done
