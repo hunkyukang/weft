@@ -5,6 +5,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tomllib
@@ -271,6 +272,27 @@ def test_maturin_builds_the_bindings_crate_in_the_toolkit_checkout(build):
     manifest = build.source / "crates" / "sysmlv2-py" / "Cargo.toml"
     assert command[:5] == ["maturin", "build", "--release", "--manifest-path", str(manifest)]
     assert cwd == build.source
+
+
+def test_the_notices_go_into_the_wheel_the_build_wrote_and_not_an_older_one(build):
+    build.out.mkdir()
+    older = build.out / "sysmlv2-0.12.0-cp39-abi3-linux_x86_64.whl"
+    older.write_bytes(b"an earlier build")
+    os.utime(older, (0, 0))
+    assert build.main() == 0
+    assert older.read_bytes() == b"an earlier build"
+    with zipfile.ZipFile(build.out / "sysmlv2-0.13.0-cp39-abi3-linux_x86_64.whl") as wheel:
+        assert f"{DIST_INFO}/licenses/LICENSE" in wheel.namelist()
+
+
+def test_a_build_with_no_patch_says_so_in_the_wheel(build):
+    for patch in (build.root / "toolkit" / "patches").iterdir():
+        patch.unlink()
+    assert build.main() == 0
+    assert not any(command[:2] == ["git", "apply"] for command, _ in build.commands)
+    notice = build.licenses()["MODIFICATIONS.txt"].decode("utf-8")
+    assert f"at commit {TOOLKIT_PIN}" in notice
+    assert notice.endswith("\nNo patch was applied.\n")
 
 
 def test_the_built_wheel_carries_the_license_and_names_the_commit_and_each_patch(build):
