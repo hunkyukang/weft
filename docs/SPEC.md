@@ -11,6 +11,8 @@ authors: [zwelz3]
 created: 2026-12-03
 -->
 
+> **Deprecated.** The SysML v2 model in `models/weft/` is the record of Weft's requirements and architecture (decision 0022). A requirement is added or changed in the model. The tests in `src/weft/test/test_weft_model.py` keep this file in agreement with the model while the file remains.
+
 # Intent
 
 Weft derives a digital thread from a SysML v2 model kept as textual notation in git. It parses and checks the model with sysml-toolkit, derives a normative RDF graph and a projection from it, organizes the graphs and their sources as holons with holonic, validates project policy with SHACL, and serves what one process needs from the model to a person or an agent through intents.

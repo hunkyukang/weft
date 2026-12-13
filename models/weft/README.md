@@ -2,7 +2,7 @@
 
 A SysML v2 model of Weft, written for [zwelz3/weft#157](https://github.com/zwelz3/weft/issues/157). Every other model in this repository is a stand-in. This one models the project that reads it.
 
-The model restates the whole of [docs/SPEC.md](../../docs/SPEC.md) and adds the architecture of `src/weft/` and `scripts/`. `docs/SPEC.md` is the normative text. `src/weft/test/test_weft_model.py` fails when the two differ.
+The model is the record of Weft's requirements and architecture (decision [0022](../../docs/decisions/0022-model-of-weft-is-the-record.md)). It holds the whole of [docs/SPEC.md](../../docs/SPEC.md), which is deprecated, and the architecture of `src/weft/` and `scripts/`. A requirement is added or changed in the model. While `docs/SPEC.md` remains, the same change is made in it, and `src/weft/test/test_weft_model.py` fails when the two differ.
 
 ## Files
 
@@ -17,7 +17,7 @@ The model restates the whole of [docs/SPEC.md](../../docs/SPEC.md) and adds the 
 
 The project's base and the key kinds for tests and decision records are in Weft's draft namespace (R3.2). The issue and commit kinds resolve to this repository's issues and commits on GitHub.
 
-Every file is maintained by hand. A script outside the repository wrote the first text of `requirements.sysml`, `specification.sysml`, `satisfaction.sysml`, and `verification.sysml` from `docs/SPEC.md`. The tests hold the same rules and check every value the script wrote.
+Every file is maintained by hand. A script outside the repository wrote the first text of `requirements.sysml`, `specification.sysml`, `satisfaction.sysml`, and `verification.sysml` from `docs/SPEC.md`. The tests hold the same rules and check every value the script wrote. The script is not kept, and no file of the model is generated.
 
 ## What the model carries of `docs/SPEC.md`
 
@@ -28,6 +28,7 @@ Every file is maintained by hand. A script outside the repository wrote the firs
 | Front matter: `spec_id`, `title`, `spec_base`, `version`, `status`, `authors` | 6 keys | `@SpecificationRecord` on `WeftSpecification`; `spec_id` is also the package's declared short name | Normative graph only |
 | `created` in the `<!--specl -->` block | 1 value | `created` of `@SpecificationRecord` | Normative graph only |
 | The `<!--specl: prose-->` directives | 2 | Not carried. They instruct specl's parser and state nothing about Weft | |
+| The deprecation notice before `# Intent` | 1 line | Not carried. It states the standing of the file and nothing about Weft. A test asserts its text | |
 | Intent, Purpose | 2 paragraphs | `doc Intent`, `doc Purpose` on `WeftSpecification` | Normative graph only |
 | Headings under `# Requirements` | 12 | A package for each heading, named by the heading, with the heading's identifier (`R1`) as its declared short name | Normative graph only |
 | Requirement identifier and text | 52 | `requirement <'R1.1'>` with the text as `doc` | Report (row, Text), validation |
@@ -69,6 +70,18 @@ A `satisfy` claim asserts that the element satisfies the requirement. A `constra
 Weft's report counts no allocation. It lists each requirement that is `not-started` or `in-progress` under "Requirements with no satisfying element", and each component that satisfies no requirement under "Components no requirement concerns": `weft.identityPatches`, `weft.issueAdapter`, and `weft.derivedShapes`, which are not built, and `weft.cli`, whose one requirement, R10.1, is `in-progress`.
 
 A requirement with no `verifiedBy:` annotation is verified by no case. `validate` reports each such requirement at Warning severity, and the gap analysis lists each as a requirement with no verification case and as a requirement with the method test and no traced test.
+
+## How a requirement is added or changed
+
+The change is made in the model first and repeated in `docs/SPEC.md` while that file remains. The tests fail until the two agree.
+
+| Change | In the model | In `docs/SPEC.md` |
+|---|---|---|
+| A new requirement | A `requirement` usage in its section's package of `requirements.sysml`, with `doc`, `@SpecItem`, `@VerificationMethod`, and `@TraceLinks`, and one allocation for each component in `satisfaction.sysml` | The item and its annotations |
+| Requirement text or an acceptance criterion | The `doc` body or the `acceptanceN` comment | The item's text or its `acceptance:` annotation |
+| Implementation status | `implementation` of `@SpecItem`. A change to or from `implemented` or `verified` also turns each of the requirement's allocations into a `satisfy` claim, or back | `implementation:` |
+| A test | A `validatedBy` key in the requirement's `@TraceLinks`, and the same key in the `@TraceLinks` of the one verification case whose objective verifies the requirement. A requirement's first test also adds `verify` of the requirement to the objective of one case whose subject is a component the requirement names | `verifiedBy:` |
+| The build issue | A `trackedBy` key in the requirement's `@TraceLinks` | Nothing |
 
 ## How the architecture follows the code
 

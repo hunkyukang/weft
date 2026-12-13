@@ -1,9 +1,11 @@
-"""The model of Weft in ``models/weft/`` checks, conforms, and holds all of docs/SPEC.md.
+"""The model of Weft in ``models/weft/`` checks, conforms, and agrees with docs/SPEC.md.
 
-The tests read docs/SPEC.md line by line, refuse a line they have no place
-for, and compare every item, annotation value, and paragraph with the model
-as sysml-toolkit exports it. They also compare the model's architecture with
-the modules of ``src/weft/`` and ``scripts/``.
+The model is the record of Weft's requirements (decision 0022), and
+docs/SPEC.md is deprecated. While that file remains, the tests read it line by
+line, refuse a line the model has no place for, and compare every item,
+annotation value, and paragraph with the model as sysml-toolkit exports it.
+They also compare the model's architecture with the modules of ``src/weft/``
+and ``scripts/``.
 """
 
 import re
@@ -34,6 +36,12 @@ GROUP = re.compile(r"^## (R\d+) (.*)$")
 DECISIONS = re.compile(r"\bdecisions?\s+(\d{4})(?:\s+(to|and)\s+(\d{4}))?", re.IGNORECASE)
 CASE_MESSAGE = "No verification case verifies the requirement."
 PARSER_DIRECTIVE = "<!--specl: prose-->"
+DEPRECATION = (
+    "> **Deprecated.** The SysML v2 model in `models/weft/` is the record of Weft's "
+    "requirements and architecture (decision 0022). A requirement is added or changed in the "
+    "model. The tests in `src/weft/test/test_weft_model.py` keep this file in agreement with "
+    "the model while the file remains."
+)
 SECTIONS = (
     "Intent",
     "Purpose",
@@ -96,6 +104,7 @@ class Specification:
     def __init__(self) -> None:
         self.front: dict[str, str] = {}
         self.created = ""
+        self.deprecated = False
         self.prose: dict[str, list[str]] = {}
         self.groups: dict[str, str] = {}
         self.items: dict[str, list[Item]] = {}
@@ -131,6 +140,8 @@ def read_specification(text: str | None = None) -> Specification:
             if not created.startswith("created: ") or closing != "-->":
                 raise ValueError(f"specl block with no place in the model: {created!r}")
             spec.created = created.removeprefix("created: ")
+        elif line == DEPRECATION and not section and not spec.deprecated:
+            spec.deprecated = True
         elif line.startswith("# "):
             section, item = line[2:], None
             if section not in SECTIONS:
@@ -358,6 +369,10 @@ def test_a_line_of_the_spec_the_model_has_no_place_for_is_refused(line):
         text = text.replace("\n## R2 ", f"\n{line}\n\n## R2 ", 1)
     with pytest.raises(ValueError, match="no place in the model"):
         read_specification(text)
+
+
+def test_the_spec_states_its_deprecation_before_its_first_section(spec):
+    assert spec.deprecated
 
 
 def test_the_specification_package_holds_the_front_matter_and_the_prose(model, spec):
