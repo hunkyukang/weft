@@ -31,10 +31,11 @@ from weft.adapters import (
 )
 
 ISSUE_BASE = re.compile(
-    r"(https://github\.com/([A-Za-z0-9_-]+/(?!\.{1,2}/)(?![^/]*\.git/)[A-Za-z0-9._-]+))/issues/"
+    r"(https://github\.com/([A-Za-z0-9_-]+/(?!\.{1,2}/)(?![^/]*(?i:\.git)/)[A-Za-z0-9._-]+))/issues/"
 )
 """The base of the issue IRIs of a repository on github.com, the repository's URL, and
-its ``{owner}/{name}``. A name is not ``.`` or ``..`` and does not end with ``.git``."""
+its ``{owner}/{name}``. A name is not ``.`` or ``..`` and does not end with ``.git`` in any
+letter case."""
 
 API = "https://api.github.com/"
 """The base of GitHub's REST API, under which every request of a synchronization is made."""

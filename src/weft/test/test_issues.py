@@ -131,6 +131,8 @@ def test_a_synchronization_pages_through_every_issue_and_pull_request():
         "https://github.com:8443/example/pump/issues/",
         "https://github.com/example/pump/issues/?state=open",
         "https://github.com/example/pump.git/issues/",
+        "https://github.com/example/pump.GIT/issues/",
+        "https://github.com/example/pump.Git/issues/",
         "https://github.com/example/../issues/",
         "https://github.com/example/./issues/",
     ],
