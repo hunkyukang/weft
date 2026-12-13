@@ -4,12 +4,14 @@ comparison of two refs (docs/SPEC.md R8.1 and R8.2)."""
 import json
 import re
 import shutil
+import socket
 from pathlib import Path
 
 import pytest
 from rdflib import RDF, Graph, Namespace, URIRef
 
-from weft import profile, report
+from weft import issues, profile, report
+from weft.adapters import read_issues
 from weft.cli import main, one_line
 from weft.configuration import CONFIGURATION_FILE, RecordedRef, read_configuration
 from weft.normative import derive, element_iris
@@ -18,7 +20,10 @@ from weft.report import (
     COLUMNS,
     COMPONENT_COLUMNS,
     GAP_KINDS,
+    ISSUE_GAP_KINDS,
+    NOT_COMPUTED,
     Report,
+    Synchronization,
     analyze,
     as_data,
     compare,
@@ -48,6 +53,22 @@ FIXTURE_GAPS = {
     "derived-without-original": {"GAP-7"},
     "violated-claim": {"GAP-1 by CMP-2"},
 }
+ISSUE = "https://example.org/weft/gap-fixture/issue/"
+FIXTURE_ISSUE_GAPS = {
+    "unsynchronized-issue": {f"GAP-8 tracked by {ISSUE}8"},
+    "closed-issues": {"GAP-3"},
+}
+FIXTURE_ISSUE_STATES = {
+    "GAP-1": ["open"],
+    "GAP-2": ["open"],
+    "GAP-3": ["closed: completed"],
+    "GAP-4": ["open: reopened"],
+    "GAP-5": [],
+    "GAP-6": ["closed: completed"],
+    "GAP-7": ["open"],
+    "GAP-8": ["not synchronized"],
+}
+SYNCHRONIZED_AT = "2026-12-13T08:30:00Z"
 FIXTURE_METHODS = {
     "GAP-1": ("test",),
     "GAP-2": ("analyze",),
@@ -109,6 +130,13 @@ def fixture_analysis(fixture_graph):
 
 
 @pytest.fixture(scope="module")
+def synchronized_analysis(fixture_graph):
+    snapshot = read_issues(GAPS / "issues.csv", read_configuration(GAPS / CONFIGURATION_FILE))
+    assert snapshot.synchronized_at == SYNCHRONIZED_AT
+    return analyze(fixture_graph + snapshot.graph, issues_synchronized=True)
+
+
+@pytest.fixture(scope="module")
 def cases_analysis(library):
     return analyze(derived_graph(CASES, library))
 
@@ -133,7 +161,7 @@ def component_of(components, label):
 def by_kind(found):
     entries: dict[str, set[str]] = {kind.name: set() for kind in GAP_KINDS}
     for gap in found:
-        entries[gap.kind].add(report.gap_text(gap))
+        entries.setdefault(gap.kind, set()).add(report.gap_text(gap))
     return entries
 
 
@@ -292,6 +320,52 @@ def test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry(fixtu
     for kind in GAP_KINDS:
         (expected,) = FIXTURE_GAPS[kind.name]
         assert f"| {kind.title} | 1 | {expected} |" in lines
+
+
+def test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps(
+    fixture_analysis, synchronized_analysis
+):
+    assert by_kind(synchronized_analysis.gaps) == {**FIXTURE_GAPS, **FIXTURE_ISSUE_GAPS}
+    assert set(FIXTURE_ISSUE_GAPS) == {kind.name for kind in ISSUE_GAP_KINDS}
+    rows = synchronized_analysis.rows
+    states = {row.requirement.label: [link.state for link in row.issues] for row in rows}
+    assert states == FIXTURE_ISSUE_STATES
+    first = row_of(rows, "GAP-1")
+    assert [report.cell_value(link) for link in first.issues] == [f"{ISSUE}1 (trackedBy, open)"]
+    assert {link.state for link in (*first.commits, *first.tests)} == {None}
+    assert {link.state for row in fixture_analysis.rows for link in row.issues} == {None}
+    assert by_kind(fixture_analysis.gaps) == FIXTURE_GAPS
+
+
+def test_a_snapshot_with_no_issue_leaves_every_issue_key_unsynchronized(fixture_graph):
+    found = by_kind(analyze(fixture_graph, issues_synchronized=True).gaps)
+    assert found["unsynchronized-issue"] == {
+        f"GAP-{number} tracked by {ISSUE}{number}" for number in (1, 2, 3, 4, 6, 7, 8)
+    }
+    assert "closed-issues" not in found
+
+
+def test_a_report_states_the_synchronization_time_or_that_no_issue_is_synchronized(
+    fixture_analysis, synchronized_analysis
+):
+    plain = render_report(fixture_report(fixture_analysis))
+    assert plain.endswith(f"\n\n{NOT_COMPUTED}\n")
+    assert "synchronized at" not in plain
+    synchronized = fixture_report(synchronized_analysis)._replace(
+        synchronized=(Synchronization("issues-main", SYNCHRONIZED_AT),)
+    )
+    lines = render_report(synchronized).splitlines()
+    assert lines[3] == (
+        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main)."
+    )
+    assert NOT_COMPUTED not in lines
+    for kind in ISSUE_GAP_KINDS:
+        (expected,) = FIXTURE_ISSUE_GAPS[kind.name]
+        assert f"| {kind.title} | 1 | {expected} |" in lines
+        assert kind.title not in plain
+    compared = render_comparison(compare(fixture_report(fixture_analysis), synchronized))
+    assert f"| new | {ISSUE_GAP_KINDS[1].title} | GAP-3 |" in compared.splitlines()
+    assert f"Issues: +{ISSUE}3 (trackedBy, closed: completed), -{ISSUE}3 (trackedBy)" in compared
 
 
 def test_the_fixtures_rows_carry_each_column(fixture_analysis):
@@ -578,6 +652,42 @@ def test_weft_report_reads_a_source_holon_paired_with_a_ref(library, tmp_path, c
     (line,) = [line for line in captured.out.splitlines() if line.startswith("| GAP-2 ")]
     assert "pump.test_margin (tag)" in line
     assert "weft: inventory: the key 'NO-SUCH' of " in captured.err
+
+
+def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
+    library, tmp_path, capsys, monkeypatch
+):
+    directory = gap_repository(tmp_path)
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair the issue snapshot with main")
+
+    def refused(*arguments, **keywords):
+        raise AssertionError("a report made a network request")
+
+    monkeypatch.setattr(socket, "socket", refused)
+    monkeypatch.setattr(issues, "request_page", refused)
+    assert main(report_arguments(directory, library)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2].endswith("Source holons: issues-main.")
+    assert lines[3] == (
+        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main)."
+    )
+    assert NOT_COMPUTED not in lines
+    for label, states in FIXTURE_ISSUE_STATES.items():
+        (line,) = [line for line in lines if line.startswith(f"| {label} |")]
+        for state in states:
+            assert f"(trackedBy, {state})" in line
+    for kind in ISSUE_GAP_KINDS:
+        (expected,) = FIXTURE_ISSUE_GAPS[kind.name]
+        assert f"| {kind.title} | 1 | {expected} |" in lines
+    assert main(report_arguments(directory, library, "--json")) == 0
+    data = json.loads(capsys.readouterr().out)["report"]
+    assert data["synchronized"] == [{"source": "issues-main", "time": SYNCHRONIZED_AT}]
+    assert {gap["kind"] for gap in data["gaps"]} == {*FIXTURE_GAPS, *FIXTURE_ISSUE_GAPS}
 
 
 def test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration(
