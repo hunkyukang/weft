@@ -33,7 +33,7 @@ Git is the record. Every core feature works on a git checkout without a server, 
 
 ## MCP service
 
-`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `weft[mcp]` (`pip install "weft[mcp]"`), and takes the options `weft report` takes, without a ref:
+`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `weft[mcp]` ([docs/installation.md](docs/installation.md)), and takes the options `weft report` takes, without a ref:
 
 ```sh
 weft mcp --root . --configuration models/fprime-comccsds/weft.toml \
