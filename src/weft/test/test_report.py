@@ -772,6 +772,17 @@ def test_a_key_is_the_literal_text_of_its_markdown_link(name, text):
     assert f"| [{text}]({test}) (validatedBy) |" in line
 
 
+def test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri():
+    nested = {"issue": "https://x/issue/", "decision": "https://x/issue/decision-"}
+    assert report.trace_key("https://x/issue/decision-16", nested) == "decision:16"
+    assert report.trace_key("https://x/issue/16", nested) == "issue:16"
+    later = {"a": "https://x/a/", "b": "https://x/a/b-"}
+    assert report.trace_key("https://x/a/b-1", later) == "b:1"
+    assert report.trace_key("https://x/issue/a/b", nested) is None
+    assert report.trace_key("https://x/issue/4%32", nested) is None
+    assert report.trace_key("https://x/issue/", nested) is None
+
+
 def test_a_test_a_source_holon_names_keeps_its_name_and_is_not_a_markdown_link():
     graph = numbered_graph("R1")
     test = URIRef("https://example.org/numbered/test/suite%2Ecase")
