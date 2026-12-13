@@ -1,19 +1,19 @@
 name: Build item
-description: Work that implements requirements of docs/SPEC.md.
+description: Work that implements requirements of the model of Weft (models/weft/).
 labels: [enhancement]
 body:
   - type: input
     id: requirements
     attributes:
       label: Requirements
-      description: The SPEC items this issue implements, such as `R8.2, R10.1`.
+      description: The requirements of `models/weft/requirements.sysml` this issue implements, by declared short name, such as `R8.2, R10.1`.
     validations:
       required: true
   - type: textarea
     id: objective
     attributes:
       label: Objective
-      description: The capability or design note the work serves (`docs/plans/adopter-capabilities.md`, a DN item of docs/SPEC.md), and the decision records it relies on.
+      description: The capability or design note the work serves (`docs/plans/adopter-capabilities.md`, a DN item of `models/weft/specification.sysml`), and the decision records it relies on.
     validations:
       required: true
   - type: textarea
