@@ -1,5 +1,6 @@
 [project]
 base = "https://example.org/weft/profile-corpus/"
+repository = "https://github.com/zwelz3/weft"
 
 [key-kind.issue]
 base = "https://github.com/zwelz3/weft/issues/"
@@ -12,3 +13,16 @@ base = "https://example.org/weft/profile-corpus/test/"
 
 [key-kind.decision]
 base = "https://example.org/weft/decision/"
+
+[branch.main]
+current = true
+
+[source.issues-main]
+adapter = "issues"
+path = "models/profile-corpus/issues.csv"
+ref = "main"
+
+[source.test-inventory-main]
+adapter = "test-inventory"
+path = "models/profile-corpus/tests.csv"
+ref = "main"

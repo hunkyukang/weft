@@ -1,0 +1,10 @@
+# synchronized-at: 2026-12-13T08:30:00Z
+# synchronized-from: https://example.org/weft/gap-fixture/issue/
+number,state,state_reason,title,labels,pull_request,closed_at
+1,open,,Hold the pump's mass to 40 kg,requirement;mass,false,
+2,open,,Keep a 5 kg margin,requirement,false,
+3,closed,completed,Find an element that satisfies GAP-3,,false,2026-12-01T09:00:00Z
+4,open,reopened,Verify GAP-4,,false,
+6,closed,completed,Derive the flow-down requirement,,false,2026-12-02T10:15:00Z
+7,open,,Name the original of GAP-7,,false,
+9,closed,,Add the spare pump,model,true,2026-12-03T11:45:00Z

@@ -67,6 +67,7 @@ optional-dependencies.test = [
   "pytest-xdist",
 ]
 scripts.weft = "weft.cli:main"
+entry-points.pytest11.weft-inventory = "weft.pytest_plugin"
 
 [tool.flit]
 sdist.exclude = [
@@ -129,7 +130,11 @@ ignore_missing_imports = true
 ini_options.pythonpath = [
   "src",
 ]
+# pytest imports an entry-point plugin before pytest-cov starts measuring, so the
+# installed weft-inventory plugin would import weft unmeasured.
 ini_options.addopts = [
+  "-p",
+  "no:weft-inventory",
   "--pyargs",
   "weft",
   "--cov=weft",
