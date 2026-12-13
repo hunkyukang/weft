@@ -22,6 +22,7 @@ between two refs is reported as one removed and one added.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -381,13 +382,19 @@ def cell_value(value: Any) -> str:
 DIGITS = re.compile(r"(\d+)")
 
 
-def natural(text: str) -> tuple[tuple[int, int | str], ...]:
+def magnitude(digits: str) -> tuple[int, str]:
+    """Return a key that orders runs of decimal digits by the numbers they write."""
+    significant = "".join(str(unicodedata.digit(digit)) for digit in digits).lstrip("0")
+    return len(significant), significant
+
+
+def natural(text: str) -> tuple[tuple[int, str] | str, ...]:
     """Return a key that orders ``text`` with each run of digits compared as a number.
 
     ``R9.2`` precedes ``R9.10``, and ``R2.1`` precedes ``R10.1``.
     """
     return tuple(
-        (0, int(part)) if index % 2 else (1, part) for index, part in enumerate(DIGITS.split(text))
+        magnitude(part) if index % 2 else part for index, part in enumerate(DIGITS.split(text))
     )
 
 

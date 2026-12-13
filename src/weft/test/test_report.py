@@ -704,6 +704,21 @@ def test_texts_that_differ_only_in_leading_zeros_have_one_order():
         assert report.ordered(texts[rotation:] + texts[:rotation]) == expected
 
 
+def test_a_run_of_digits_of_any_length_is_ordered_as_a_number():
+    long = "9" * 5000
+    texts = [f"R{long}0", f"R1{long}", f"R{long}", f"R0{long}", "R10", "R9", "R٣", "R2"]
+    assert report.ordered(texts) == (
+        "R2",
+        "R٣",
+        "R9",
+        "R10",
+        f"R0{long}",
+        f"R{long}",
+        f"R1{long}",
+        f"R{long}0",
+    )
+
+
 KEY_BASES = {
     "issue": "https://example.org/numbered/issue/",
     "test": "https://example.org/numbered/test/",
