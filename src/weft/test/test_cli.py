@@ -2,17 +2,19 @@
 docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
 import json
+import logging
 import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from weft import standard_library
-from weft.cli import main, parser
+from weft.cli import main, parser, unlogged
 from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
 from weft.test._checkout import ROOT, needs_checkout
@@ -653,15 +655,12 @@ UNPARSED_POLICY = """@prefix sh: <http://www.w3.org/ns/shacl#> .
 RUN_MAIN = "import sys; from weft.cli import main; sys.exit(main(sys.argv[1:]))"
 
 
-def run_main(directory, *arguments):
+def run_main(directory, *arguments, **options):
     """Run ``weft`` in a process of its own, where no test fixture handles its log records."""
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **options}
     return subprocess.Popen(
-        [sys.executable, "-c", RUN_MAIN, *arguments],
-        cwd=directory,
-        env=environment,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        [sys.executable, "-c", RUN_MAIN, *arguments], cwd=directory, env=environment, **streams
     )
 
 
@@ -714,6 +713,153 @@ def test_a_closed_standard_output_gives_the_cannot_run_status_and_no_traceback(
     running.stdout.close()
     error = running.stderr.read()
     assert (running.wait(), error) == (status, b"")
+
+
+POLICY_PREFIXES = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+"""
+INVALID_LITERALS = (
+    "ex:Counted a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    '    sh:property [ sh:path tk:declaredName ; sh:minCount "x"^^xsd:integer ;\n'
+    '        sh:maxCount "2023-13-45"^^xsd:date ] .\n'
+)
+STRING_COUNT = (
+    "ex:Counted a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    '    sh:property [ sh:path tk:declaredName ; sh:maxCount "2"^^xsd:string ] .\n'
+)
+INVALID_COMMENT = (
+    'ex:Commented a sh:NodeShape ; rdfs:comment "x"^^xsd:integer ;\n'
+    "    sh:targetClass sysml:RequirementUsage ;\n"
+    "    sh:property [ sh:path tk:declaredName ; sh:maxCount 1 ] .\n"
+)
+STRING_COUNT_LINE = (
+    "the shapes cannot be applied to {}: ConstraintLoadError: MaxCountConstraintComponent "
+    "sh:maxCount must be a literal with datatype xsd:integer. (and 1 more)"
+)
+VALIDATIONS = [
+    (["validate"], "the working tree"),
+    (["validate", "--json"], "the working tree"),
+    (["validate", "main"], "refs/heads/main"),
+]
+
+
+def committed_policy(directory, shape):
+    with_policy(directory)
+    (directory / "policy" / "project.ttl").write_text(POLICY_PREFIXES + shape, encoding="utf-8")
+    commit(directory)
+
+
+@pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
+def test_a_shape_whose_literals_rdflib_logs_writes_one_line(configured, arguments, subject):
+    committed_policy(configured, INVALID_LITERALS)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    (line,) = error.decode().splitlines()
+    assert line.startswith(f"weft: the shapes cannot be applied to {subject}: ")
+    assert (running.returncode, output) == (2, b"")
+
+
+@pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
+def test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line(
+    configured, arguments, subject
+):
+    committed_policy(configured, STRING_COUNT)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert error.decode().splitlines() == [f"weft: {STRING_COUNT_LINE.format(subject)}"]
+    assert (running.returncode, output) == (2, b"")
+
+
+@pytest.mark.parametrize(
+    "arguments", [["validate"], ["validate", "--json"], ["validate", "main"], ["report", "main"]]
+)
+def test_a_run_that_completes_writes_no_dependency_log_record(configured, arguments):
+    committed_policy(configured, INVALID_COMMENT)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert (running.returncode, error) == (0, b"")
+    assert output
+    traced = run_main(configured, "--traceback", *arguments)
+    output, error = traced.communicate()
+    assert traced.returncode == 0
+    assert "Failed to convert Literal lexical form to value" in error.decode()
+
+
+def logging_state():
+    root = logging.getLogger()
+    return logging.root.manager.disable, logging.lastResort, list(root.handlers), root.level
+
+
+class Kept(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.records = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+def test_main_restores_the_logging_state_it_found(configured, monkeypatch, capsys):
+    from weft.service import ServiceError
+
+    committed_policy(configured, STRING_COUNT)
+    kept = Kept()
+    logging.getLogger().addHandler(kept)
+    monkeypatch.setattr(logging, "lastResort", logging.NullHandler())
+    logging.disable(logging.DEBUG)
+    try:
+        before = logging_state()
+        assert main(["validate"]) == 2
+        assert logging_state() == before
+        assert kept.records == []
+        with pytest.raises(ServiceError, match="the shapes cannot be applied"):
+            main(["--traceback", "validate"])
+        assert logging_state() == before
+
+        def interrupt(*arguments):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr("weft.service.validation", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            main(["validate"])
+        assert logging_state() == before
+        logging.getLogger("weft.service").warning("after main")
+        assert [record.getMessage() for record in kept.records][-1] == "after main"
+    finally:
+        logging.disable(logging.NOTSET)
+        logging.getLogger().removeHandler(kept)
+    capsys.readouterr()
+
+
+def test_weft_mcp_leaves_the_log_records_to_the_handlers():
+    before = logging.root.manager.disable
+    with unlogged("mcp"):
+        assert logging.root.manager.disable == before
+    with unlogged("validate"):
+        assert not logging.getLogger("rdflib.term").isEnabledFor(logging.CRITICAL)
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="no /dev/full")
+def test_an_output_that_cannot_be_written_gives_the_cannot_run_status_in_one_line(configured):
+    with open("/dev/full", "w", encoding="utf-8") as full:
+        running = run_main(configured, "validate", stdout=full)
+        _, error = running.communicate()
+    assert (running.returncode, error.decode()) == (
+        2,
+        "weft: standard output: No space left on device\n",
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no file descriptor can be closed at start")
+def test_a_standard_output_closed_at_start_gives_the_cannot_run_status_in_one_line(configured):
+    running = run_main(configured, "validate", stdout=None, preexec_fn=lambda: os.close(1))
+    _, error = running.communicate()
+    assert (running.returncode, error.decode()) == (2, "weft: standard output is closed\n")
 
 
 def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(

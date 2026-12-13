@@ -16,7 +16,9 @@ finds and installs the standard library (decision 0021). Only
 ``weft check`` and ``weft validate`` exit with status 0 when the model passes,
 1 when it does not, and 2 when the command cannot run. Every other command
 exits with 0 on success and 1 on failure. A command that cannot run writes
-one line per problem, and ``weft --traceback`` raises the exception instead.
+one line per problem, and ``weft --traceback`` raises the exception instead,
+which exits with 1. Without ``--traceback``, no log record of Weft or of a
+dependency is written while a command other than ``weft mcp`` runs.
 """
 
 from __future__ import annotations
@@ -739,32 +741,38 @@ def problems_of(error: Exception) -> Sequence[str]:
 
 @contextmanager
 def unlogged(command: str) -> Iterator[None]:
-    """Keep the records Weft's modules log out of standard error while ``command`` runs,
-    unless it is ``mcp``, whose process is the service the records are logged for.
+    """Drop the record of every logger at every level while ``command`` runs, unless it is
+    ``mcp``, whose process is the service the records are logged for.
 
-    Without a handler, Python writes a record at warning level or above to
-    standard error, with the traceback the record carries.
+    No handler receives a record in the meantime, the root logger's included.
+    The threshold :func:`logging.disable` had before is restored on exit.
     """
-    logger = logging.getLogger("weft")
-    handler = logging.NullHandler()
+    disabled = logging.root.manager.disable
     if command != "mcp":
-        logger.addHandler(handler)
+        logging.disable(sys.maxsize)
     try:
         yield
     finally:
-        logger.removeHandler(handler)
+        logging.disable(disabled)
 
 
 def written(output: str) -> bool:
-    """Write ``output`` to standard output, and return whether its reader took it.
+    """Write ``output`` to standard output, and return whether it was written.
 
-    When the reader has closed standard output, the stream is pointed at the
-    null device, so that the interpreter's flush at exit raises nothing.
+    When the process has no standard output, a line on standard error says so.
+    When a write fails, the stream is pointed at the null device, so that the
+    interpreter's flush at exit raises nothing, and a line on standard error
+    gives the error, unless the error is that the reader closed the stream.
     """
+    if sys.stdout is None:
+        print("weft: standard output is closed", file=sys.stderr)
+        return False
     try:
         sys.stdout.write(output if output.endswith("\n") else output + "\n")
         sys.stdout.flush()
-    except BrokenPipeError:
+    except OSError as error:
+        if not isinstance(error, BrokenPipeError):
+            print(f"weft: standard output: {error.strerror or error}", file=sys.stderr)
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return False
     return True
@@ -775,14 +783,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         The status the subcommand's outcome gives, 0 otherwise; and when the
-        subcommand cannot run, whatever exception it raises, or the reader
-        closes standard output before the output is written, its status in
-        :data:`FAILURE`, or 1. The error is written to standard error, one
-        line per problem, and no traceback is written. A closed standard
-        output is not reported.
+        subcommand cannot run, whatever exception it raises, or its output
+        cannot be written to standard output, its status in :data:`FAILURE`,
+        or 1. The error is written to standard error, one line per problem,
+        except that a reader closing standard output is not reported. While a
+        subcommand other than ``mcp`` runs, no logger's record is handled
+        (:func:`unlogged`), so standard error holds those lines, the lines
+        the subcommand writes itself, and no traceback.
 
     Raises:
-        Exception: With ``--traceback``, the exception that stops the subcommand.
+        Exception: With ``--traceback``, the exception that stops the
+            subcommand; log records are handled as configured.
     """
     arguments = parser().parse_args(argv)
     failure = FAILURE.get(arguments.command, 1)

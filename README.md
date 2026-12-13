@@ -64,9 +64,9 @@ weft validate main
 |---|---|---|
 | 0 | The check has no finding | No result and no untargeted node is at Violation |
 | 1 | The check has a finding, in a source the paths select or in another | A result or the untargeted nodes are at Violation |
-| 2 | The command cannot run: its arguments, the configuration, the standard library, or a source is refused, the toolkit's bindings are not installed, or any other error stops it | The same, or the ref is not recorded |
+| 2 | The command cannot run, without `--traceback`: its arguments, the configuration, the standard library, or a source is refused, the toolkit's bindings are not installed, or any other error stops it | The same, or the ref is not recorded |
 
-`weft report`, `weft init`, `weft library`, and `weft mcp` exit with 0 on success and 1 on failure, and with 2 on arguments the command line does not accept. A command that cannot run writes one line per problem on standard error and no traceback. `weft --traceback COMMAND` raises the exception that stops the command, with its traceback, in place of that line. A command whose reader closes standard output before the output is written exits with its cannot-run status and writes nothing.
+`weft report`, `weft init`, `weft library`, and `weft mcp` exit with 0 on success and 1 on failure, and with 2 on arguments the command line does not accept. A command that cannot run writes one line per problem on standard error and no traceback. While a command other than `weft mcp` runs, no log record of Weft or of a dependency such as rdflib, pyshacl, or holonic is written, whether the command passes or cannot run. `weft --traceback COMMAND` raises the exception that stops the command in place of that line, so Python writes its traceback and the command exits with 1, and log records are written. A command whose reader closes standard output before the output is written exits with its cannot-run status and writes nothing, where the operating system reports the closed pipe as a broken pipe, as Linux and macOS do. A command that cannot write its output for another reason, such as a full disk, a standard output closed before the command starts, or a closed pipe Windows reports as another error, exits with its cannot-run status and writes the error as one line on standard error.
 
 ## MCP service
 
