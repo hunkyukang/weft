@@ -66,7 +66,7 @@ A requirement usage has the item's identifier as its declared short name and no 
 
 A `satisfy` claim asserts that the element satisfies the requirement. A `constrains:` annotation only names the components a requirement concerns. A requirement whose `implementation:` is `implemented` or `verified` therefore has one `satisfy` claim for each component its `constrains:` names. A requirement whose `implementation:` is `not-started` or `in-progress` is allocated to each of those components (`allocate ... to ...`).
 
-Weft's report counts no allocation. It lists each requirement that is `not-started` or `in-progress` under "Requirements with no satisfying element", and each component that satisfies no requirement under "Components no requirement concerns": `weft.identityPatches`, `weft.issueAdapter`, and `weft.derivedShapes`, which are not built.
+Weft's report counts no allocation. It lists each requirement that is `not-started` or `in-progress` under "Requirements with no satisfying element", and each component that satisfies no requirement under "Components no requirement concerns": `weft.identityPatches`, `weft.issueAdapter`, and `weft.derivedShapes`, which are not built, and `weft.cli`, whose one requirement, R10.1, is `in-progress`.
 
 A requirement with no `verifiedBy:` annotation is verified by no case. `validate` reports each such requirement at Warning severity, and the gap analysis lists each as a requirement with no verification case and as a requirement with the method test and no traced test.
 
