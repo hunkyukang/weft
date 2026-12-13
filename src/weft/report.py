@@ -167,6 +167,12 @@ COLUMNS: Mapping[str, str] = {
 }
 """The heading of each column of a row after the requirement, in rendering order."""
 
+UNDECIDED = "undecided"
+"""The ``proj:verdict`` of a satisfy claim whose requirement holds no constraint to evaluate."""
+
+ALL_UNDECIDED = f"The verdict of every satisfy claim is `{UNDECIDED}`."
+"""The sentence a rendered matrix states the verdicts by when every claim is undecided."""
+
 LINK_COLUMNS = ("issues", "commits", "tests")
 """The columns of a row that hold :class:`Link` values."""
 
@@ -380,14 +386,14 @@ def natural(text: str) -> tuple[tuple[int, int | str], ...]:
     ``R9.2`` precedes ``R9.10``, and ``R2.1`` precedes ``R10.1``.
     """
     return tuple(
-        (0, int(part)) if index % 2 else (1, part)
-        for index, part in enumerate(DIGITS.split(text))
+        (0, int(part)) if index % 2 else (1, part) for index, part in enumerate(DIGITS.split(text))
     )
 
 
 def sort_key(value: Any) -> tuple[Any, ...]:
     """Return the key values are sorted by: their rendered text in :func:`natural`
-    order, then their IRIs."""
+    order, then their IRIs.
+    """
     return (natural(cell_value(value)), *iris(value))
 
 
@@ -708,12 +714,17 @@ def table(headings: Iterable[str]) -> list[str]:
     return ["| " + " | ".join(headings) + " |", "|---" * len(headings) + "|"]
 
 
-def matrix_value(value: Any, key_bases: Mapping[str, str]) -> str:
+def matrix_value(value: Any, key_bases: Mapping[str, str], verdicts: bool = True) -> str:
     """Return the Markdown of one value of a row's column.
 
     A link whose target is labeled by its trace key is a Markdown link from
-    the key to the target's IRI. Any other value is its :func:`cell_value`.
+    the key to the target's IRI. A claim is rendered without its verdict when
+    ``verdicts`` is false. Any other value is its :func:`cell_value`.
     """
+    if isinstance(value, Claim) and not verdicts:
+        if value.through is None:
+            return value.element.label
+        return f"{value.element.label} (through {value.through.label})"
     rendered = cell_value(value)
     if isinstance(value, Link):
         iri, key = value.target
@@ -728,7 +739,9 @@ def render_report(report: Report, key_bases: Mapping[str, str] | None = None) ->
 
     The matrix has no Name column when no requirement has a declared name, and
     the component sections no Dictionary rows column when no component defines
-    a dictionary entry.
+    a dictionary entry. When every claim's verdict is ``undecided``, the
+    matrix states the verdict once, in ``ALL_UNDECIDED`` below its table, and
+    not on each claim.
 
     Args:
         report: The report.
@@ -748,13 +761,18 @@ def render_report(report: Report, key_bases: Mapping[str, str] | None = None) ->
         for column in COLUMNS
         if column != "name" or any(row.name is not None for row in report.rows)
     ]
-    lines += table(["Requirement", *(COLUMNS[column] for column in columns)])
+    claims = [claim for row in report.rows for claim in row.satisfied_by]
+    verdicts = not claims or any(claim.verdict != UNDECIDED for claim in claims)
+    titles = {**COLUMNS} if verdicts else {**COLUMNS, "satisfied_by": "Satisfied by"}
+    lines += table(["Requirement", *(titles[column] for column in columns)])
     for row in report.rows:
         values = {
             **cells(row),
             **{
-                column: tuple(matrix_value(value, key_bases or {}) for value in getattr(row, column))
-                for column in LINK_COLUMNS
+                column: tuple(
+                    matrix_value(value, key_bases or {}, verdicts) for value in getattr(row, column)
+                )
+                for column in ("satisfied_by", *LINK_COLUMNS)
             },
         }
         lines.append(
@@ -762,6 +780,8 @@ def render_report(report: Report, key_bases: Mapping[str, str] | None = None) ->
             + " | ".join(markdown_cell(values[column]) for column in columns)
             + " |"
         )
+    if not verdicts:
+        lines += ["", ALL_UNDECIDED]
     component_columns = [
         column
         for column in COMPONENT_COLUMNS

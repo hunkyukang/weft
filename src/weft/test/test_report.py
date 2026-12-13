@@ -159,8 +159,10 @@ def test_svc_comqueue_013s_row_lists_its_satisfying_component_and_its_five_tests
     assert {link.target.label for link in row.tests} == TAGGED_TESTS
     assert {link.basis for link in row.tests} == {"tag"}
     assert row.methods == ("test",)
-    line = matrix_line(render_report(main_report), SVC_COMQUEUE_013)
-    assert f"{COM_QUEUE} (" in line
+    rendered = render_report(main_report)
+    line = matrix_line(rendered, SVC_COMQUEUE_013)
+    assert f"| {COM_QUEUE} |" in line
+    assert report.ALL_UNDECIDED in rendered.splitlines()
     for test in TAGGED_TESTS:
         assert f"{test} (tag)" in line
 
@@ -182,7 +184,8 @@ def test_the_captured_ref_shows_svc_comqueue_013_with_method_test_and_no_traced_
     assert captured.sources == ("dictionary-fa2fe56", "test-inventory-fbdc473-fprime-capture")
     rendered = render_report(captured)
     line = matrix_line(rendered, SVC_COMQUEUE_013)
-    assert "| test |" in line and f"{COM_QUEUE} (undecided)" in line
+    assert "| test |" in line and f"| {COM_QUEUE} |" in line
+    assert report.ALL_UNDECIDED in rendered.splitlines()
     assert "ComCcsds.comQueue.comIngressDropped (telemetry)" in matrix_line(rendered, COM_QUEUE)
 
 
@@ -770,3 +773,31 @@ def test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_val
     assert headings(full, "Component") == ["Component", *COMPONENT_COLUMNS.values()]
     assert matrix_line(full, "R1").startswith("| R1 | first |")
     assert matrix_line(full, "part") == "| part | none | part.RESET (command) |"
+
+
+def claimed_graph(*verdicts):
+    """A graph of ``R1`` and one satisfy claim on it per verdict, by ``part{n}``."""
+    graph = numbered_graph("R1")
+    for index, verdict in enumerate(verdicts):
+        claim, part = NUMBERED[f"claim/{index}"], NUMBERED[f"part{index}"]
+        graph.add((claim, RDF.type, PROJECTION.SatisfyClaim))
+        graph.add((claim, PROJECTION.requirement, NUMBERED["requirement/R1"]))
+        graph.add((claim, PROJECTION.satisfiedBy, part))
+        graph.add((claim, PROJECTION.verdict, Literal(verdict)))
+        graph.add((part, PROJECTION.shortName, Literal(f"part{index}")))
+    return graph
+
+
+def test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided():
+    analysis = analyze(claimed_graph("undecided", "undecided"))
+    assert [claim.verdict for claim in analysis.rows[0].satisfied_by] == ["undecided"] * 2
+    rendered = render_report(fixture_report(analysis))
+    assert "Satisfied by" in headings(rendered, "Requirement")
+    assert "| part0<br>part1 |" in matrix_line(rendered, "R1")
+    assert rendered.count("undecided") == 1
+    assert "The verdict of every satisfy claim is `undecided`." in rendered.splitlines()
+    mixed = render_report(fixture_report(analyze(claimed_graph("undecided", "satisfied"))))
+    assert COLUMNS["satisfied_by"] in headings(mixed, "Requirement")
+    assert "| part0 (undecided)<br>part1 (satisfied) |" in matrix_line(mixed, "R1")
+    assert report.ALL_UNDECIDED not in mixed
+    assert report.ALL_UNDECIDED not in render_report(fixture_report(analyze(numbered_graph("R1"))))
