@@ -8,7 +8,7 @@ import socket
 from pathlib import Path
 
 import pytest
-from rdflib import RDF, Graph, Literal, Namespace, URIRef
+from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 
 from weft import issues, profile, report
 from weft.adapters import Document, read_issues, read_test_inventory, read_test_results
@@ -1316,3 +1316,175 @@ def test_a_comparison_states_an_issues_key_and_its_state_on_each_side():
     (change,) = changed["changes"]
     assert change["column"] == "issues"
     assert change["added"] == ["issue:9 (trackedBy, closed: completed)"]
+
+
+def numbered_test(name):
+    return URIRef(KEY_BASES["test"] + escape_name(name))
+
+
+def validated_graph(*names):
+    """A graph of ``R1`` validated by one test per name, each a key of the test kind."""
+    graph = numbered_graph("R1")
+    for name in names:
+        graph.add((NUMBERED["requirement/R1"], OSLC_RM.validatedBy, numbered_test(name)))
+    return graph
+
+
+def inventoried_test(graph, name):
+    graph.add((numbered_test(name), RDF.type, TEST.Test))
+    graph.add((numbered_test(name), TEST.name, Literal(name)))
+
+
+def add_result(results, name, outcome, commit, started=None):
+    result = URIRef(f"{numbered_test(name)}/result/{commit}")
+    results.add((result, RDF.type, TEST.Result))
+    results.add((result, TEST.resultOf, numbered_test(name)))
+    results.add((result, TEST.outcome, Literal(outcome)))
+    results.add((result, TEST.ranAt, NUMBERED[f"commit/{commit}"]))
+    if started is not None:
+        results.add((result, TEST.startedAt, Literal(started, datatype=XSD.dateTime)))
+
+
+def test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results():
+    graph = validated_graph("suite.case10", "suite.case9", "suite.case2")
+    inventoried_test(graph, "suite.case2")
+    results = Graph()
+    add_result(results, "suite.case10", "passed", "c1")
+    add_result(results, "suite.case2", "failed", "c1", "2026-12-13T09:00:00Z")
+    add_result(results, "suite.case2", "passed", "c0", "2026-12-13T08:00:00Z")
+    analysis = analyze(graph, KEY_BASES, tests_inventoried=True, results=results)
+    (row,) = analysis.rows
+    ten, nine = numbered_test("suite.case10"), numbered_test("suite.case9")
+    assert [(link.target.label, link.state) for link in row.tests] == [
+        ("suite.case2", f"inventoried, failed at {NUMBERED}commit/c1"),
+        ("test:suite.case9", "not inventoried, no result"),
+        ("test:suite.case10", f"not inventoried, passed at {NUMBERED}commit/c1"),
+    ]
+    rendered = render_report(fixture_report(analysis)._replace(inventories=("tests",)), KEY_BASES)
+    assert (
+        f"| suite.case2 (validatedBy, inventoried, failed at {NUMBERED}commit/c1)<br>"
+        f"[test:suite.case9]({nine}) (validatedBy, not inventoried, no result)<br>"
+        f"[test:suite.case10]({ten}) (validatedBy, not inventoried, "
+        f"passed at {NUMBERED}commit/c1) |"
+    ) in matrix_line(rendered, "R1")
+    (kind,) = TEST_GAP_KINDS
+    assert (
+        f"| {kind.title} | 2 | R1 validated by test:suite.case9<br>"
+        "R1 validated by test:suite.case10 |"
+    ) in rendered.splitlines()
+    data = as_data(fixture_report(analysis))
+    assert data["rows"][0]["tests"][2] == {
+        "target": {"iri": str(ten), "label": "test:suite.case10"},
+        "basis": "validatedBy",
+        "state": f"not inventoried, passed at {NUMBERED}commit/c1",
+    }
+    gaps = [gap for gap in data["gaps"] if gap["kind"] == kind.name]
+    assert [gap["element"] for gap in gaps] == [
+        {"iri": str(nine), "label": "test:suite.case9"},
+        {"iri": str(ten), "label": "test:suite.case10"},
+    ]
+    unlabeled = analyze(graph, tests_inventoried=True, results=results).rows[0].tests
+    assert [link.target.label for link in unlabeled] == [str(nine), str(ten), "suite.case2"]
+
+
+def test_one_report_states_issue_state_and_test_results_without_a_network_request(
+    library, tmp_path, capsys, monkeypatch
+):
+    directory = gap_repository(tmp_path)
+    (directory / "tests.csv").write_bytes(FIXTURE_INVENTORY)
+    (directory / "run.xml").write_bytes(fixture_report_xml("", "2026-12-13T09:00:00+00:00"))
+    paired_inventory(directory)
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Add a test inventory and a test report")
+    at = git(directory, "rev-parse", "HEAD")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            f'\n[source.results]\nadapter = "test-results"\npath = "run.xml"\n'
+            f'at = "{at}"\ntested-commit = "{SECOND_COMMIT}"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Name the test report")
+
+    def refused(*arguments, **keywords):
+        raise AssertionError("a report made a network request")
+
+    monkeypatch.setattr(socket, "socket", refused)
+    monkeypatch.setattr(issues, "request_page", refused)
+    assert main(report_arguments(directory, library)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2].endswith("Source holons: inventory, issues-main.")
+    assert lines[3] == (
+        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main)."
+    )
+    assert NOT_COMPUTED not in lines
+    first = matrix_line("\n".join(lines), "GAP-1")
+    assert f"| [issue:1]({ISSUE}1) (trackedBy, open) |" in first
+    assert f"| pump.test_mass (validatedBy, inventoried, {SECOND_RUN}) |" in first
+    assert (
+        f"| [issue:6]({ISSUE}6) (trackedBy, closed: completed) | none | "
+        f"[{TEST_FLOW_KEY}]({TEST_FLOW}) (validatedBy, not inventoried, no result) |"
+    ) in matrix_line("\n".join(lines), "GAP-6")
+    expected = {
+        kind.title: next(iter(FIXTURE_ISSUE_GAPS[kind.name])).replace(ISSUE, "issue:")
+        for kind in ISSUE_GAP_KINDS
+    }
+    (kind,) = TEST_GAP_KINDS
+    expected[kind.title] = next(iter(FIXTURE_TEST_GAPS[kind.name])).replace(
+        TEST_FLOW, TEST_FLOW_KEY
+    )
+    for title, entry in expected.items():
+        assert f"| {title} | 1 | {entry} |" in lines
+    titles = [line.split(" | ")[0][2:] for line in lines[lines.index("## Gap analysis") + 4 :]]
+    assert titles[-3:] == list(expected)
+    assert main(report_arguments(directory, library, "--json")) == 0
+    data = json.loads(capsys.readouterr().out)["report"]
+    assert data["synchronized"] == [{"source": "issues-main", "time": SYNCHRONIZED_AT}]
+    assert data["inventories"] == ["inventory"]
+    assert data["results"] == ["results"]
+    (sixth,) = [row for row in data["rows"] if row["requirement"]["label"] == "GAP-6"]
+    assert sixth["issues"][0]["state"] == "closed: completed"
+    assert sixth["tests"][0]["target"] == {"iri": TEST_FLOW, "label": TEST_FLOW_KEY}
+    assert {gap["kind"] for gap in data["gaps"]} == {
+        *FIXTURE_GAPS,
+        *FIXTURE_ISSUE_GAPS,
+        *FIXTURE_TEST_GAPS,
+    }
+
+
+def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_side():
+    before = tracked_graph(9) + validated_graph("suite.case10")
+    synchronized_issue(before, 9, "open")
+    before_results = Graph()
+    add_result(before_results, "suite.case10", "failed", "c1", "2026-12-13T08:00:00Z")
+    after = tracked_graph(9) + validated_graph("suite.case10")
+    synchronized_issue(after, 9, "closed", "completed")
+    inventoried_test(after, "suite.case10")
+    after_results = before_results + Graph()
+    add_result(after_results, "suite.case10", "passed", "c2", "2026-12-13T09:00:00Z")
+    state = {"issues_synchronized": True, "tests_inventoried": True}
+    base = fixture_report(
+        analyze(before, KEY_BASES, **state, results=before_results), "refs/tags/v1"
+    )
+    other = fixture_report(analyze(after, KEY_BASES, **state, results=after_results))
+    comparison = compare(base, other)
+    rendered = render_comparison(comparison).splitlines()
+    assert (
+        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
+        "-issue:9 (trackedBy, open)<br>"
+        f"Tests: +suite.case10 (validatedBy, inventoried, passed at {NUMBERED}commit/c2), "
+        f"-test:suite.case10 (validatedBy, not inventoried, failed at {NUMBERED}commit/c1) |"
+    ) in rendered
+    (kind,) = TEST_GAP_KINDS
+    assert f"| closed | {kind.title} | R1 validated by test:suite.case10 |" in rendered
+    data = as_data(comparison)
+    (changed,) = data["changed"]
+    assert [change["column"] for change in changed["changes"]] == ["issues", "tests"]
+    (closed,) = data["closed"]
+    assert closed["element"] == {
+        "iri": str(numbered_test("suite.case10")),
+        "label": "test:suite.case10",
+    }
