@@ -1093,20 +1093,22 @@ def test_the_test_inventory_source_holon_tags_five_tests_with_svc_comqueue_013(f
 @needs_checkout
 def test_the_test_result_source_holon_holds_each_tests_outcome_and_commit(fprime_holons):
     configuration, _, dataset, _ = fprime_holons
-    interior = layer(
-        dataset,
-        source_holon(configuration.project_base(), "test-results-fa2fe56"),
-        CGA.hasInterior,
-    )
+    holon = source_holon(configuration.project_base(), "test-results-fa2fe56")
+    interior = layer(dataset, holon, CGA.hasInterior)
     tests = {
         str(interior.value(test, TEST.name)): test
         for test in interior.subjects(RDF.type, TEST.Test)
     }
     assert set(tests) == TAGGED_TESTS
     commit_iri = URIRef(f"{configuration.key_base('commit')}{RESULTS_COMMIT}")
-    for test in tests.values():
-        assert interior.value(test, TEST.outcome) is not None
-        assert interior.value(test, TEST.ranAt) == commit_iri
+    for name, test in tests.items():
+        (result,) = interior.subjects(TEST.resultOf, test)
+        assert result == URIRef(f"{holon}/result/{escape_name(name)}")
+        assert (result, RDF.type, TEST.Result) in interior
+        assert interior.value(result, TEST.outcome) == Literal("passed")
+        assert interior.value(result, TEST.ranAt) == commit_iri
+        assert interior.value(test, TEST.outcome) is None
+        assert interior.value(test, TEST.ranAt) is None
 
 
 @needs_checkout
@@ -1226,7 +1228,8 @@ def test_a_source_read_from_git_holds_the_graph_its_file_gives(fprime_holons):
         interior = layer(dataset, source_holon(base, source.name), CGA.hasInterior)
         path = ROOT / source.path
         if source.ref is None:
-            expected = read_test_results(path, source.tested_commit, configuration)
+            run = source_holon(base, source.name)
+            expected = read_test_results(path, source.tested_commit, configuration, run)
         else:
             version = by_name[source.ref]
             adapter = read_dictionary if source.adapter == "dictionary" else read_test_inventory

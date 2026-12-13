@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
-from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
+from rdflib import OWL, RDF, RDFS, XSD, Graph, Literal, URIRef
 
 from weft import vocabulary
 from weft.adapters import (
@@ -23,7 +23,7 @@ from weft.adapters import (
 )
 from weft.adapters import vocabulary as adapter_vocabulary
 from weft.configuration import Configuration, ConfigurationError
-from weft.normative import resolve_key
+from weft.normative import resolve_key, resolve_trace_key
 from weft.test._checkout import ROOT, needs_checkout
 from weft.vocabulary import DICTIONARY, ISSUE, TEST, TOOLKIT_PROPERTY
 
@@ -57,6 +57,10 @@ CONFIGURATION = Configuration(
     {kind: f"{BASE}{kind}/" for kind in ("command", "event", "telemetry", "test", "commit")},
 )
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+LATER_COMMIT = "89abcdef0123456789abcdef0123456789abcdef"
+RUN = f"{BASE}holon/source/results"
+LATER_RUN = f"{BASE}holon/source/later-results"
+FPRIME_RUN = "https://example.org/weft/fprime-comccsds/holon/source/test-results-fa2fe56"
 HEX = "0123456789abcdef" * 4
 CSV_TABLES = [
     pytest.param(read_dictionary, "kind,name,id", "command,Top.one.GO,1", id="dictionary"),
@@ -94,10 +98,11 @@ def names(graph, cls, predicate=None, target=None):
 
 
 def outcomes(graph):
-    return {
-        str(graph.value(test, TEST.name)): str(graph.value(test, TEST.outcome))
-        for test in graph.subjects(RDF.type, TEST.Test)
-    }
+    found = {}
+    for test in graph.subjects(RDF.type, TEST.Test):
+        (result,) = graph.subjects(TEST.resultOf, test)
+        found[str(graph.value(test, TEST.name))] = str(graph.value(result, TEST.outcome))
+    return found
 
 
 def satisfying_elements(normative, requirement):
@@ -129,7 +134,7 @@ def fprime_inventory(fprime_graph, fprime_configuration):
 
 @pytest.fixture(scope="module")
 def fprime_results(fprime_configuration):
-    return read_test_results(RESULTS, RESULTS_COMMIT, fprime_configuration)
+    return read_test_results(RESULTS, RESULTS_COMMIT, fprime_configuration, FPRIME_RUN)
 
 
 @pytest.fixture(scope="module")
@@ -402,8 +407,11 @@ def test_each_tagged_test_has_its_outcome_and_commit(fprime_results, fprime_conf
     assert (commit, RDF.type, TEST.Commit) in fprime_results
     assert names(fprime_results, TEST.Test) == TAGGED_TESTS
     for test in fprime_results.subjects(RDF.type, TEST.Test):
-        assert list(fprime_results.objects(test, TEST.outcome)) == [Literal("passed")]
-        assert list(fprime_results.objects(test, TEST.ranAt)) == [commit]
+        (result,) = fprime_results.subjects(TEST.resultOf, test)
+        assert (result, RDF.type, TEST.Result) in fprime_results
+        assert list(fprime_results.objects(result, TEST.outcome)) == [Literal("passed")]
+        assert list(fprime_results.objects(result, TEST.ranAt)) == [commit]
+        assert not set(fprime_results.predicates(test)) & {TEST.outcome, TEST.ranAt}
 
 
 REPORT = """<?xml version="1.0" encoding="UTF-8"?>
@@ -421,7 +429,7 @@ REPORT = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_a_junit_report_gives_each_test_its_outcome(tmp_path):
-    graph = read_test_results(write(tmp_path, "report.xml", REPORT), COMMIT, CONFIGURATION)
+    graph = read_test_results(write(tmp_path, "report.xml", REPORT), COMMIT, CONFIGURATION, RUN)
     assert outcomes(graph) == {
         "pkg.test_mod.test_pass": "passed",
         "pkg.test_mod.test_fail": "failed",
@@ -431,6 +439,70 @@ def test_a_junit_report_gives_each_test_its_outcome(tmp_path):
         "bare": "passed",
     }
     assert set(graph.objects(None, TEST.ranAt)) == {URIRef(f"{BASE}commit/{COMMIT}")}
+
+
+def single_report(timestamp="", outcome=""):
+    return (
+        f'<testsuites><testsuite name="pytest"{timestamp}>'
+        f'<testcase classname="pump.test_mass" name="test_dry_mass">{outcome}</testcase>'
+        "</testsuite></testsuites>"
+    )
+
+
+def test_two_reports_of_one_test_at_two_commits_give_two_results_of_the_test_a_key_names(tmp_path):
+    configuration = Configuration(
+        BASE, {}, CONFIGURATION.key_bases, key_identifiers={"test": "pytest-node-id"}
+    )
+    first = write(tmp_path, "first.xml", single_report(outcome="<failure />"))
+    second = write(tmp_path, "second.xml", single_report())
+    graph = read_test_results(first, COMMIT, configuration, RUN)
+    graph += read_test_results(second, LATER_COMMIT, configuration, LATER_RUN)
+    test = resolve_trace_key("test:pump/test_mass.py::test_dry_mass", configuration, "a model")
+    assert test == URIRef(f"{BASE}test/pump%2Etest_mass%2Etest_dry_mass")
+    assert set(graph.subjects(RDF.type, TEST.Test)) == {test}
+    results = {
+        result: (graph.value(result, TEST.outcome), graph.value(result, TEST.ranAt))
+        for result in graph.subjects(RDF.type, TEST.Result)
+    }
+    assert results == {
+        URIRef(f"{RUN}/result/pump%2Etest_mass%2Etest_dry_mass"): (
+            Literal("failed"),
+            URIRef(f"{BASE}commit/{COMMIT}"),
+        ),
+        URIRef(f"{LATER_RUN}/result/pump%2Etest_mass%2Etest_dry_mass"): (
+            Literal("passed"),
+            URIRef(f"{BASE}commit/{LATER_COMMIT}"),
+        ),
+    }
+    assert set(graph.subjects(TEST.resultOf, test)) == set(results)
+    assert not set(graph.predicates(test)) & {TEST.outcome, TEST.ranAt}
+
+
+def test_a_result_has_the_start_time_its_report_gives_with_a_utc_offset(tmp_path):
+    report = """<testsuites timestamp="2026-12-13T08:00:00+00:00">
+  <testsuite name="a" timestamp="2026-12-13T10:30:00+02:00">
+    <testcase classname="a" name="suite_time" />
+    <testcase classname="a" name="own_time" timestamp="2026-12-13T09:00:00Z" />
+    <testcase classname="a" name="no_offset" timestamp="2026-12-13T09:00:00" />
+    <testcase classname="a" name="not_a_time" timestamp="yesterday" />
+  </testsuite>
+  <testsuite name="b"><testcase classname="b" name="root_time" /></testsuite>
+</testsuites>
+"""
+    graph = read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION, RUN)
+    started = {
+        str(graph.value(graph.value(result, TEST.resultOf), TEST.name)): time
+        for result, time in graph.subject_objects(TEST.startedAt)
+    }
+    assert {name: str(time) for name, time in started.items()} == {
+        "a.suite_time": "2026-12-13T08:30:00+00:00",
+        "a.own_time": "2026-12-13T09:00:00+00:00",
+        "b.root_time": "2026-12-13T08:00:00+00:00",
+    }
+    assert all(
+        isinstance(time, Literal) and time.datatype == XSD.dateTime for time in started.values()
+    )
+    assert len(set(graph.subjects(RDF.type, TEST.Result))) == 5
 
 
 @pytest.mark.parametrize(
@@ -457,13 +529,13 @@ def test_a_junit_report_gives_each_test_its_outcome(tmp_path):
 def test_a_malformed_report_or_commit_fails(tmp_path, report, commit, message):
     path = write(tmp_path, "report.xml", report)
     with pytest.raises(AdapterError, match=message):
-        read_test_results(path, commit, CONFIGURATION)
+        read_test_results(path, commit, CONFIGURATION, RUN)
 
 
 @pytest.mark.parametrize("length", [40, 64])
 def test_a_full_sha1_or_sha256_hash_is_the_commit_the_run_tested(tmp_path, length):
     commit = HEX[:length]
-    graph = read_test_results(write(tmp_path, "report.xml", REPORT), commit, CONFIGURATION)
+    graph = read_test_results(write(tmp_path, "report.xml", REPORT), commit, CONFIGURATION, RUN)
     assert set(graph.objects(None, TEST.ranAt)) == {URIRef(f"{BASE}commit/{commit}")}
 
 
@@ -475,7 +547,7 @@ def test_googletest_attributes_mark_a_test_that_did_not_run_skipped(tmp_path):
       <testcase name="suppressed" result="suppressed" classname="S" />
       <testcase name="ran" status="run" result="completed" classname="S" />
     </testsuite></testsuites>"""
-    graph = read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION)
+    graph = read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION, RUN)
     assert outcomes(graph) == {
         "S.DISABLED_off": "skipped",
         "S.skipped_in_body": "skipped",
@@ -492,7 +564,7 @@ def test_an_error_or_failure_child_outranks_googletests_not_run_attributes(tmp_p
       </testcase>
       <testcase name="errored" status="run" result="skipped" classname="S"><error /></testcase>
     </testsuite>"""
-    graph = read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION)
+    graph = read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION, RUN)
     assert outcomes(graph) == {"S.failed": "failed", "S.errored": "error"}
 
 
@@ -503,7 +575,7 @@ def test_only_a_test_cases_own_children_give_its_outcome(tmp_path):
         <properties><error /><failure /><skipped /></properties>
       </testcase>
     </testsuite>"""
-    graph = read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION)
+    graph = read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION, RUN)
     assert outcomes(graph) == {"S.failed_and_skipped": "failed", "S.nested": "passed"}
 
 
@@ -521,7 +593,7 @@ def test_only_a_test_cases_own_children_give_its_outcome(tmp_path):
 )
 def test_a_report_that_is_not_junit_or_holds_no_test_case_fails(tmp_path, report, message):
     with pytest.raises(AdapterError, match=re.escape(message)):
-        read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION)
+        read_test_results(write(tmp_path, "report.xml", report), COMMIT, CONFIGURATION, RUN)
 
 
 def test_surrounding_whitespace_does_not_change_a_records_iri(tmp_path):
@@ -539,7 +611,9 @@ def test_surrounding_whitespace_does_not_change_a_records_iri(tmp_path):
         (test, TEST.name, Literal("S.t")),
         (test, TEST.taggedWith, element("usage")),
     }
-    assert (test, TEST.name, Literal("S.t")) in read_test_results(report, COMMIT, CONFIGURATION)
+    assert (test, TEST.name, Literal("S.t")) in read_test_results(
+        report, COMMIT, CONFIGURATION, RUN
+    )
     entries = read_dictionary(dictionary, normative, CONFIGURATION).graph
     assert (entry, DICTIONARY.name, Literal("Top.one.GO")) in entries
     assert (entry, DICTIONARY.identifier, Literal(7)) in entries
@@ -583,11 +657,19 @@ def declared_terms(declared):
 
 @needs_checkout
 def test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range(
-    fprime_dictionary, fprime_inventory, fprime_results
+    fprime_dictionary, fprime_inventory, fprime_results, corpus_configuration
 ):
+    (corpus_report, *_) = [
+        source for source in corpus_configuration.sources if source.adapter == "test-results"
+    ]
+    corpus_results = read_test_results(
+        ROOT / corpus_report.path, corpus_report.tested_commit, corpus_configuration, RUN
+    )
+    assert (None, TEST.startedAt, None) not in fprime_results
+    assert (None, TEST.startedAt, None) in corpus_results
     sources = {
         DICTIONARY: [fprime_dictionary.graph],
-        TEST: [fprime_inventory.graph, fprime_results],
+        TEST: [fprime_inventory.graph, fprime_results, corpus_results],
     }
     for namespace, graphs in sources.items():
         declared = adapter_vocabulary(namespace)
@@ -622,8 +704,8 @@ def test_an_adapter_reads_a_documents_contents_as_it_reads_the_file(
         assert set(from_document.graph) == set(from_file.graph)
         assert from_document.unresolved == from_file.unresolved
     report = Document("0123:results.xml", RESULTS.read_bytes())
-    assert set(read_test_results(report, RESULTS_COMMIT, fprime_configuration)) == set(
-        read_test_results(RESULTS, RESULTS_COMMIT, fprime_configuration)
+    assert set(read_test_results(report, RESULTS_COMMIT, fprime_configuration, FPRIME_RUN)) == set(
+        read_test_results(RESULTS, RESULTS_COMMIT, fprime_configuration, FPRIME_RUN)
     )
     with pytest.raises(AdapterError, match=r"^0123:bad\.csv:3 names no test$"):
         read_test_inventory(

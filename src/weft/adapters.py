@@ -15,13 +15,14 @@ import re
 import xml.etree.ElementTree as ElementTree
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 
 from weft.configuration import Configuration
-from weft.normative import REQUIREMENT_METACLASSES, resolve_key
+from weft.normative import REQUIREMENT_METACLASSES, escape_name, resolve_key
 from weft.vocabulary import DICTIONARY, ISSUE, TEST, TOOLKIT_PROPERTY
 
 SYSML = Namespace("https://www.omg.org/spec/SysML/20250201/")
@@ -79,6 +80,9 @@ UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REPORT_ROOTS = ("testsuites", "testsuite")
 TEST_CASE = "testcase"
+TIMESTAMP = "timestamp"
+RESULT_SEGMENT = "/result/"
+"""What a result's IRI holds between its run's IRI and its test's escaped identifier."""
 
 FAILED_CHILDREN = (("error", "error"), ("failure", "failed"))
 SKIPPED_CHILD = "skipped"
@@ -339,20 +343,57 @@ def outcome(case: ElementTree.Element) -> str:
     return PASSED
 
 
-def read_test_results(path: Path | Document, commit: str, configuration: Configuration) -> Graph:
+def start_time(timestamp: str | None) -> Literal | None:
+    """Return a JUnit ``timestamp`` as an ``xsd:dateTime`` in UTC.
+
+    Returns:
+        ``None`` without a timestamp, and for one that is not an ISO 8601 date
+        and time with a UTC offset.
+    """
+    try:
+        moment = datetime.fromisoformat((timestamp or "").strip())
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    return Literal(moment.astimezone(UTC))
+
+
+def timed_cases(
+    element: ElementTree.Element, inherited: str | None = None
+) -> Iterator[tuple[ElementTree.Element, str | None]]:
+    """Yield each test case under ``element`` in document order, with its ``timestamp``.
+
+    A case without one has that of the nearest element around it that has
+    one, and ``inherited`` when none has.
+    """
+    for child in element:
+        timestamp = child.get(TIMESTAMP) or inherited
+        if child.tag == TEST_CASE:
+            yield child, timestamp
+        yield from timed_cases(child, timestamp)
+
+
+def read_test_results(
+    path: Path | Document, commit: str, configuration: Configuration, run: str
+) -> Graph:
     """Read a JUnit XML test report into the graph of its source holon.
 
     Each ``testcase`` is a test identified as ``{classname}.{name}``, or
     ``{name}`` without a class name, each stripped of surrounding whitespace,
-    and minted as the target of the key ``test:{identifier}``. The test
-    carries its outcome and is linked by ``tst:ranAt`` to the commit, minted
-    as the target of ``commit:{commit}``.
+    and minted as the target of the key ``test:{identifier}``. Its result in
+    the run is a node of its own, ``{run}/result/{identifier}`` with the
+    identifier escaped as a name is, which carries the outcome and the run's
+    start time and is linked to the test and to the commit, minted as the
+    target of ``commit:{commit}``.
 
     Args:
         path: A JUnit XML report of one run, or its contents.
         commit: The full hash of the commit the run tested; JUnit XML records none.
         configuration: The project's configuration, which gives the ``test`` and
             ``commit`` bases.
+        run: The IRI that identifies the run, under which its results are
+            minted: the IRI of the report's source holon.
 
     Returns:
         The graph.
@@ -380,7 +421,7 @@ def read_test_results(path: Path | Document, commit: str, configuration: Configu
     ran_at = resolve_key(f"{COMMIT_KIND}:{commit}", configuration, where)
     graph.add((ran_at, RDF.type, TEST.Commit))
     cases = 0
-    for case in report.iter(TEST_CASE):
+    for case, timestamp in timed_cases(report, report.get(TIMESTAMP)):
         name, classname = (case.get("name") or "").strip(), (case.get("classname") or "").strip()
         if not name:
             raise AdapterError(f"{where} has a test case with no name")
@@ -389,8 +430,14 @@ def read_test_results(path: Path | Document, commit: str, configuration: Configu
         refuse_repeated(graph, record, where)
         graph.add((record, RDF.type, TEST.Test))
         graph.add((record, TEST.name, Literal(test)))
-        graph.add((record, TEST.outcome, Literal(outcome(case))))
-        graph.add((record, TEST.ranAt, ran_at))
+        result = URIRef(f"{run}{RESULT_SEGMENT}{escape_name(test)}")
+        graph.add((result, RDF.type, TEST.Result))
+        graph.add((result, TEST.resultOf, record))
+        graph.add((result, TEST.outcome, Literal(outcome(case))))
+        graph.add((result, TEST.ranAt, ran_at))
+        started = start_time(timestamp)
+        if started is not None:
+            graph.add((result, TEST.startedAt, started))
         cases += 1
     if not cases:
         raise AdapterError(f"{where} holds no test case")
