@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -526,6 +527,9 @@ def test_a_snapshot_that_cannot_be_written_whole_keeps_its_earlier_content(
     assert target.read_text(encoding="utf-8") == "earlier"
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="st_ino is not a stable file identity on Windows"
+)
 def test_a_snapshot_is_replaced_and_its_file_is_never_written_in_place(
     tmp_path, monkeypatch, capsys
 ):
@@ -533,24 +537,10 @@ def test_a_snapshot_is_replaced_and_its_file_is_never_written_in_place(
     target = top / "data" / "issues.csv"
     target.parent.mkdir()
     target.write_text("earlier", encoding="utf-8")
+    earlier = target.stat().st_ino
     monkeypatch.setattr(issues, "request_page", responses(PAGES, []))
-    write_text = Path.write_text
-
-    def elsewhere(path, text, **keywords):
-        assert path != target
-        return write_text(path, text, **keywords)
-
-    monkeypatch.setattr(Path, "write_text", elsewhere)
-    opened = []
-    open_file = Path.open
-
-    def recorded_open(path, mode="r", *arguments, **keywords):
-        opened.append((path, mode))
-        return open_file(path, mode, *arguments, **keywords)
-
-    monkeypatch.setattr(Path, "open", recorded_open)
     assert main(sync_arguments(project)) == 0, capsys.readouterr().err
-    assert not [mode for path, mode in opened if path == target and set(mode) & set("wax+")]
+    assert target.stat().st_ino != earlier
     assert target.read_text(encoding="utf-8").splitlines()[1] == f"# synchronized-from: {BASE}"
     assert [path.name for path in target.parent.iterdir()] == ["issues.csv"]
 
