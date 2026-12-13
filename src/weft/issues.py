@@ -1,0 +1,238 @@
+"""Synchronize a snapshot of a project's issues from GitHub (R5.4, OQ13).
+
+``weft sync issues`` is the one step of Weft that makes a network request. It
+reads the state of every issue and pull request of the project's repository
+from GitHub's REST API and writes it as a snapshot file, which the issue
+adapter (``weft.adapters.read_issues``) reads from git. Validation and reports
+read the snapshot and never call this module.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any, NamedTuple
+from urllib.parse import urlsplit
+
+from weft.adapters import ISSUE_COLUMNS, ISSUE_STATES, SYNCHRONIZED_AT, TAG_SEPARATOR, UTC_TIME
+
+GITHUB_HOST = "github.com"
+API = "https://api.github.com/"
+"""The base of GitHub's REST API, under which every request of a synchronization is made."""
+
+PAGE_SIZE = 100
+NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;[^,]*\brel="next"')
+TOKEN_VARIABLES = ("GITHUB_TOKEN", "GH_TOKEN")
+"""The environment variables that hold a GitHub token, in order of preference."""
+
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class SyncError(ValueError):
+    """An issue system cannot be read, or does not answer as its API states."""
+
+
+class Page(NamedTuple):
+    """One response of GitHub's REST API."""
+
+    body: bytes
+    """The response's body."""
+    link: str | None
+    """The response's ``Link`` header, or ``None`` when it has none."""
+
+
+class Issue(NamedTuple):
+    """The state of one issue or pull request, one row of a snapshot."""
+
+    number: int
+    state: str
+    """``"open"`` or ``"closed"``."""
+    state_reason: str
+    """The reason GitHub gives for the state, or ``""`` when it gives none."""
+    title: str
+    labels: tuple[str, ...]
+    """The names of the issue's labels, sorted."""
+    pull_request: bool
+    closed_at: str
+    """The time the issue was closed, as ``weft.adapters.UTC_TIME`` matches it, or ``""``."""
+
+
+Fetch = Callable[[str, str | None], Page]
+"""A function that requests one URL of GitHub's REST API with an optional token."""
+
+
+def repository_path(repository: str) -> str:
+    """Return ``{owner}/{name}`` of a repository on github.com.
+
+    Raises:
+        SyncError: ``repository`` is not ``https://github.com/{owner}/{name}``,
+            with or without ``.git`` or a trailing ``/``.
+    """
+    parts = urlsplit(repository)
+    segments = parts.path.removesuffix("/").removesuffix(".git").strip("/").split("/")
+    if (parts.hostname or "").lower() != GITHUB_HOST:
+        raise SyncError(
+            f"weft sync issues reads only GitHub's REST API for a repository on {GITHUB_HOST}, "
+            f"and project.repository is {repository}"
+        )
+    if parts.scheme != "https" or len(segments) != 2 or not all(segments):
+        raise SyncError(
+            f"project.repository is {repository}, not https://{GITHUB_HOST}/{{owner}}/{{name}}"
+        )
+    return "/".join(segments)
+
+
+def request_page(url: str, token: str | None) -> Page:
+    """Request ``url`` from GitHub's REST API.
+
+    The request goes through the proxy the environment names and is verified
+    against the system's certificate authorities, as ``urllib`` does by default.
+
+    Raises:
+        SyncError: The request fails, or the response's status is not 200.
+    """
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "weft-sync-issues",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as response:
+            return Page(response.read(), response.headers.get("Link"))
+    except urllib.error.HTTPError as error:
+        hint = (
+            f"; set {TOKEN_VARIABLES[0]} to read a private repository or to raise the rate limit"
+            if not token
+            else ""
+        )
+        raise SyncError(f"GitHub answered {error.code} {error.reason} for {url}{hint}") from error
+    except (urllib.error.URLError, OSError) as error:
+        raise SyncError(f"{url} cannot be read: {getattr(error, 'reason', error)}") from error
+
+
+def issue(record: Any, url: str) -> Issue:
+    """Return the state one object of GitHub's issue list gives.
+
+    Raises:
+        SyncError: The object lacks a field a snapshot holds or gives it
+            another type, or a label holds the separator of a snapshot's labels.
+    """
+    if not isinstance(record, dict):
+        raise SyncError(f"{url} holds {record!r} in place of an issue")
+    number, state, title = record.get("number"), record.get("state"), record.get("title")
+    reason, closed_at = record.get("state_reason") or "", record.get("closed_at") or ""
+    labels = record.get("labels")
+    names: list[Any] = [
+        label.get("name") if isinstance(label, dict) else label for label in labels or []
+    ]
+    if not (
+        isinstance(number, int)
+        and not isinstance(number, bool)
+        and state in ISSUE_STATES
+        and isinstance(labels, list)
+        and all(isinstance(text, str) for text in (title, reason, closed_at, *names))
+        and (not closed_at or UTC_TIME.fullmatch(closed_at) is not None)
+    ):
+        raise SyncError(f"{url} holds an issue that is not as GitHub's REST API states: {record}")
+    separated = [name for name in names if TAG_SEPARATOR in name]
+    if separated:
+        raise SyncError(
+            f"issue {number} carries the label {separated[0]!r}, and a snapshot separates "
+            f"labels with {TAG_SEPARATOR!r}"
+        )
+    return Issue(
+        number,
+        state,
+        reason,
+        str(title),
+        tuple(sorted(map(str, names))),
+        record.get("pull_request") is not None,
+        closed_at,
+    )
+
+
+def read_issues(
+    repository: str, token: str | None = None, fetch: Fetch | None = None
+) -> tuple[Issue, ...]:
+    """Return the state of every issue and pull request of a repository on github.com.
+
+    Args:
+        repository: The repository's URL, ``https://github.com/{owner}/{name}``.
+        token: A GitHub token, or ``None`` to make the requests without one.
+        fetch: The function that makes each request; :func:`request_page` by default.
+
+    Returns:
+        The issues, by number.
+
+    Raises:
+        SyncError: The repository is not on github.com, a request fails, a
+            response is not a JSON list of issues, or a response names a next
+            page outside GitHub's REST API.
+    """
+    url: str | None = (
+        f"{API}repos/{repository_path(repository)}/issues?state=all&per_page={PAGE_SIZE}"
+    )
+    found: dict[int, Issue] = {}
+    while url is not None:
+        page = (fetch or request_page)(url, token)
+        try:
+            records = json.loads(page.body)
+        except ValueError as error:
+            raise SyncError(f"{url} did not answer with JSON: {error}") from error
+        if not isinstance(records, list):
+            raise SyncError(f"{url} did not answer with a list of issues")
+        for record in records:
+            read = issue(record, url)
+            found[read.number] = read
+        following = NEXT_PAGE.search(page.link or "")
+        url = None if following is None else following[1]
+        if url is not None and not url.startswith(API):
+            raise SyncError(f"GitHub named the next page {url}, which is not under {API}")
+    return tuple(found[number] for number in sorted(found))
+
+
+def utc_time(moment: datetime) -> str:
+    """Return ``moment`` in UTC to the second, as ``weft.adapters.UTC_TIME`` matches it."""
+    return moment.astimezone(UTC).strftime(TIME_FORMAT)
+
+
+def render_snapshot(issues: Sequence[Issue], synchronized_at: str) -> str:
+    """Return the snapshot ``weft.adapters.read_issues`` reads.
+
+    The first line holds ``synchronized_at``. The table that follows has the
+    columns of ``weft.adapters.ISSUE_COLUMNS`` and one row per issue, by
+    number. Each line ends with a line feed.
+    """
+    text = io.StringIO(newline="")
+    text.write(f"{SYNCHRONIZED_AT}{synchronized_at}\n")
+    table = csv.writer(text, lineterminator="\n")
+    table.writerow(ISSUE_COLUMNS)
+    for read in sorted(issues):
+        table.writerow(
+            [
+                read.number,
+                read.state,
+                read.state_reason,
+                read.title,
+                TAG_SEPARATOR.join(read.labels),
+                "true" if read.pull_request else "false",
+                read.closed_at,
+            ]
+        )
+    return text.getvalue()
+
+
+def token(environment: Mapping[str, str]) -> str | None:
+    """Return the GitHub token ``environment`` holds, or ``None`` when it holds none."""
+    for variable in TOKEN_VARIABLES:
+        if environment.get(variable):
+            return environment[variable]
+    return None

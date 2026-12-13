@@ -8,7 +8,7 @@
 mdl:
     a owl:Ontology ;
     rdfs:label "Weft model vocabulary" ;
-    rdfs:comment "The terms of the model holon's description and of a version holon's context (docs/graph-contract.md, Holons; decision 0010). The namespace is a draft until zwelz3/weft#15 chooses the domain of Weft's own vocabulary." ;
+    rdfs:comment "The terms of the model holon's description and of a version or source holon's context (docs/graph-contract.md, Holons; decision 0010). The namespace is a draft until zwelz3/weft#15 chooses the domain of Weft's own vocabulary." ;
     vs:term_status "draft" .
 
 mdl:project
@@ -160,4 +160,13 @@ mdl:sourceCommit
     rdfs:comment "The full hash of the commit a source holon's file was read at." ;
     rdfs:domain cga:Holon ;
     rdfs:range xsd:string ;
+    vs:term_status "draft" .
+
+mdl:synchronizedAt
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy mdl: ;
+    rdfs:label "synchronized at" ;
+    rdfs:comment "The time, in UTC, at which the state a source holon holds was read from the system outside git that holds it, in the source holon's context." ;
+    rdfs:domain cga:Holon ;
+    rdfs:range xsd:dateTime ;
     vs:term_status "draft" .

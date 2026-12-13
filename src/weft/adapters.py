@@ -18,21 +18,22 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from rdflib import RDF, Graph, Literal, Namespace, URIRef
+from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 
 from weft.configuration import Configuration
 from weft.normative import REQUIREMENT_METACLASSES, resolve_key
-from weft.vocabulary import DICTIONARY, TEST, TOOLKIT_PROPERTY
+from weft.vocabulary import DICTIONARY, ISSUE, TEST, TOOLKIT_PROPERTY
 
 SYSML = Namespace("https://www.omg.org/spec/SysML/20250201/")
 
 VOCABULARIES: Mapping[str, Path] = {
     str(DICTIONARY): Path(__file__).with_name("vocabularies") / "dictionary.ttl",
     str(TEST): Path(__file__).with_name("vocabularies") / "test.ttl",
+    str(ISSUE): Path(__file__).with_name("vocabularies") / "issue.ttl",
 }
 """The file declaring each adapter vocabulary, by namespace; every term is labeled draft."""
 
-PREFIXES: Mapping[str, Namespace] = {"dict": DICTIONARY, "tst": TEST}
+PREFIXES: Mapping[str, Namespace] = {"dict": DICTIONARY, "tst": TEST, "iss": ISSUE}
 """The prefix each adapter vocabulary is bound to."""
 
 DICTIONARY_CLASSES: Mapping[str, URIRef] = {
@@ -52,6 +53,28 @@ TEST_KIND = "test"
 
 COMMIT_KIND = "commit"
 """The key kind a commit is minted under."""
+
+ISSUE_KIND = "issue"
+"""The key kind an issue is minted under."""
+
+ISSUE_COLUMNS = (
+    "number",
+    "state",
+    "state_reason",
+    "title",
+    "labels",
+    "pull_request",
+    "closed_at",
+)
+"""The columns of an issue snapshot, in the order ``weft sync issues`` writes them."""
+
+SYNCHRONIZED_AT = "# synchronized-at: "
+"""What the first line of an issue snapshot holds before the synchronization time."""
+
+ISSUE_STATES = ("open", "closed")
+BOOLEANS: Mapping[str, bool] = {"true": True, "false": False}
+UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+"""A time as an issue snapshot holds it: UTC, to the second, with the suffix ``Z``."""
 
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REPORT_ROOTS = ("testsuites", "testsuite")
@@ -98,6 +121,15 @@ class UnresolvedKey(NamedTuple):
     """The elements the key names: none, or more than one."""
 
 
+class IssueSnapshot(NamedTuple):
+    """The graph the issue adapter writes, and the time its snapshot was synchronized."""
+
+    graph: Graph
+    """The source holon's triples."""
+    synchronized_at: str
+    """The synchronization time the snapshot records, as :data:`UTC_TIME` matches it."""
+
+
 class SourceGraph(NamedTuple):
     """The graph an adapter writes, and the keys it could not resolve."""
 
@@ -109,7 +141,7 @@ class SourceGraph(NamedTuple):
 
 
 def vocabulary(namespace: Namespace) -> Graph:
-    """Return the vocabulary graph of one adapter namespace, ``DICTIONARY`` or ``TEST``."""
+    """Return the vocabulary graph of one of ``DICTIONARY``, ``TEST``, and ``ISSUE``."""
     return Graph().parse(VOCABULARIES[str(namespace)], format="turtle")
 
 
@@ -146,7 +178,9 @@ def link(
         source.unresolved.append(UnresolvedKey(record, key, matches))
 
 
-def rows(table: Document, columns: Sequence[str]) -> Iterator[tuple[int, dict[str, str]]]:
+def rows(
+    table: Document, columns: Sequence[str], *, may_be_empty: bool = False
+) -> Iterator[tuple[int, dict[str, str]]]:
     """Yield each data row of a CSV file with its line number.
 
     The file is read as UTF-8 with an optional byte order mark. Each header
@@ -154,7 +188,8 @@ def rows(table: Document, columns: Sequence[str]) -> Iterator[tuple[int, dict[st
 
     Raises:
         AdapterError: The file is not UTF-8, its header lacks one of ``columns``
-            or names one of them more than once, or it holds no data row.
+            or names one of them more than once, or it holds no data row and
+            ``may_be_empty`` is false.
     """
     path = table.name
     try:
@@ -176,7 +211,7 @@ def rows(table: Document, columns: Sequence[str]) -> Iterator[tuple[int, dict[st
     for row in reader:
         empty = False
         yield reader.line_num, {column: (row[column] or "").strip() for column in columns}
-    if empty:
+    if empty and not may_be_empty:
         raise AdapterError(f"{path} holds no data row")
 
 
@@ -360,3 +395,74 @@ def read_test_results(path: Path | Document, commit: str, configuration: Configu
     if not cases:
         raise AdapterError(f"{where} holds no test case")
     return graph
+
+
+def read_issues(path: Path | Document, configuration: Configuration) -> IssueSnapshot:
+    """Read an issue snapshot into the graph of its source holon.
+
+    Each row is an issue or a pull request, minted as the target of the key
+    ``issue:{number}``, the number written without leading zeros, with its
+    state, title, and labels at the synchronization.
+
+    Args:
+        path: A snapshot as ``weft sync issues`` writes it, or its contents:
+            a first line ``# synchronized-at: {time}``, then a CSV table with
+            the columns of :data:`ISSUE_COLUMNS`, whose ``labels`` are
+            separated by ``;``. A snapshot with no data row is one of an issue
+            system that holds no issue.
+        configuration: The project's configuration, which gives the ``issue`` base.
+
+    Returns:
+        The graph, and the synchronization time.
+
+    Raises:
+        AdapterError: The snapshot is not UTF-8, has no first line that gives
+            a time :data:`UTC_TIME` matches, or lacks a column or names one
+            more than once; or a row has a number that is not ASCII digits, a
+            state other than ``open`` and ``closed``, a ``pull_request`` other
+            than ``true`` and ``false``, a ``closed_at`` that is not such a
+            time, or the number of an earlier row.
+        weft.configuration.ConfigurationError: The ``issue`` kind has no configured base.
+        OSError: The file cannot be read.
+    """
+    snapshot = document(path)
+    first, _, table = snapshot.data.removeprefix(b"\xef\xbb\xbf").partition(b"\n")
+    try:
+        heading = first.decode("utf-8").strip()
+    except UnicodeDecodeError as error:
+        raise AdapterError(f"{snapshot.name} is not UTF-8") from error
+    synchronized_at = heading.removeprefix(SYNCHRONIZED_AT)
+    if not heading.startswith(SYNCHRONIZED_AT) or not UTC_TIME.fullmatch(synchronized_at):
+        raise AdapterError(
+            f"{snapshot.name}:1 is not {SYNCHRONIZED_AT!r} followed by a UTC time such as "
+            "2026-12-13T08:30:00Z"
+        )
+    graph = new_graph("iss")
+    for line, row in rows(Document(snapshot.name, table), ISSUE_COLUMNS, may_be_empty=True):
+        where = f"{snapshot.name}:{line + 1}"
+        number, state, closed_at = row["number"], row["state"], row["closed_at"]
+        if not DIGITS.fullmatch(number):
+            raise AdapterError(f"{where} has the number {number!r}, which is not ASCII digits")
+        if state not in ISSUE_STATES:
+            raise AdapterError(f"{where} has the state {state!r}, not one of {list(ISSUE_STATES)}")
+        if row["pull_request"] not in BOOLEANS:
+            raise AdapterError(
+                f"{where} has the pull_request {row['pull_request']!r}, not one of "
+                f"{sorted(BOOLEANS)}"
+            )
+        if closed_at and not UTC_TIME.fullmatch(closed_at):
+            raise AdapterError(f"{where} has the closed_at {closed_at!r}, which is not a UTC time")
+        record = resolve_key(f"{ISSUE_KIND}:{int(number)}", configuration, where)
+        refuse_repeated(graph, record, where)
+        graph.add((record, RDF.type, ISSUE.Issue))
+        graph.add((record, ISSUE.number, Literal(int(number))))
+        graph.add((record, ISSUE.state, Literal(state)))
+        graph.add((record, ISSUE.title, Literal(row["title"])))
+        graph.add((record, ISSUE.isPullRequest, Literal(BOOLEANS[row["pull_request"]])))
+        if row["state_reason"]:
+            graph.add((record, ISSUE.stateReason, Literal(row["state_reason"])))
+        if closed_at:
+            graph.add((record, ISSUE.closedAt, Literal(closed_at, datatype=XSD.dateTime)))
+        for name in filter(None, (name.strip() for name in row["labels"].split(TAG_SEPARATOR))):
+            graph.add((record, ISSUE.label, Literal(name)))
+    return IssueSnapshot(graph, synchronized_at)

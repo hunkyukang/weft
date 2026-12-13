@@ -1,0 +1,414 @@
+"""The issue synchronization and the issue adapter (docs/SPEC.md R5.4)."""
+
+import io
+import json
+import re
+import shutil
+import urllib.error
+import urllib.request
+from email.message import Message
+
+import pytest
+from rdflib import OWL, RDF, RDFS, Literal, URIRef
+
+from weft import issues
+from weft.adapters import AdapterError, Document, read_issues, read_test_inventory
+from weft.adapters import vocabulary as adapter_vocabulary
+from weft.cli import main
+from weft.configuration import (
+    ADAPTERS,
+    CONFIGURATION_FILE,
+    Configuration,
+    ConfigurationError,
+    read_configuration,
+)
+from weft.issues import Issue, Page, SyncError
+from weft.normative import resolve_key
+from weft.test._checkout import ROOT, needs_checkout
+from weft.test._fprime import FPRIME_CONFIGURATION, git
+from weft.test._model import CORPUS
+from weft.vocabulary import ISSUE, TEST, TOOLKIT_PROPERTY
+
+REPOSITORY = "https://github.com/example/pump"
+FIRST_URL = "https://api.github.com/repos/example/pump/issues?state=all&per_page=100"
+SECOND_URL = f"{FIRST_URL}&page=2"
+BASE = "https://github.com/example/pump/issues/"
+CONFIGURATION = Configuration("https://example.org/pump/", {}, {"issue": BASE})
+TRACKED_BY = URIRef("http://open-services.net/ns/rm#trackedBy")
+SYNCHRONIZED_AT = "2026-12-13T08:30:00Z"
+STRING = URIRef("http://www.w3.org/2001/XMLSchema#string")
+DATE_TIME = URIRef("http://www.w3.org/2001/XMLSchema#dateTime")
+
+
+def recorded(number, state="open", **fields):
+    return {
+        "number": number,
+        "state": state,
+        "state_reason": None,
+        "title": f"Issue {number}",
+        "labels": [],
+        "closed_at": None,
+        "html_url": f"{BASE}{number}",
+        **fields,
+    }
+
+
+PAGES = {
+    FIRST_URL: Page(
+        json.dumps(
+            [
+                recorded(
+                    7,
+                    "closed",
+                    state_reason="completed",
+                    title='Hold the "dry" mass, and the wet',
+                    labels=[{"name": "requirement"}, {"name": "mass"}],
+                    closed_at="2026-12-01T09:00:00Z",
+                ),
+                recorded(5, "closed", pull_request={"url": "u"}, closed_at="2026-11-30T10:00:00Z"),
+            ]
+        ).encode(),
+        f'<{FIRST_URL}&page=0>; rel="prev", <{SECOND_URL}>; rel="next"',
+    ),
+    SECOND_URL: Page(
+        json.dumps([recorded(2, state_reason="reopened")]).encode(),
+        f'<{FIRST_URL}>; rel="prev"',
+    ),
+}
+SNAPSHOT = f"""# synchronized-at: {SYNCHRONIZED_AT}
+number,state,state_reason,title,labels,pull_request,closed_at
+2,open,reopened,Issue 2,,false,
+5,closed,,Issue 5,,true,2026-11-30T10:00:00Z
+7,closed,completed,"Hold the ""dry"" mass, and the wet",mass;requirement,false,2026-12-01T09:00:00Z
+"""
+
+
+def responses(pages, requests):
+    def fetch(url, token):
+        requests.append((url, token))
+        return pages[url]
+
+    return fetch
+
+
+def snapshot(*rows, first=f"# synchronized-at: {SYNCHRONIZED_AT}"):
+    lines = [first, "number,state,state_reason,title,labels,pull_request,closed_at", *rows]
+    return Document("0123:issues.csv", ("\n".join(lines) + "\n").encode())
+
+
+def test_a_synchronization_pages_through_every_issue_and_pull_request():
+    requests: list[tuple[str, str | None]] = []
+    found = issues.read_issues(REPOSITORY + ".git", "secret", responses(PAGES, requests))
+    assert requests == [(FIRST_URL, "secret"), (SECOND_URL, "secret")]
+    assert [read.number for read in found] == [2, 5, 7]
+    assert found[1] == Issue(5, "closed", "", "Issue 5", (), True, "2026-11-30T10:00:00Z")
+    assert found[2].labels == ("mass", "requirement")
+    assert issues.render_snapshot(found, SYNCHRONIZED_AT) == SNAPSHOT
+
+
+@pytest.mark.parametrize(
+    ("repository", "message"),
+    [
+        (
+            "https://gitlab.example.org/pump/skid",
+            r"reads only GitHub's REST API for a repository on github\.com, and "
+            r"project\.repository is https://gitlab\.example\.org/pump/skid",
+        ),
+        ("https://github.com/example", r"not https://github\.com/\{owner\}/\{name\}"),
+        ("http://github.com/example/pump", r"not https://github\.com/\{owner\}/\{name\}"),
+        ("https://github.com/example/pump/issues", r"not https://github\.com/"),
+    ],
+)
+def test_a_repository_that_is_not_on_github_is_refused_naming_the_limitation(repository, message):
+    requests: list[tuple[str, str | None]] = []
+    with pytest.raises(SyncError, match=message):
+        issues.read_issues(repository, None, responses(PAGES, requests))
+    assert requests == []
+
+
+@pytest.mark.parametrize(
+    ("page", "message"),
+    [
+        (Page(b"[]", '<https://example.org/next>; rel="next"'), "which is not under https://api"),
+        (Page(b"<html>", None), "did not answer with JSON"),
+        (Page(b'{"message": "Not Found"}', None), "did not answer with a list of issues"),
+        (Page(b'["text"]', None), "in place of an issue"),
+        (Page(json.dumps([recorded(1, "merged")]).encode(), None), "not as GitHub's REST API"),
+        (Page(json.dumps([recorded("1")]).encode(), None), "not as GitHub's REST API"),
+        (
+            Page(json.dumps([recorded(1, labels=[{"name": "a;b"}])]).encode(), None),
+            "issue 1 carries the label 'a;b'",
+        ),
+    ],
+)
+def test_a_response_that_is_not_githubs_issue_list_fails(page, message):
+    with pytest.raises(SyncError, match=message):
+        issues.read_issues(REPOSITORY, None, lambda url, token: page)
+
+
+def test_the_token_is_github_token_then_gh_token():
+    assert issues.token({"GITHUB_TOKEN": "a", "GH_TOKEN": "b"}) == "a"
+    assert issues.token({"GITHUB_TOKEN": "", "GH_TOKEN": "b"}) == "b"
+    assert issues.token({}) is None
+
+
+def test_a_request_sends_the_token_and_reads_the_link_header(monkeypatch):
+    sent = []
+
+    class Response(io.BytesIO):
+        headers = {"Link": '<https://api.github.com/next>; rel="next"'}
+
+    def urlopen(request):
+        sent.append(request)
+        return Response(b"[]")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert issues.request_page(FIRST_URL, "secret") == Page(
+        b"[]", '<https://api.github.com/next>; rel="next"'
+    )
+    assert issues.request_page(FIRST_URL, None).body == b"[]"
+    assert sent[0].full_url == FIRST_URL
+    assert sent[0].get_header("Authorization") == "Bearer secret"
+    assert sent[1].get_header("Authorization") is None
+    assert sent[1].get_header("Accept") == "application/vnd.github+json"
+
+
+def test_a_request_github_refuses_or_that_cannot_be_made_fails(monkeypatch):
+    def refused(request):
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", refused)
+    with pytest.raises(SyncError, match="GitHub answered 404 Not Found for .*; set GITHUB_TOKEN"):
+        issues.request_page(FIRST_URL, None)
+    with pytest.raises(SyncError, match=r"GitHub answered 404 Not Found for \S+$"):
+        issues.request_page(FIRST_URL, "secret")
+
+    def unreachable(request):
+        raise urllib.error.URLError("no route")
+
+    monkeypatch.setattr(urllib.request, "urlopen", unreachable)
+    with pytest.raises(SyncError, match="cannot be read: no route"):
+        issues.request_page(FIRST_URL, None)
+
+
+def test_an_issue_is_minted_as_the_target_of_its_key_with_its_state():
+    read = read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), CONFIGURATION)
+    assert read.synchronized_at == SYNCHRONIZED_AT
+    graph = read.graph
+    assert set(graph.subjects(RDF.type, ISSUE.Issue)) == {
+        resolve_key(f"issue:{number}", CONFIGURATION, "") for number in (2, 5, 7)
+    }
+    seven = URIRef(f"{BASE}7")
+    assert set(graph.predicate_objects(seven)) == {
+        (RDF.type, ISSUE.Issue),
+        (ISSUE.number, Literal(7)),
+        (ISSUE.state, Literal("closed")),
+        (ISSUE.stateReason, Literal("completed")),
+        (ISSUE.title, Literal('Hold the "dry" mass, and the wet')),
+        (ISSUE.label, Literal("mass")),
+        (ISSUE.label, Literal("requirement")),
+        (ISSUE.isPullRequest, Literal(False)),
+        (ISSUE.closedAt, Literal("2026-12-01T09:00:00Z", datatype=DATE_TIME)),
+    }
+    two = URIRef(f"{BASE}2")
+    assert graph.value(two, ISSUE.closedAt) is None
+    assert graph.value(URIRef(f"{BASE}5"), ISSUE.isPullRequest) == Literal(True)
+    assert graph.value(URIRef(f"{BASE}5"), ISSUE.stateReason) is None
+
+
+def test_a_snapshot_is_read_from_a_file_as_from_its_contents(tmp_path):
+    path = tmp_path / "issues.csv"
+    path.write_bytes(SNAPSHOT.encode("utf-8-sig").replace(b"\n", b"\r\n"))
+    from_file = read_issues(path, CONFIGURATION)
+    from_document = read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), CONFIGURATION)
+    assert from_file.synchronized_at == from_document.synchronized_at
+    assert set(from_file.graph) == set(from_document.graph)
+
+
+def test_a_snapshot_with_no_row_is_one_of_a_repository_with_no_issue():
+    read = read_issues(snapshot(), CONFIGURATION)
+    assert len(read.graph) == 0
+    assert read.synchronized_at == SYNCHRONIZED_AT
+    assert issues.render_snapshot((), SYNCHRONIZED_AT).encode() == snapshot().data
+
+
+def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
+    graph = read_issues(snapshot("007,open,,Seven,,false,"), CONFIGURATION).graph
+    assert set(graph.subjects(RDF.type, ISSUE.Issue)) == {URIRef(f"{BASE}7")}
+
+
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        (snapshot(first="number,state"), r"^0123:issues\.csv:1 is not '# synchronized-at: '"),
+        (snapshot(first="# synchronized-at: yesterday"), r"issues\.csv:1 is not"),
+        (snapshot(first="# synchronized-at: 2026-12-13T08:30:00+01:00"), r"issues\.csv:1 is not"),
+        (Document("0123:issues.csv", b"\xff\n"), r"issues\.csv is not UTF-8"),
+        (
+            Document("0123:issues.csv", f"# synchronized-at: {SYNCHRONIZED_AT}\nnumber\n".encode()),
+            "the header has no column state",
+        ),
+        (snapshot("x1,open,,T,,false,"), r"issues\.csv:3 has the number 'x1'"),
+        (snapshot("1,merged,,T,,false,"), r"issues\.csv:3 has the state 'merged'"),
+        (snapshot("1,open,,T,,no,"), r"issues\.csv:3 has the pull_request 'no'"),
+        (snapshot("1,closed,,T,,false,today"), r"issues\.csv:3 has the closed_at 'today'"),
+        (
+            snapshot("1,open,,T,,false,", "01,open,,T,,false,"),
+            r"issues\.csv:4 repeats the record https://github\.com/example/pump/issues/1$",
+        ),
+    ],
+)
+def test_a_malformed_snapshot_fails_naming_the_file_and_the_line(given, message):
+    with pytest.raises(AdapterError, match=message):
+        read_issues(given, CONFIGURATION)
+
+
+def test_an_issue_kind_without_a_base_names_the_setting():
+    with pytest.raises(ConfigurationError, match=r'key-kind\."issue"\.base is not set'):
+        read_issues(snapshot("1,open,,T,,false,"), Configuration("https://example.org/p/"))
+
+
+def repository_with(tmp_path, tables, repository=REPOSITORY):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    top = tmp_path / "checkout"
+    project = top / "model"
+    project.mkdir(parents=True)
+    git(top, "init", "-q")
+    (project / CONFIGURATION_FILE).write_text(
+        f'[project]\nbase = "https://example.org/pump/"\nrepository = "{repository}"\n\n'
+        f'[key-kind.issue]\nbase = "{BASE}"\n\n[branch.main]\ncurrent = true\n{tables}',
+        encoding="utf-8",
+    )
+    return top, project
+
+
+def sync_arguments(project):
+    return [
+        "sync",
+        "issues",
+        "--configuration",
+        str(project / CONFIGURATION_FILE),
+        "--root",
+        str(project),
+        "--sources",
+        "*.sysml",
+    ]
+
+
+ISSUE_TABLES = """
+[source.issues-main]
+adapter = "issues"
+path = "data/issues.csv"
+ref = "main"
+
+[source.issues-feature]
+adapter = "issues"
+path = "data/issues.csv"
+ref = "refs/heads/main"
+
+[source.issues-fixed]
+adapter = "issues"
+path = "data/fixed.csv"
+ref = "main"
+at = "0123456789abcdef0123456789abcdef01234567"
+"""
+
+
+def test_weft_sync_issues_writes_the_snapshot_the_configuration_names(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES)
+    requests: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, requests))
+    monkeypatch.setenv("GITHUB_TOKEN", "")
+    monkeypatch.setenv("GH_TOKEN", "from-gh")
+    assert main(sync_arguments(project)) == 0
+    assert requests == [(FIRST_URL, "from-gh"), (SECOND_URL, "from-gh")]
+    written = (top / "data" / "issues.csv").read_bytes().decode()
+    time = written.splitlines()[0].removeprefix("# synchronized-at: ")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", time)
+    assert written == SNAPSHOT.replace(SYNCHRONIZED_AT, time)
+    assert not (top / "data" / "fixed.csv").exists()
+    assert capsys.readouterr().out == (
+        f"Wrote the state of 3 issues of {REPOSITORY} at {time} to data/issues.csv\n"
+    )
+    read = read_issues(top / "data" / "issues.csv", read_configuration(project / "weft.toml"))
+    assert read.synchronized_at == time
+    assert len(set(read.graph.subjects(RDF.type, ISSUE.Issue))) == 3
+
+
+def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_a_github_repository(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(issues, "request_page", responses({}, []))
+    top, project = repository_with(tmp_path, "")
+    assert main(sync_arguments(project)) == 1
+    assert 'names no snapshot to write: no [source.<name>] table has adapter = "issues"' in (
+        capsys.readouterr().err
+    )
+    gitlab = "https://gitlab.example.org/pump/skid"
+    _, project = repository_with(tmp_path / "gitlab", ISSUE_TABLES, gitlab)
+    assert main(sync_arguments(project)) == 1
+    assert capsys.readouterr().err == (
+        "weft: weft sync issues reads only GitHub's REST API for a repository on github.com, "
+        f"and project.repository is {gitlab}\n"
+    )
+
+
+@needs_checkout
+def test_the_repositorys_models_name_a_source_of_every_adapter():
+    named = {
+        source.adapter
+        for path in (ROOT / FPRIME_CONFIGURATION, CORPUS / CONFIGURATION_FILE)
+        for source in read_configuration(path).sources
+    }
+    assert named == set(ADAPTERS)
+
+
+def corpus_source(configuration, adapter):
+    (source,) = [source for source in configuration.sources if source.adapter == adapter]
+    return ROOT / source.path
+
+
+@needs_checkout
+def test_the_corpus_snapshot_holds_the_issue_the_model_tracks_and_uses_every_issue_term(
+    corpus_graph, corpus_configuration
+):
+    read = read_issues(corpus_source(corpus_configuration, "issues"), corpus_configuration)
+    graph = read.graph
+    tracked = set(corpus_graph.objects(None, TRACKED_BY))
+    assert tracked and tracked <= set(graph.subjects(RDF.type, ISSUE.Issue))
+    declared = adapter_vocabulary(ISSUE)
+    properties = set(declared.subjects(RDF.type, OWL.DatatypeProperty))
+    assert not set(declared.subjects(RDF.type, OWL.ObjectProperty))
+    used = {value if predicate == RDF.type else predicate for _, predicate, value in graph}
+    assert used == properties | set(declared.subjects(RDF.type, OWL.Class))
+    for _, predicate, value in graph:
+        if predicate in properties:
+            assert isinstance(value, Literal), (predicate, value)
+            assert (value.datatype or STRING) == declared.value(predicate, RDFS.range)
+    assert {str(state) for state in graph.objects(None, ISSUE.state)} == {"open", "closed"}
+    assert {bool(value) for value in graph.objects(None, ISSUE.isPullRequest)} == {True, False}
+
+
+@needs_checkout
+def test_the_corpus_inventory_tags_each_test_with_a_requirement_of_the_model(
+    corpus_graph, corpus_configuration
+):
+    path = corpus_source(corpus_configuration, "test-inventory")
+    read = read_test_inventory(path, corpus_graph, corpus_configuration)
+    assert read.unresolved == []
+    tagged = {
+        str(read.graph.value(test, TEST.name)): {
+            str(corpus_graph.value(requirement, TOOLKIT_PROPERTY.declaredShortName))
+            for requirement in read.graph.objects(test, TEST.taggedWith)
+        }
+        for test in read.graph.subjects(RDF.type, TEST.Test)
+    }
+    assert tagged == {
+        "pump.test_mass.test_dry_mass": {"SYS-001"},
+        "pump.test_mass.test_wet_mass": {"SYS-001"},
+        "skid.test_transfer.test_the_pump_starts": set(),
+        "skid.test_transfer.test_transfer_rate": {"SYS-003", "SYS-004"},
+    }

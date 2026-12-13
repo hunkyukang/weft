@@ -37,6 +37,11 @@ and the source holons the model draws on (decision 0010)::
     path = "data/tests.csv"
     ref = "baseline-1"
 
+    [source.issues-main]
+    adapter = "issues"
+    path = "data/issues.csv"
+    ref = "main"
+
     [source.results-ci-42]
     adapter = "test-results"
     path = "data/results.xml"
@@ -98,8 +103,11 @@ FULL_REF_PREFIXES = ("refs/heads/", "refs/tags/")
 DICTIONARY_ADAPTER = "dictionary"
 TEST_INVENTORY_ADAPTER = "test-inventory"
 TEST_RESULTS_ADAPTER = "test-results"
-PAIRED_ADAPTERS = (DICTIONARY_ADAPTER, TEST_INVENTORY_ADAPTER)
-"""The adapters that resolve keys against a recorded ref's normative graph."""
+ISSUES_ADAPTER = "issues"
+PAIRED_ADAPTERS = (DICTIONARY_ADAPTER, TEST_INVENTORY_ADAPTER, ISSUES_ADAPTER)
+"""The adapters whose source holon pairs with a recorded ref: those that resolve keys
+against the ref's normative graph, and the issue adapter, whose snapshot is read at
+the ref's commit."""
 ADAPTERS = (*PAIRED_ADAPTERS, TEST_RESULTS_ADAPTER)
 EXCLUDED_IRI_CHARACTERS = frozenset('<>"{}|\\^`')
 REF_NAME_EXCLUDED_CHARACTERS = frozenset("~^:?*[\\ \x7f") | {chr(code) for code in range(0x20)}
@@ -203,7 +211,8 @@ class ConfiguredSource:
     """The file's path, relative to the top level of the git repository."""
     ref: str | None = None
     """The recorded ref, by its name or its full name, whose normative graph the
-    adapter resolves the file's keys against; ``None`` for a test report."""
+    adapter resolves the file's keys against, or at whose commit an issue snapshot
+    is read; ``None`` for a test report."""
     at: str | None = None
     """The full hash of the commit the file is read at; ``None`` to read it at the
     commit ``ref`` resolves to."""
@@ -540,8 +549,9 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
         ConfigurationError: The name is empty; the entry is not a table, holds
             a key other than ``adapter``, ``path``, ``ref``, ``at``, and
             ``tested-commit``, or names an adapter outside :data:`ADAPTERS`; its
-            path is not one :func:`checked_path` accepts; a dictionary or test
-            inventory names no ref, or a ref :func:`is_ref_reference` refuses;
+            path is not one :func:`checked_path` accepts; a dictionary, test
+            inventory, or issue snapshot names no ref, or a ref
+            :func:`is_ref_reference` refuses;
             a test report names a ref, or has no ``at`` or ``tested-commit``;
             another adapter has a ``tested-commit``; or an ``at`` or
             ``tested-commit`` is not the full lowercase hash of a commit.
@@ -566,7 +576,7 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
         if not is_ref_reference(ref):
             raise ConfigurationError(
                 f"{path}: {source_setting(name, REF_KEY)} must name the recorded ref a "
-                f"{adapter} is resolved against, by a name git creates, not {ref!r}"
+                f"{adapter} source is paired with, by a name git creates, not {ref!r}"
             )
         if tested is not None:
             raise ConfigurationError(
