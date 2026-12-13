@@ -339,19 +339,21 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           shopt -s nullglob
-          expected=("weft-${VERSION}-py3-none-any.whl" "weft-${VERSION}.tar.gz")
+          version="${VERSION//./\\.}"
+          wheel='^sysmlv2-[^-]+-cp[0-9]+-abi3-'
+          expected=("^weft-${version}-py3-none-any\\.whl\$" "^weft-${version}\\.tar\\.gz\$")
           if [[ "${RELEASE_BINDINGS}" == "true" ]]; then
             expected+=(
-              "sysmlv2-*-abi3-manylinux_*_x86_64.whl"
-              "sysmlv2-*-abi3-win_amd64.whl"
-              "sysmlv2-*-abi3-macosx_*_arm64.whl"
+              "${wheel}manylinux_[0-9]+_[0-9]+_x86_64\\.whl\$"
+              "${wheel}win_amd64\\.whl\$"
+              "${wheel}macosx_[0-9]+_[0-9]+_arm64\\.whl\$"
             )
           fi
           failed=0
           for pattern in "${expected[@]}"; do
             found=0
-            for asset in release/${pattern}; do
-              if [[ -e "${asset}" ]]; then
+            for asset in release/*; do
+              if [[ "${asset#release/}" =~ ${pattern} ]]; then
                 found=$((found + 1))
               fi
             done
