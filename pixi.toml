@@ -79,10 +79,14 @@ inputs = ["toolkit/pins.toml", "toolkit/patches/*.patch", "scripts/build_toolkit
 description = "Generate the API reference pages"
 cmd = "sphinx-apidoc -f -e -o docs/auto src/weft src/weft/test"
 
+[feature.tasks-docs.tasks.generated-pages]
+description = "Generate the weft.toml reference page and the pages of each model in models/"
+cmd = "python scripts/build_docs_pages.py"
+
 [feature.tasks-docs.tasks.build_html_docs]
 description = "Build the documentation into build/docs"
 cmd = "sphinx-build -a -E -b html docs build/docs"
-depends-on = ["autogen", "spec-publish"]
+depends-on = ["autogen", "generated-pages", "spec-publish"]
 
 [feature.tasks-spec.tasks.spec-translate]
 description = "Translate docs/SPEC.md to build/SPEC.ttl, failing on any parser warning"

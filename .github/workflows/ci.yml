@@ -166,18 +166,37 @@ jobs:
 
   docs:
     name: Docs
+    needs: toolkit-wheel
     runs-on: ubuntu-latest
     steps:
+      # The model pages read the F Prime model at the commits its tags record,
+      # which a shallow checkout does not hold.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: prefix-dev/setup-pixi@v0.8.1
         with:
           environments: py312
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: sysmlv2-wheel-Linux
+          path: wheelhouse
+
+      - name: Install the toolkit wheel
+        run: pixi run -e py312 python -m pip install --no-index --find-links wheelhouse sysmlv2
+
+      - name: Check out the pinned standard library
+        run: pixi run -e py312 python scripts/build_toolkit.py --library build/sysml-v2-release
+
       - name: Stage the specification graph
         run: pixi run -e py312 spec-publish
 
       - name: Build the documentation
+        env:
+          WEFT_SYSML_LIBRARY: ${{ github.workspace }}/build/sysml-v2-release/sysml.library
+          WEFT_DOCS_REQUIRE_MODELS: "1"
         run: pixi run -e py312 build_html_docs
 
       - uses: actions/upload-artifact@v4

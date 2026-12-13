@@ -22,10 +22,18 @@ guide/troubleshooting
 :maxdepth: 1
 :caption: Reference
 
+weft-toml
 api
 graph-contract
 profile
 VERSIONS
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Models
+
+models/index
 ```
 
 ```{toctree}
