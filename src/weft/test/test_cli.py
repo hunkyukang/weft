@@ -668,8 +668,8 @@ def run_main(directory, *arguments):
 @pytest.mark.parametrize(
     ("arguments", "subject"),
     [
-        (["validate"], "working tree"),
-        (["validate", "--json"], "working tree"),
+        (["validate"], "the working tree"),
+        (["validate", "--json"], "the working tree"),
         (["validate", "main"], "refs/heads/main"),
     ],
 )
@@ -681,7 +681,7 @@ def test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied(
     commit(configured)
     output, error = run_main(configured, *arguments).communicate()
     (line,) = error.decode().splitlines()
-    assert line.startswith(f"weft: the shapes cannot be applied to the {subject}: ")
+    assert line.startswith(f"weft: the shapes cannot be applied to {subject}: ")
     assert output == b""
     raised = run_main(configured, "--traceback", *arguments)
     output, error = raised.communicate()

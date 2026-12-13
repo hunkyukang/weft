@@ -1623,7 +1623,7 @@ def test_validate_refuses_a_policy_shape_pyshacl_cannot_load_on_a_ref(tmp_path, 
     shape, reason = UNLOADABLE["a count that is not an integer"]
     policy = POLICY.split(b"\n\n")[0] + b"\n\n" + shape
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert f"the shapes cannot be applied to the refs/heads/main: {reason}" in refused
+    assert f"the shapes cannot be applied to refs/heads/main: {reason}" in refused
 
 
 OWNERS_POLICY = POLICY.split(b"\n\n")[0] + (
@@ -1752,7 +1752,7 @@ def test_validate_refuses_a_ref_whose_policy_declares_two_untargeted_severities(
         ).encode()
     )
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert "the shapes cannot be applied to the refs/heads/main: ValueError: " in refused
+    assert "the shapes cannot be applied to refs/heads/main: ValueError: " in refused
     assert "declares 2 values of cga:untargetedTypeSeverity" in refused
 
 

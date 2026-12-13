@@ -1313,9 +1313,10 @@ def validation(project: Project, ref: str | None = None) -> Validation:
     except ShapeTargetError as error:
         raise ServiceError(str(error)) from error
     except Exception as error:
-        logger.warning("the shapes cannot be applied to the %s", label, exc_info=True)
+        subject = f"the {label}" if ref is None else label
+        logger.warning("the shapes cannot be applied to %s", subject, exc_info=True)
         raise ServiceError(
-            f"the shapes cannot be applied to the {label}: {type(error).__name__}: {error}"
+            f"the shapes cannot be applied to {subject}: {type(error).__name__}: {error}"
         ) from error
     results: list[ShapeResult] = [
         {
