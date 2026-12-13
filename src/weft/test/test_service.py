@@ -792,6 +792,19 @@ def test_working_tree_sources_refuse_recursive_patterns_and_nothing_selected(tmp
     assert untracked_sources(project.root, ["models/*.sysml"]) == []
 
 
+def test_check_says_to_git_add_a_source_the_patterns_select_and_git_does_not_track(
+    tmp_path, library
+):
+    checkout = repository(tmp_path / "checkout", {"weft.toml": SMALL_CONFIGURATION})
+    (checkout / "models").mkdir()
+    (checkout / "models" / "new model.sysml").write_bytes(b"package A;\n")
+    project = Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
+    message = refusal(project, "check")
+    assert "no tracked file" in message
+    assert "git does not track models/new model.sysml" in message
+    assert f"run `git add 'models/new model.sysml'` in {checkout.resolve()}" in message
+
+
 def test_an_element_name_that_matches_no_element_or_two_is_refused(tmp_path, library):
     project = small(
         tmp_path,
