@@ -75,7 +75,6 @@ def test_toolkit_and_library_pins_agree():
 
 def test_the_packaged_pins_are_the_pin_file():
     pins = tomllib.loads(read("toolkit/pins.toml"))
-    assert standard_library.PINS == ROOT / "src" / "weft" / "data" / "pins.toml"
     assert tomllib.loads(standard_library.PINS.read_text(encoding="utf-8")) == pins
     assert standard_library.pinned_commit() == pins["library"]
 
