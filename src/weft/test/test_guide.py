@@ -17,8 +17,10 @@ out in a new git repository:
   without one the quoted lines are all that a ``weft`` command wrote.
 - A ``json`` block is the MCP client configuration, started by its own test.
 
-Each section of ``troubleshooting.md`` starts from the commit the pages before
-it end on. ``weft library install`` copies the tests' standard library in
+``troubleshooting.md`` gives, in the last ``console`` block before its first
+section, the commands that return the project to the state each section starts
+from. The test runs that block again before each section, as the page tells
+the reader. ``weft library install`` copies the tests' standard library in
 place of fetching it.
 """
 
@@ -131,7 +133,7 @@ class Guide:
         self.directory = directory
         self.monkeypatch = monkeypatch
         self.project = directory / PROJECT
-        self.finished = None
+        self.recipe: tuple[list[str], str] | None = None
         self.status = 0
         monkeypatch.chdir(directory)
 
@@ -198,20 +200,26 @@ class Guide:
 
     def reset(self):
         self.monkeypatch.chdir(self.project)
-        self.git("reset", "-q", "--hard", self.finished)
-        self.git("clean", "-q", "-f", "-d")
+        assert self.recipe is not None, "no console block before the first section"
+        self.console(*self.recipe)
 
-    def follow(self, page):
-        if page == RESET_AT_EACH_SECTION:
-            self.finished = self.git("rev-parse", "HEAD")[0]
+    def follow(self, page, sections=True):
+        """Carry out the blocks of ``page``, or with ``sections`` false those before its
+        first second-level heading."""
+        sectioned = False
         for info, body, line in blocks(page):
             where = f"{page}:{line}"
             included = INCLUDE.match(info)
             if info == "heading":
+                if not sections:
+                    return
+                sectioned = True
                 if page == RESET_AT_EACH_SECTION:
                     self.reset()
             elif info == "console":
                 self.console(body, where)
+                if page == RESET_AT_EACH_SECTION and not sectioned:
+                    self.recipe = (body, where)
             elif included:
                 options = {found[1]: found[2] for found in map(OPTION.match, body) if found}
                 self.include(included.group(1), options, where)
@@ -245,20 +253,21 @@ def guide(tmp_path, monkeypatch, library):
 
 @pytest.fixture(scope="module")
 def followed(tmp_path_factory, library):
-    """The guide's project as the pages before the troubleshooting page leave it."""
+    """The guide's project as the pages before the troubleshooting page, and that page
+    before its first section, leave it."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         guide = reader(tmp_path_factory.mktemp("guide"), monkeypatch, library)
         for page in PAGES:
             if page != RESET_AT_EACH_SECTION:
                 guide.follow(page)
-        guide.monkeypatch.chdir(guide.project)
-        guide.finished = guide.git("rev-parse", "HEAD")[0]
+        guide.follow(RESET_AT_EACH_SECTION, sections=False)
         yield guide
 
 
 @pytest.fixture
 def finished(followed):
-    """``followed``, with the project's working tree and index as its last commit."""
+    """``followed``, returned to the finished project as the troubleshooting page tells
+    the reader."""
     followed.reset()
     return followed
 

@@ -2,7 +2,18 @@
 
 Each section gives a message or a symptom a first model meets, a file that produces it in the project of this guide, and the change that removes it. Each file is saved as `valves.sysml` in the finished project.
 
-Each section starts from the finished project of the pages before this one, with every file committed and no other change. After a section, `git reset --hard` followed by `git clean -fd` returns the working tree to the last commit.
+Each section starts from the finished project of the pages before this one, with every file committed and no other change. A tag marks that commit:
+
+```console
+$ git tag finished
+```
+
+Some sections add a commit, and each leaves files behind. Before each section, these commands return the branch and the working tree to the tag, and remove every untracked file, the generated `site/` among them:
+
+```console
+$ git reset --hard finished
+$ git clean -fd
+```
 
 ## A stereotype or a metadata name does not resolve
 

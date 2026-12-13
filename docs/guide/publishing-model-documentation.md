@@ -9,7 +9,9 @@ $ weft docs main --output site/model
 wrote 6 pages of refs/heads/main to site/model
 ```
 
-`weft docs REF --output DIR` takes a recorded ref and the project options `weft report` takes. It writes `index.md`, `traceability.md`, `views.md`, and one page for each package under `packages/`, as [Committing and reporting](reporting.md) lists them. A named element that no package owns is listed on `unpackaged.md`. It reads the ref at its commit, so the model is committed first. The pages hold no date and no commit hash, and every table is sorted, so a run on an unchanged model changes no file, whether or not a commit was made between the runs. The file `.weft-docs` in the output directory lists the pages the run wrote. A page that file lists from an earlier run and this run does not write is removed, so the page of a deleted package does not stay. No other file of the directory is removed.
+`weft docs REF --output DIR` takes a recorded ref and the project options `weft report` takes. It writes `index.md`, `traceability.md`, `views.md`, and one page for each package under `packages/`, as [Committing and reporting](reporting.md) lists them. A named element that no package owns is listed on `unpackaged.md`. It reads the ref at its commit, so the model is committed first. The pages hold no date and no commit hash, and every table is sorted, so a run on an unchanged model changes no file, whether or not a commit was made between the runs. The file `.weft-docs` in the output directory lists the pages the run wrote. A page that file lists from an earlier run and this run does not write is removed, so the page of a deleted package does not stay. No other file of the directory is removed. The file is committed with the pages when they are committed. When it is deleted, the next run removes no page, and a page of a package the model no longer holds is then removed by hand.
+
+The pages name the ref and the repository and no commit. A reader of committed pages finds the commit in the history of the page's file. A reader of a published page of a branch cannot tell from the page which commit it documents, unless the site states the commit it was built from.
 
 ## Where the pages go
 
@@ -28,6 +30,8 @@ model/views
 model/packages/*
 ```
 ````
+
+A model with named elements outside every package also has `model/unpackaged`, which is added to the list.
 
 `views.md` holds PlantUML text in code blocks marked `plantuml`, and no image. It has one section for each of sysml-toolkit's tree, interconnection, state, action, sequence, and case views that the model has content for, and names the views it has none for. Sphinx renders such a block as text once `conf.py` registers the language, as `docs/conf.py` of zwelz3/weft does with `app.add_lexer("plantuml", TextLexer)`. A reader sees a diagram by giving a block's text to PlantUML, and a site shows diagrams when it runs a PlantUML extension over the blocks. Weft runs no renderer and makes no network request.
 
