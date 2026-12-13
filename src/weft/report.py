@@ -726,6 +726,10 @@ def matrix_value(value: Any, key_bases: Mapping[str, str]) -> str:
 def render_report(report: Report, key_bases: Mapping[str, str] | None = None) -> str:
     """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
 
+    The matrix has no Name column when no requirement has a declared name, and
+    the component sections no Dictionary rows column when no component defines
+    a dictionary entry.
+
     Args:
         report: The report.
         key_bases: The key-kind bases ``report`` was analyzed with (:func:`analyze`).
@@ -738,8 +742,13 @@ def render_report(report: Report, key_bases: Mapping[str, str] | None = None) ->
         "",
         "## Traceability matrix",
         "",
-        *table(["Requirement", *COLUMNS.values()]),
     ]
+    columns = [
+        column
+        for column in COLUMNS
+        if column != "name" or any(row.name is not None for row in report.rows)
+    ]
+    lines += table(["Requirement", *(COLUMNS[column] for column in columns)])
     for row in report.rows:
         values = {
             **cells(row),
@@ -750,15 +759,21 @@ def render_report(report: Report, key_bases: Mapping[str, str] | None = None) ->
         }
         lines.append(
             f"| {markdown_cell([row.requirement.label])} | "
-            + " | ".join(markdown_cell(values[column]) for column in COLUMNS)
+            + " | ".join(markdown_cell(values[column]) for column in columns)
             + " |"
         )
-    lines += ["", "## Components", "", *table(["Component", *COMPONENT_COLUMNS.values()])]
+    component_columns = [
+        column
+        for column in COMPONENT_COLUMNS
+        if column != "dictionary" or any(component.dictionary for component in report.components)
+    ]
+    headings = (COMPONENT_COLUMNS[column] for column in component_columns)
+    lines += ["", "## Components", "", *table(["Component", *headings])]
     for component in report.components:
         values = component_cells(component)
         lines.append(
             f"| {markdown_cell([component.component.label])} | "
-            + " | ".join(markdown_cell(values[column]) for column in COMPONENT_COLUMNS)
+            + " | ".join(markdown_cell(values[column]) for column in component_columns)
             + " |"
         )
     lines += ["", "## Gap analysis", "", *table(["Gap", "Count", "Entries"])]

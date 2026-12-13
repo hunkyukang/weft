@@ -37,7 +37,7 @@ The matrix has one row per thread requirement (`proj:ThreadRequirement`, `requir
 | Commits | Each `oslc_rm:implementedBy` target | `requirement-links.rq` |
 | Tests | Each `oslc_rm:validatedBy` target (basis `validatedBy`), and each test that a paired test inventory tags with the requirement by `tst:taggedWith` (basis `tag`) | `requirement-links.rq` |
 
-A requirement covers each requirement and concern it owns and each concern it frames (`proj:frames`), at any depth, and a satisfy claim on a requirement counts for the requirements it covers. The matrix renders such a claim as `element (verdict, through requirement)`. The standard library's `RequirementCheck::subrequirements` subsets `constraints`, and `concerns` subsets `subrequirements` (`Requirements.sysml`), so a satisfy claim asserts these requirements. A requirement that another references by `require` is a required constraint of it by the same definitions, yet the report does not count a claim on the referencing requirement for it. Covering such a requirement, with a gap kind of its own at warning level, is decided (gap decision 2 in zwelz3/weft#32) and is open as zwelz3/weft#108. A tagged test is reported in the Tests column and not as verification (maintainer, 2026-12-04).
+The Markdown matrix leaves the Name column out when no requirement of the ref has a declared name. A requirement covers each requirement and concern it owns and each concern it frames (`proj:frames`), at any depth, and a satisfy claim on a requirement counts for the requirements it covers. The matrix renders such a claim as `element (verdict, through requirement)`. The standard library's `RequirementCheck::subrequirements` subsets `constraints`, and `concerns` subsets `subrequirements` (`Requirements.sysml`), so a satisfy claim asserts these requirements. A requirement that another references by `require` is a required constraint of it by the same definitions, yet the report does not count a claim on the referencing requirement for it. Covering such a requirement, with a gap kind of its own at warning level, is decided (gap decision 2 in zwelz3/weft#32) and is open as zwelz3/weft#108. A tagged test is reported in the Tests column and not as verification (maintainer, 2026-12-04).
 
 ### Components
 
@@ -48,7 +48,7 @@ A requirement covers each requirement and concern it owns and each concern it fr
 | Satisfies | The requirements its satisfy claims name | `satisfy-claims.rq` |
 | Dictionary rows | Each entry of a paired dictionary that it defines by `dict:definedBy` | `dictionary-entries.rq` |
 
-A dictionary entry is attached to the component that defines it and not to the requirements the component satisfies, since the dictionary does not say which requirement an entry serves.
+The Markdown rendering leaves the Dictionary rows column out when no component of the ref defines a dictionary entry, as when no dictionary is paired with the ref. A dictionary entry is attached to the component that defines it and not to the requirements the component satisfies, since the dictionary does not say which requirement an entry serves.
 
 ### Gap analysis
 

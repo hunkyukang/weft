@@ -29,7 +29,7 @@ from weft.report import (
 from weft.test._checkout import needs_checkout
 from weft.test._fprime import DROP_COUNT_CHANNELS, TAGGED_TESTS, git
 from weft.test._model import model_sources
-from weft.vocabulary import OSLC_RM, PROJECTION, TEST, TOOLKIT_PROPERTY
+from weft.vocabulary import DICTIONARY, OSLC_RM, PROJECTION, TEST, TOOLKIT_PROPERTY
 
 DATA = Path(__file__).parent / "data"
 GAPS = DATA / "gaps"
@@ -743,3 +743,30 @@ def test_weft_report_renders_the_models_trace_keys(library, tmp_path, capsys):
     base = "https://example.org/weft/gap-fixture/"
     assert f"| [issue:1]({base}issue/1) (trackedBy) |" in line
     assert f"| [test:pump.test_mass]({base}test/pump%2Etest_mass) (validatedBy) |" in line
+
+
+def headings(rendered, first):
+    (line,) = [line for line in rendered.splitlines() if line.startswith(f"| {first} |")]
+    return [heading.strip() for heading in line.strip("|").split("|")]
+
+
+def test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them():
+    graph = numbered_graph("R1")
+    part = NUMBERED["part"]
+    graph.add((part, RDF.type, PROJECTION.StereotypedPart))
+    graph.add((part, PROJECTION.shortName, Literal("part")))
+    bare = render_report(fixture_report(analyze(graph)))
+    assert "Name" not in headings(bare, "Requirement")
+    assert headings(bare, "Component") == ["Component", "Satisfies"]
+    assert matrix_line(bare, "R1").count("|") == len(COLUMNS) + 1
+    assert matrix_line(bare, "part") == "| part | none |"
+    graph.add((NUMBERED["requirement/R1"], PROJECTION.declaredName, Literal("first")))
+    entry = NUMBERED["command/part.RESET"]
+    graph.add((entry, RDF.type, DICTIONARY.Command))
+    graph.add((entry, DICTIONARY.name, Literal("part.RESET")))
+    graph.add((entry, DICTIONARY.definedBy, part))
+    full = render_report(fixture_report(analyze(graph)))
+    assert headings(full, "Requirement") == ["Requirement", *COLUMNS.values()]
+    assert headings(full, "Component") == ["Component", *COMPONENT_COLUMNS.values()]
+    assert matrix_line(full, "R1").startswith("| R1 | first |")
+    assert matrix_line(full, "part") == "| part | none | part.RESET (command) |"
