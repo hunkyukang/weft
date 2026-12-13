@@ -1,0 +1,18 @@
+[project]
+base = "https://example.org/weft/weft/"
+repository = "https://github.com/zwelz3/weft"
+
+[key-kind.issue]
+base = "https://github.com/zwelz3/weft/issues/"
+
+[key-kind.commit]
+base = "https://github.com/zwelz3/weft/commit/"
+
+[key-kind.test]
+base = "https://example.org/weft/weft/test/"
+
+[key-kind.decision]
+base = "https://example.org/weft/decision/"
+
+[branch.main]
+current = true
