@@ -12,7 +12,7 @@ from rdflib import RDF, Graph, Literal, Namespace, URIRef
 from weft import profile, report
 from weft.cli import main, one_line
 from weft.configuration import CONFIGURATION_FILE, RecordedRef, read_configuration
-from weft.normative import derive, element_iris
+from weft.normative import derive, element_iris, escape_name
 from weft.projection import project
 from weft.report import (
     COLUMNS,
@@ -749,6 +749,27 @@ def test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keep
     data = as_data(fixture_report(analysis))
     assert data["rows"][0]["tests"][0]["target"]["iri"] == test
     assert [link.target.label for link in analyze(graph).rows[0].tests] == [test]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("a\\", "test:a\\\\"),
+        ("pkg/__init__.py::test_x", "test:pkg/\\_\\_init\\_\\_.py::test_x"),
+        ("_a_", "test:\\_a\\_"),
+        ("a*b*", "test:a\\*b\\*"),
+        ("`a`", "test:\\`a\\`"),
+        ("a<b>&amp;", "test:a\\<b>\\&amp;"),
+        ("a|b", "test:a\\|b"),
+        ("~~a~~", "test:\\~\\~a\\~\\~"),
+    ],
+)
+def test_a_key_is_the_literal_text_of_its_markdown_link(name, text):
+    graph = numbered_graph("R1")
+    test = KEY_BASES["test"] + escape_name(name)
+    graph.add((NUMBERED["requirement/R1"], OSLC_RM.validatedBy, URIRef(test)))
+    line = matrix_line(render_report(fixture_report(analyze(graph, KEY_BASES)), KEY_BASES), "R1")
+    assert f"| [{text}]({test}) (validatedBy) |" in line
 
 
 def test_a_test_a_source_holon_names_keeps_its_name_and_is_not_a_markdown_link():

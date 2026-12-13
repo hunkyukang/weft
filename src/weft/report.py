@@ -723,6 +723,11 @@ def table(headings: Iterable[str]) -> list[str]:
     return ["| " + " | ".join(headings) + " |", "|---" * len(headings) + "|"]
 
 
+MARKUP = re.compile(r"[\\`*\[\]<&~]|(?<![^\W_])_|_(?![^\W_])")
+"""The characters CommonMark or GitHub reads as markup in the text of a link: a
+``_`` is one unless a letter or a digit is on each side of it."""
+
+
 def matrix_value(value: Any, key_bases: Mapping[str, str], verdicts: bool = True) -> str:
     """Return the Markdown of one value of a row's column.
 
@@ -738,7 +743,7 @@ def matrix_value(value: Any, key_bases: Mapping[str, str], verdicts: bool = True
     if isinstance(value, Link):
         iri, key = value.target
         if key != iri and trace_key(iri, key_bases) == key:
-            escaped = key.replace("[", "\\[").replace("]", "\\]")
+            escaped = MARKUP.sub(r"\\\g<0>", key)
             return f"[{escaped}]({iri})" + rendered[len(key) :]
     return rendered
 
