@@ -8,6 +8,18 @@
 
 ```{toctree}
 :maxdepth: 1
+:caption: Using Weft
+
+guide/index
+guide/first-model
+guide/reporting
+guide/agent
+guide/publishing-model-documentation
+guide/troubleshooting
+```
+
+```{toctree}
+:maxdepth: 1
 :caption: Reference
 
 api

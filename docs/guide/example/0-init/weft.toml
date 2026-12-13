@@ -1,0 +1,10 @@
+[project]
+base = "https://example.org/thermostat/"
+repository = "https://example.org/thermostat.git"
+
+[model]
+sources = ["*.sysml"]
+profile = true
+
+[branch.main]
+current = true

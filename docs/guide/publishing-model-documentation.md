@@ -1,0 +1,55 @@
+# Publishing model documentation
+
+A project that keeps a model with Weft can publish the model's documentation with its own site, on GitHub Pages or Read the Docs. `weft docs` writes the pages, and the project's site builder includes them as it includes any Markdown page.
+
+## The command
+
+```console
+$ weft docs main --output site/model
+wrote 6 pages of refs/heads/main to site/model
+```
+
+`weft docs REF --output DIR` takes a recorded ref and the project options `weft report` takes. It writes `index.md`, `traceability.md`, `views.md`, and one page for each package under `packages/`, as [Committing and reporting](reporting.md) lists them. It reads the ref at its commit, so the model is committed first. The pages hold the commit's hash and no date, and every table is sorted, so a run on an unchanged model changes no file. A page under `packages/` that the run does not write is removed, so the page of a deleted package does not stay.
+
+## Where the pages go
+
+The output directory is a directory of the site's sources, such as `docs/model/` for a Sphinx site whose sources are in `docs/`. `index.md` links to the other pages with relative Markdown links, which GitHub, MkDocs, and Sphinx with MyST each follow.
+
+A Sphinx site with MyST adds the pages to a toctree, so that Sphinx does not report them as outside every toctree:
+
+````markdown
+```{toctree}
+:maxdepth: 1
+:glob:
+
+model/index
+model/traceability
+model/views
+model/packages/*
+```
+````
+
+`views.md` holds PlantUML text in code blocks marked `plantuml`, and no image. Sphinx renders such a block as text once `conf.py` registers the language, as `docs/conf.py` of zwelz3/weft does with `app.add_lexer("plantuml", TextLexer)`. A reader sees a diagram by giving a block's text to PlantUML, and a site shows diagrams when it runs a PlantUML extension over the blocks. Weft runs no renderer and makes no network request.
+
+## What the build environment needs
+
+`weft docs` needs what every derivation needs:
+
+- the `weft` package;
+- the sysml-toolkit bindings, the Python package `sysmlv2`;
+- the SysML v2 standard library, in the directory `weft library install` fills or the one `WEFT_SYSML_LIBRARY` names;
+- git, and the commit of every ref `weft.toml` records. A shallow clone that lacks the commit of a recorded tag is deepened with `git fetch --unshallow`.
+
+The bindings are not on PyPI. A build service that installs a project's dependencies with `pip install` from PyPI, as a Read the Docs build does, does not get them, so `weft docs` does not run in such a build today. Building the bindings needs a Rust toolchain and maturin (`scripts/build_toolkit.py`, [CONTRIBUTING.md](../project/contributing.md)).
+
+The route that works today is to generate the pages where the bindings are installed and to publish the generated Markdown:
+
+1. Run `weft docs` on a developer's machine, or in a CI job that installs the bindings as the `test` job of `.github/workflows/ci.yml` in zwelz3/weft does.
+2. Commit the output directory, or publish it from the CI job.
+3. Build the site from the committed pages. Read the Docs and GitHub Pages then build plain Markdown and need neither Weft nor the bindings.
+
+A CI job that runs `weft docs` and then `git diff --exit-code` on the output directory fails when the committed pages are older than the model.
+
+## How this repository publishes its models
+
+`scripts/build_docs_pages.py` runs `weft docs` for each directory of `models/` that holds a `weft.toml`, and writes the pages under `docs/models/`, which git does not track. The `docs` job of `.github/workflows/ci.yml` installs the bindings wheel and the standard library first, and the site is published to GitHub Pages from `main`. Without the bindings or the library, the script writes a note in place of the pages and the rest of the documentation builds.

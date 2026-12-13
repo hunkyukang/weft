@@ -1,0 +1,9 @@
+
+[key-kind.issue]
+base = "https://example.org/thermostat/issues/"
+
+[key-kind.test]
+base = "https://example.org/thermostat/tests/"
+
+[key-kind.decision]
+base = "https://example.org/thermostat/decisions/"

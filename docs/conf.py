@@ -45,5 +45,6 @@ napoleon_numpy_docstrings = False
 
 
 def setup(app):
-    """Register the ``sysml`` code-fence language, rendered as plain text."""
+    """Register the ``sysml`` and ``plantuml`` code-fence languages, rendered as plain text."""
     app.add_lexer("sysml", TextLexer)
+    app.add_lexer("plantuml", TextLexer)

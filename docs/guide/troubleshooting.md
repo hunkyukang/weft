@@ -1,0 +1,163 @@
+# Troubleshooting
+
+Each section gives a message or a symptom a first model meets, a file that produces it in the project of this guide, and the change that removes it. Each file is saved as `valves.sysml` in the finished project.
+
+## A stereotype or a metadata name does not resolve
+
+```{literalinclude} example/troubleshooting/missing-import.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ git add valves.sysml
+$ weft check
+valves.sysml:3:4: warning: unresolved reference `Component`
+valves.sysml:3:25: warning: unresolved reference `material`
+```
+
+The package lacks an import. Each package imports the packages whose names it uses:
+
+| Import | Names it makes visible |
+|---|---|
+| `private import WeftProfile::*;` | `Component`, `Interface`, `Process`, `TraceLinks`, `trace`, `material`, `information` |
+| `private import VerificationCases::*;` | `VerificationMethod`, `VerificationMethodKind` |
+| `private import ModelingMetadata::*;` | `refinement`, for `#refinement dependency` |
+| `private import RequirementDerivation::*;` | `derivation`, `original`, `derive`, for a derivation connection |
+
+`weft validate` and `weft report` stop on the same finding, with the message `unresolved references:` and the first finding.
+
+## A name in a nested package does not resolve
+
+```{literalinclude} example/troubleshooting/nested-package.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ git add valves.sysml
+$ weft check
+valves.sysml:10:15: warning: unresolved reference `Valve`
+```
+
+`import Valves::*;` imports the members of `Valves` and not the members of the packages inside it. `private import Valves::**;` imports the members of `Valves` and of every package nested in it.
+
+## `project.repository is not set`
+
+```{literalinclude} example/troubleshooting/no-repository.toml
+:language: toml
+:caption: weft.toml
+```
+
+```console
+$ weft report main
+weft: project.repository is not set
+```
+
+`weft report` and `weft docs` build the model holon, which names the project's repository. `weft init` writes the key from `--repository`. A `weft.toml` written by hand needs `repository` in its `[project]` table. `weft check` and `weft validate` run without it.
+
+## `A Component metadata usage gives no bearer value.`
+
+```{literalinclude} example/troubleshooting/bare-component.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ git add valves.sysml
+$ weft check
+$ weft validate
+working tree: failed (health compromised, conforms false)
+Violation (1)
+  <iri>: A Component metadata usage gives no bearer value.
+    shape: https://example.org/weft/shapes#ComponentBearerShape
+...
+```
+
+`weft check` passes, because the notation is well formed. The profile requires a `bearer` on every `@Component` (decision [0005](../decisions/0005-component-stereotype.md)): `@Component { bearer = material; }`, `@Component { bearer = information; }`, or `@Component { bearer = (material, information); }`.
+
+## `No verification case verifies the requirement.`
+
+A requirement with a `validatedBy` link to a test still draws this Warning, as [A first model](first-model.md) shows. A test is evidence, and a verification case is the model element that states what verifies the requirement. The Warning goes when the objective of a verification case holds `verify` of the requirement. A Warning does not fail `weft validate`.
+
+## A new source is not read
+
+```{literalinclude} example/troubleshooting/bare-component.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ weft check
+weft: valves.sysml is not tracked by git and was not read
+```
+
+Weft reads the files git tracks. `git add valves.sysml` makes the file a source, and the file does not need to be committed for `weft check` and `weft validate` to read it.
+
+## A report does not show an edit
+
+```{literalinclude} example/2-requirement/requirements.sysml
+:language: sysml
+:caption: requirements.sysml
+```
+
+```console
+$ weft validate
+working tree: passed (health weakened, conforms false)
+...
+$ weft report main
+...
+| Requirements with no verification case | 0 | none |
+...
+```
+
+The edit removes the verification case, and `weft validate` on the working tree reports the Warning. `weft report main` still counts no requirement without a verification case, because it reads the commit `main` names and not the working tree ([zwelz3/weft#161](https://github.com/zwelz3/weft/issues/161)). `weft report` and `weft docs` show an edit after it is committed on a recorded ref.
+
+## A satisfying element appears as an IRI, and its component as unconcerned
+
+```{literalinclude} example/troubleshooting/shared-short-name.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ git add valves.sysml
+$ weft check
+$ git commit -m "Add the valve"
+$ weft report main
+...
+| Components no requirement concerns | 2 | CMP-1<br>valve |
+...
+```
+
+The part definition and the part usage share the short name `valve`, which is also the usage's name. The name `valve` in `satisfy closes by valve;` then does not reach the part usage. The claim's satisfying element is an unnamed element, which the matrix lists by its IRI, and the part usage is listed as a component no requirement concerns. `weft check` reports nothing ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)). A short name is given to one element only, and a definition and its usage get different short names.
+
+## `expected a name` after a `doc` comment
+
+```{literalinclude} example/troubleshooting/comment-end.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ git add valves.sysml
+$ weft check
+valves.sysml:3:74: error: expected a name, found `*`
+```
+
+The characters `*/` end a `doc` comment, and the notation has no escape for them, so the text `data/*/index.json` ends the comment early. The finding is at a later token and does not name the cause. The characters `/*` inside a `doc` body are removed from the text without a finding ([zwelz3/weft#159](https://github.com/zwelz3/weft/issues/159)). A `doc` body is written without either sequence.
+
+## ``expected `;` or `{` `` at a name
+
+```{literalinclude} example/troubleshooting/keyword-name.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ git add valves.sysml
+$ weft check
+valves.sysml:3:13: error: expected `;` or `{`, found `entry`
+```
+
+`entry` is a keyword of SysML v2, and a keyword is not a name. The keywords a first model is most likely to use as names are `metadata`, `decide`, `allocation`, `verification`, `entry`, and `exit`. A quoted name is accepted: `attribute 'entry' : ScalarValues::Boolean;`.
