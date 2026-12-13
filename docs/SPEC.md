@@ -519,6 +519,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_service.py::test_weft_mcp_serves_the_tools_over_standard_input_and_output
   - verifiedBy: src/weft/test/test_service.py::test_every_tool_runs_on_a_model_in_this_repository
   - verifiedBy: src/weft/test/test_service.py::test_check_says_to_git_add_a_source_the_patterns_select_and_git_does_not_track
+  - verifiedBy: src/weft/test/test_service.py::test_the_git_add_check_names_tracks_a_source_whose_name_starts_with_a_hyphen
 
 - R9.2 The service MUST offer `validate`, which runs the project's policy shapes over a version holon derived from the working tree or a recorded ref. Its report MUST give each policy node shape, under the node shape's IRI, the number of focus nodes that shape's target selects in the version holon. A property shape, or a member of a node shape's `sh:or` list, MUST NOT be given a count of its own.
   - priority: MUST

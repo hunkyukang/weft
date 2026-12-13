@@ -303,9 +303,9 @@ def working_tree_sources(root: Path, patterns: Sequence[str]) -> list[tuple[str,
     Raises:
         weft.refs.RefError: A pattern contains ``**``; ``root`` is not in a
             git working tree; the path of a selected file is not UTF-8; no
-            pattern selects a tracked file, in which case the message names
-            the untracked files the patterns select and the ``git add`` that
-            tracks them; or a selected file is refused as
+            pattern selects a tracked file, in which case the message gives
+            the ``git add`` that tracks the untracked files the patterns
+            select; or a selected file is refused as
             :func:`check_tracked_file` states.
     """
     top = top_level(root).resolve()
@@ -319,8 +319,8 @@ def working_tree_sources(root: Path, patterns: Sequence[str]) -> list[tuple[str,
         untracked = untracked_sources(root, patterns)
         if untracked:
             message += (
-                f"; git does not track {', '.join(untracked)}, which the patterns select: "
-                f"run `git add {shlex.join(untracked)}` in {top}"
+                "; git does not track the files the patterns select: "
+                f"run `git add -- {shlex.join(untracked)}` in {top}"
             )
         raise RefError(message)
     for name in names:
