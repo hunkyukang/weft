@@ -469,9 +469,10 @@ def issue_states(graph: Graph) -> dict[str, str]:
 def latest_results(results: Graph) -> dict[str, tuple[str, ...]]:
     """Return each latest result of each test of ``results``, by the test's IRI.
 
-    A result is rendered ``{outcome} at {commit}``. The latest results of a
-    test are those with its greatest ``tst:startedAt``, and all of its results
-    when none has a start time (decision 0022).
+    A result is rendered ``{outcome} at {commit}``. A result is a latest result
+    of its test unless another result of the test has a later
+    ``tst:startedAt``, so a result without a start time is always one
+    (decision 0022).
     """
     found: dict[str, list[tuple[datetime | None, str]]] = defaultdict(list)
     for solution in select(results, "test-results.rq"):
@@ -484,7 +485,9 @@ def latest_results(results: Graph) -> dict[str, tuple[str, ...]]:
     latest = {}
     for test, runs in found.items():
         newest = max((moment for moment, _ in runs if moment is not None), default=None)
-        latest[test] = tuple(sorted({result for moment, result in runs if moment == newest}))
+        latest[test] = tuple(
+            sorted({result for moment, result in runs if moment is None or moment == newest})
+        )
     return latest
 
 

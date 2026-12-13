@@ -485,6 +485,8 @@ def test_a_result_has_the_start_time_its_report_gives_with_a_utc_offset(tmp_path
     <testcase classname="a" name="own_time" timestamp="2026-12-13T09:00:00Z" />
     <testcase classname="a" name="no_offset" timestamp="2026-12-13T09:00:00" />
     <testcase classname="a" name="not_a_time" timestamp="yesterday" />
+    <testcase classname="a" name="before_year_1" timestamp="0001-01-01T00:00:00+05:00" />
+    <testcase classname="a" name="after_year_9999" timestamp="9999-12-31T23:59:59-05:00" />
   </testsuite>
   <testsuite name="b"><testcase classname="b" name="root_time" /></testsuite>
 </testsuites>
@@ -502,7 +504,7 @@ def test_a_result_has_the_start_time_its_report_gives_with_a_utc_offset(tmp_path
     assert all(
         isinstance(time, Literal) and time.datatype == XSD.dateTime for time in started.values()
     )
-    assert len(set(graph.subjects(RDF.type, TEST.Result))) == 5
+    assert len(set(graph.subjects(RDF.type, TEST.Result))) == 7
 
 
 @pytest.mark.parametrize(

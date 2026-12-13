@@ -348,7 +348,8 @@ def start_time(timestamp: str | None) -> Literal | None:
 
     Returns:
         ``None`` without a timestamp, and for one that is not an ISO 8601 date
-        and time with a UTC offset.
+        and time with a UTC offset, or whose time in UTC is outside the years
+        1 to 9999.
     """
     try:
         moment = datetime.fromisoformat((timestamp or "").strip())
@@ -356,7 +357,10 @@ def start_time(timestamp: str | None) -> Literal | None:
         return None
     if moment.tzinfo is None:
         return None
-    return Literal(moment.astimezone(UTC))
+    try:
+        return Literal(moment.astimezone(UTC))
+    except OverflowError:
+        return None
 
 
 def timed_cases(

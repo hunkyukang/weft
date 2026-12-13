@@ -461,10 +461,11 @@ def test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_t
         ("2026-12-13T09:00:00Z", "2026-12-13T09:00:00Z", f"{FIRST_RUN}, {SECOND_RUN}"),
         (None, None, f"{FIRST_RUN}, {SECOND_RUN}"),
         ("2026-12-13T09:00:00", "2026-12-13T08:00:00", f"{FIRST_RUN}, {SECOND_RUN}"),
-        (None, "2026-12-13T08:00:00Z", SECOND_RUN),
+        (None, "2026-12-13T08:00:00Z", f"{FIRST_RUN}, {SECOND_RUN}"),
+        ("2026-12-13T09:00:00Z", "2026-12-14T09:00:00", f"{FIRST_RUN}, {SECOND_RUN}"),
     ],
 )
-def test_the_latest_result_of_a_test_is_the_one_whose_run_started_last(
+def test_a_result_is_a_latest_result_unless_another_of_the_test_started_later(
     inventoried_graph, first_time, second_time, latest
 ):
     analysis = analyze(inventoried_graph, results=fixture_results(first_time, second_time))
