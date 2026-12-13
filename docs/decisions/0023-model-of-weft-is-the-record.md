@@ -1,4 +1,4 @@
-# 0022. The model of Weft is the record of its requirements and architecture
+# 0023. The model of Weft is the record of its requirements and architecture
 
 - Status: proposed (the deprecation is the maintainer's decision of 2026-12-13, for [zwelz3/weft#157](https://github.com/zwelz3/weft/issues/157); every choice under Decisions for the maintainer is at its default)
 - Date: 2026-12-13

@@ -11,7 +11,7 @@ authors: [zwelz3]
 created: 2026-12-03
 -->
 
-> **Deprecated.** The SysML v2 model in `models/weft/` is the record of Weft's requirements and architecture (decision 0022). A requirement is added or changed in the model. The tests in `src/weft/test/test_weft_model.py` keep this file in agreement with the model while the file remains.
+> **Deprecated.** The SysML v2 model in `models/weft/` is the record of Weft's requirements and architecture (decision 0023). A requirement is added or changed in the model. The tests in `src/weft/test/test_weft_model.py` keep this file in agreement with the model while the file remains.
 
 # Intent
 

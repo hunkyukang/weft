@@ -1,6 +1,6 @@
 """The model of Weft in ``models/weft/`` checks, conforms, and agrees with docs/SPEC.md.
 
-The model is the record of Weft's requirements (decision 0022), and
+The model is the record of Weft's requirements (decision 0023), and
 docs/SPEC.md is deprecated. While that file remains, the tests read it line by
 line, refuse a line the model has no place for, and compare every item,
 annotation value, and paragraph with the model as sysml-toolkit exports it.
@@ -38,7 +38,7 @@ CASE_MESSAGE = "No verification case verifies the requirement."
 PARSER_DIRECTIVE = "<!--specl: prose-->"
 DEPRECATION = (
     "> **Deprecated.** The SysML v2 model in `models/weft/` is the record of Weft's "
-    "requirements and architecture (decision 0022). A requirement is added or changed in the "
+    "requirements and architecture (decision 0023). A requirement is added or changed in the "
     "model. The tests in `src/weft/test/test_weft_model.py` keep this file in agreement with "
     "the model while the file remains."
 )

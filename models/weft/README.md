@@ -2,7 +2,7 @@
 
 A SysML v2 model of Weft, written for [zwelz3/weft#157](https://github.com/zwelz3/weft/issues/157). Every other model in this repository is a stand-in. This one models the project that reads it.
 
-The model is the record of Weft's requirements and architecture (decision [0022](../../docs/decisions/0022-model-of-weft-is-the-record.md)). It holds the whole of [docs/SPEC.md](../../docs/SPEC.md), which is deprecated, and the architecture of `src/weft/` and `scripts/`. A requirement is added or changed in the model. While `docs/SPEC.md` remains, the same change is made in it, and `src/weft/test/test_weft_model.py` fails when the two differ.
+The model is the record of Weft's requirements and architecture (decision [0023](../../docs/decisions/0023-model-of-weft-is-the-record.md)). It holds the whole of [docs/SPEC.md](../../docs/SPEC.md), which is deprecated, and the architecture of `src/weft/` and `scripts/`. A requirement is added or changed in the model. While `docs/SPEC.md` remains, the same change is made in it, and `src/weft/test/test_weft_model.py` fails when the two differ.
 
 ## Files
 
