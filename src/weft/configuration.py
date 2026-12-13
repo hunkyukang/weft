@@ -56,13 +56,25 @@ without ``refs/heads/`` or ``refs/tags/``, a source holon and an intent by
 their names. A
 path or pattern is ``/``-separated and relative to the top level of the git
 repository. Weft has no default base.
+
+A project's file can also state which files hold the model and whether the
+model uses the profile the Weft package ships (decision 0021)::
+
+    [model]
+    sources = ["*.sysml", "parts/*.sysml"]
+    profile = true
+
+A ``sources`` pattern is relative to the project's root directory.
+
+Every problem a file holds is reported in one :class:`ConfigurationError`.
 """
 
 from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -79,6 +91,7 @@ TAG_TABLE = "tag"
 REF_TABLES = (BRANCH_TABLE, TAG_TABLE)
 SOURCE_TABLE = "source"
 INTENT_TABLE = "intent"
+MODEL_TABLE = "model"
 KEY_KIND = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 BASE_KEY = "base"
 REPOSITORY_KEY = "repository"
@@ -91,6 +104,8 @@ REF_KEY = "ref"
 AT_KEY = "at"
 TESTED_COMMIT_KEY = "tested-commit"
 CLOSED_KEY = "closed"
+SOURCES_KEY = "sources"
+PROFILE_KEY = "profile"
 SOURCE_KEYS = frozenset({ADAPTER_KEY, PATH_KEY, REF_KEY, AT_KEY, TESTED_COMMIT_KEY})
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FULL_REF_PREFIXES = ("refs/heads/", "refs/tags/")
@@ -107,8 +122,50 @@ REF_NAME_EXCLUDED_SEQUENCES = ("..", "@{", "//")
 HOST_SCHEMES = frozenset({"http", "https"})
 
 
+REPOSITORY_TOP = "the top level of the repository"
+PROJECT_ROOT = "the project's root directory"
+
+
 class ConfigurationError(ValueError):
-    """A configuration file is malformed, or a setting a derivation needs is missing."""
+    """A configuration file is malformed, or a setting a derivation needs is missing.
+
+    The message holds one problem per line.
+    """
+
+    problems: tuple[str, ...]
+    """Each problem found, in the order found."""
+
+    def __init__(self, *problems: str) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+class Problems:
+    """The problems found so far in one pass over a configuration."""
+
+    def __init__(self) -> None:
+        self.found: list[str] = []
+
+    def add(self, problem: str) -> None:
+        """Record ``problem``."""
+        self.found.append(problem)
+
+    @contextmanager
+    def collecting(self) -> Iterator[None]:
+        """Record the problems of a :class:`ConfigurationError` the block raises, and go on."""
+        try:
+            yield
+        except ConfigurationError as error:
+            self.found.extend(error.problems)
+
+    def check(self) -> None:
+        """Raise the problems recorded.
+
+        Raises:
+            ConfigurationError: A problem was recorded; the error holds every one.
+        """
+        if self.found:
+            raise ConfigurationError(*self.found)
 
 
 def project_setting() -> str:
@@ -150,6 +207,11 @@ def intent_setting(name: str, key: str | None = None) -> str:
 def shapes_setting() -> str:
     """Return the dotted TOML key of the patterns that select the project's policy shapes."""
     return f"{PROJECT_TABLE}.{SHAPES_KEY}"
+
+
+def model_setting(key: str) -> str:
+    """Return the dotted TOML key ``key`` of the ``[model]`` table."""
+    return f"{MODEL_TABLE}.{key}"
 
 
 def is_ref_name(name: str) -> bool:
@@ -227,6 +289,16 @@ class ConfiguredIntent:
 
 
 @dataclass(frozen=True)
+class ModelSettings:
+    """Which files hold a project's model, and whether it uses the profile (decision 0021)."""
+
+    sources: tuple[str, ...] = ()
+    """The patterns, relative to the project's root directory, that select the sources."""
+    profile: bool = False
+    """Whether the model is derived with the profile the Weft package ships."""
+
+
+@dataclass(frozen=True)
 class Configuration:
     """One project's configuration: its IRI bases, its repository, and its recorded refs."""
 
@@ -253,6 +325,9 @@ class Configuration:
 
     intents: tuple[ConfiguredIntent, ...] = ()
     """The intents the model offers, in name order."""
+
+    model: ModelSettings | None = None
+    """What the ``[model]`` table states, or ``None`` when no file holds the table."""
 
     def project_base(self) -> str:
         """Return the project's base.
@@ -376,16 +451,28 @@ def table_base(table: Any, setting: str, path: str) -> str:
     prefix = setting.rsplit(".", 1)[0]
     if not isinstance(table, dict):
         raise ConfigurationError(f"{path}: {prefix} must be a table")
+    problems = Problems()
     unknown = sorted(set(table) - {BASE_KEY})
     if unknown:
-        raise ConfigurationError(f"{path}: {prefix} has unknown keys {unknown}")
+        problems.add(f"{path}: {prefix} has unknown keys {unknown}")
     if BASE_KEY not in table:
-        raise ConfigurationError(f"{path}: {setting} is not set")
-    return checked_base(table[BASE_KEY], setting, path)
+        problems.add(f"{path}: {setting} is not set")
+    else:
+        with problems.collecting():
+            checked_base(table[BASE_KEY], setting, path)
+    problems.check()
+    return str(table[BASE_KEY])
 
 
-def checked_path(value: Any, setting: str, path: str, *, pattern: bool = False) -> str:
-    """Return ``value`` if it is a ``/``-separated path relative to the repository's top level.
+def checked_path(
+    value: Any,
+    setting: str,
+    path: str,
+    *,
+    pattern: bool = False,
+    relative_to: str = REPOSITORY_TOP,
+) -> str:
+    """Return ``value`` if it is a ``/``-separated path relative to ``relative_to``.
 
     With ``pattern``, the path may hold the wildcards of ``weft.refs.matches``
     and not ``**``.
@@ -404,10 +491,26 @@ def checked_path(value: Any, setting: str, path: str, *, pattern: bool = False) 
     ):
         kind = "pattern" if pattern else "path"
         raise ConfigurationError(
-            f"{path}: {setting} must be a /-separated {kind} relative to the top level of "
-            f"the repository{' and without **' if pattern else ''}, not {value!r}"
+            f"{path}: {setting} must be a /-separated {kind} relative to {relative_to}"
+            f"{' and without **' if pattern else ''}, not {value!r}"
         )
     return value
+
+
+def checked_patterns(value: Any, setting: str, path: str, relative_to: str) -> tuple[str, ...]:
+    """Return ``value`` if it is a list of patterns :func:`checked_path` accepts.
+
+    Raises:
+        ConfigurationError: The value is not a list, or an item is not such a pattern.
+    """
+    if not isinstance(value, list):
+        raise ConfigurationError(f"{path}: {setting} must be a list of patterns")
+    problems = Problems()
+    for item in value:
+        with problems.collecting():
+            checked_path(item, setting, path, pattern=True, relative_to=relative_to)
+    problems.check()
+    return tuple(value)
 
 
 def project_table(table: Any, path: str) -> tuple[str, str | None, tuple[str, ...]]:
@@ -422,24 +525,93 @@ def project_table(table: Any, path: str) -> tuple[str, str | None, tuple[str, ..
     """
     if not isinstance(table, dict):
         raise ConfigurationError(f"{path}: {PROJECT_TABLE} must be a table")
+    problems = Problems()
     unknown = sorted(set(table) - {BASE_KEY, REPOSITORY_KEY, SHAPES_KEY})
     if unknown:
-        raise ConfigurationError(f"{path}: {PROJECT_TABLE} has unknown keys {unknown}")
+        problems.add(f"{path}: {PROJECT_TABLE} has unknown keys {unknown}")
     if BASE_KEY not in table:
-        raise ConfigurationError(f"{path}: {project_setting()} is not set")
-    base = checked_base(table[BASE_KEY], project_setting(), path)
+        problems.add(f"{path}: {project_setting()} is not set")
+    else:
+        with problems.collecting():
+            checked_base(table[BASE_KEY], project_setting(), path)
     repository = table.get(REPOSITORY_KEY)
     if repository is not None and not (isinstance(repository, str) and is_absolute_iri(repository)):
-        raise ConfigurationError(
-            f"{path}: {repository_setting()} must be an absolute IRI, not {repository!r}"
+        problems.add(f"{path}: {repository_setting()} must be an absolute IRI, not {repository!r}")
+    shapes: tuple[str, ...] = ()
+    with problems.collecting():
+        shapes = checked_patterns(table.get(SHAPES_KEY, []), shapes_setting(), path, REPOSITORY_TOP)
+    problems.check()
+    return table[BASE_KEY], repository, shapes
+
+
+def model_table(table: Any, path: str) -> ModelSettings:
+    """Return what the ``[model]`` table holds.
+
+    Raises:
+        ConfigurationError: The table is not a table, holds a key other than
+            ``sources`` and ``profile``, holds a ``sources`` value that is not
+            a list of patterns :func:`checked_path` accepts, or holds a
+            ``profile`` that is not a boolean.
+    """
+    if not isinstance(table, dict):
+        raise ConfigurationError(f"{path}: {MODEL_TABLE} must be a table")
+    problems = Problems()
+    unknown = sorted(set(table) - {SOURCES_KEY, PROFILE_KEY})
+    if unknown:
+        problems.add(f"{path}: {MODEL_TABLE} has unknown keys {unknown}")
+    sources: tuple[str, ...] = ()
+    with problems.collecting():
+        sources = checked_patterns(
+            table.get(SOURCES_KEY, []), model_setting(SOURCES_KEY), path, PROJECT_ROOT
         )
-    patterns = table.get(SHAPES_KEY, [])
-    if not isinstance(patterns, list):
-        raise ConfigurationError(f"{path}: {shapes_setting()} must be a list of patterns")
-    shapes = tuple(
-        checked_path(pattern, shapes_setting(), path, pattern=True) for pattern in patterns
-    )
-    return base, repository, shapes
+    profile = table.get(PROFILE_KEY, False)
+    if not isinstance(profile, bool):
+        problems.add(f"{path}: {model_setting(PROFILE_KEY)} must be a boolean")
+    problems.check()
+    return ModelSettings(sources, profile)
+
+
+def checked_commit(value: Any, setting: str, path: str) -> str:
+    """Return ``value`` if it is the full lowercase hash of a commit.
+
+    Raises:
+        ConfigurationError: It is not.
+    """
+    if not (isinstance(value, str) and COMMIT.fullmatch(value)):
+        raise ConfigurationError(
+            f"{path}: {setting} must be the full lowercase hash of a commit, not {value!r}"
+        )
+    return value
+
+
+def recorded_ref(table: str, name: str, entry: Any, path: str) -> RecordedRef:
+    """Return the ref one ``[branch.<name>]`` or ``[tag.<name>]`` table records.
+
+    Raises:
+        ConfigurationError: As :func:`recorded_refs` states of one table.
+    """
+    prefix = f'{table}."{name}"'
+    problems = Problems()
+    if not is_ref_name(name):
+        problems.add(
+            f"{path}: {prefix} does not name a {table} git can create (git check-ref-format)"
+        )
+    if not isinstance(entry, dict):
+        problems.add(f"{path}: {prefix} must be a table")
+        problems.check()
+    allowed = {CURRENT_KEY, COMMIT_KEY} if table == TAG_TABLE else {CURRENT_KEY}
+    unknown = sorted(set(entry) - allowed)
+    if unknown:
+        problems.add(f"{path}: {prefix} has unknown keys {unknown}")
+    current = entry.get(CURRENT_KEY, False)
+    if not isinstance(current, bool):
+        problems.add(f"{path}: {ref_setting(table, name, CURRENT_KEY)} must be a boolean")
+    commit = entry.get(COMMIT_KEY)
+    if table == TAG_TABLE:
+        with problems.collecting():
+            checked_commit(commit, ref_setting(table, name, COMMIT_KEY), path)
+    problems.check()
+    return RecordedRef(table, name, commit, current)
 
 
 def recorded_refs(document: Mapping[str, Any], path: str) -> list[RecordedRef]:
@@ -453,35 +625,16 @@ def recorded_refs(document: Mapping[str, Any], path: str) -> list[RecordedRef]:
             hexadecimal hash.
     """
     refs = []
+    problems = Problems()
     for table in REF_TABLES:
         entries = document.get(table, {})
         if not isinstance(entries, dict):
-            raise ConfigurationError(f"{path}: {table} must be a table")
-        allowed = {CURRENT_KEY, COMMIT_KEY} if table == TAG_TABLE else {CURRENT_KEY}
+            problems.add(f"{path}: {table} must be a table")
+            continue
         for name, entry in sorted(entries.items()):
-            prefix = f'{table}."{name}"'
-            if not is_ref_name(name):
-                raise ConfigurationError(
-                    f"{path}: {prefix} does not name a {table} git can create "
-                    "(git check-ref-format)"
-                )
-            if not isinstance(entry, dict):
-                raise ConfigurationError(f"{path}: {prefix} must be a table")
-            unknown = sorted(set(entry) - allowed)
-            if unknown:
-                raise ConfigurationError(f"{path}: {prefix} has unknown keys {unknown}")
-            current = entry.get(CURRENT_KEY, False)
-            if not isinstance(current, bool):
-                raise ConfigurationError(
-                    f"{path}: {ref_setting(table, name, CURRENT_KEY)} must be a boolean"
-                )
-            commit = entry.get(COMMIT_KEY)
-            if table == TAG_TABLE and not (isinstance(commit, str) and COMMIT.fullmatch(commit)):
-                raise ConfigurationError(
-                    f"{path}: {ref_setting(table, name, COMMIT_KEY)} must be the full "
-                    f"lowercase hash of a commit, not {commit!r}"
-                )
-            refs.append(RecordedRef(table, name, commit, current))
+            with problems.collecting():
+                refs.append(recorded_ref(table, name, entry, path))
+    problems.check()
     return refs
 
 
@@ -520,19 +673,6 @@ def short_ref_name(value: str) -> str:
     return value
 
 
-def checked_commit(value: Any, setting: str, path: str) -> str:
-    """Return ``value`` if it is the full lowercase hash of a commit.
-
-    Raises:
-        ConfigurationError: It is not.
-    """
-    if not (isinstance(value, str) and COMMIT.fullmatch(value)):
-        raise ConfigurationError(
-            f"{path}: {setting} must be the full lowercase hash of a commit, not {value!r}"
-        )
-    return value
-
-
 def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
     """Return the source holon one ``[source.<name>]`` table names.
 
@@ -551,39 +691,44 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
         raise ConfigurationError(f"{path}: {prefix} has an empty name")
     if not isinstance(entry, dict):
         raise ConfigurationError(f"{path}: {prefix} must be a table")
+    problems = Problems()
     unknown = sorted(set(entry) - SOURCE_KEYS)
     if unknown:
-        raise ConfigurationError(f"{path}: {prefix} has unknown keys {unknown}")
+        problems.add(f"{path}: {prefix} has unknown keys {unknown}")
     adapter = entry.get(ADAPTER_KEY)
     if adapter not in ADAPTERS:
-        raise ConfigurationError(
+        problems.add(
             f"{path}: {source_setting(name, ADAPTER_KEY)} must be one of {list(ADAPTERS)}, "
             f"not {adapter!r}"
         )
-    file = checked_path(entry.get(PATH_KEY), source_setting(name, PATH_KEY), path)
+    with problems.collecting():
+        checked_path(entry.get(PATH_KEY), source_setting(name, PATH_KEY), path)
     ref, at, tested = entry.get(REF_KEY), entry.get(AT_KEY), entry.get(TESTED_COMMIT_KEY)
     if adapter in PAIRED_ADAPTERS:
         if not is_ref_reference(ref):
-            raise ConfigurationError(
+            problems.add(
                 f"{path}: {source_setting(name, REF_KEY)} must name the recorded ref a "
                 f"{adapter} is resolved against, by a name git creates, not {ref!r}"
             )
         if tested is not None:
-            raise ConfigurationError(
+            problems.add(
                 f"{path}: {source_setting(name, TESTED_COMMIT_KEY)} is set for a {adapter}"
             )
-    else:
+    elif adapter in ADAPTERS:
         if ref is not None:
-            raise ConfigurationError(
+            problems.add(
                 f"{path}: {source_setting(name, REF_KEY)} is set for a {adapter}, which "
                 "resolves no key against a ref"
             )
         if at is None:
-            raise ConfigurationError(f"{path}: {source_setting(name, AT_KEY)} is not set")
-        tested = checked_commit(tested, source_setting(name, TESTED_COMMIT_KEY), path)
+            problems.add(f"{path}: {source_setting(name, AT_KEY)} is not set")
+        with problems.collecting():
+            checked_commit(tested, source_setting(name, TESTED_COMMIT_KEY), path)
     if at is not None:
-        at = checked_commit(at, source_setting(name, AT_KEY), path)
-    return ConfiguredSource(name, adapter, file, ref, at, tested)
+        with problems.collecting():
+            checked_commit(at, source_setting(name, AT_KEY), path)
+    problems.check()
+    return ConfiguredSource(name, entry[ADAPTER_KEY], entry[PATH_KEY], ref, at, tested)
 
 
 def configured_sources(document: Mapping[str, Any], path: str) -> list[ConfiguredSource]:
@@ -596,57 +741,92 @@ def configured_sources(document: Mapping[str, Any], path: str) -> list[Configure
     entries = document.get(SOURCE_TABLE, {})
     if not isinstance(entries, dict):
         raise ConfigurationError(f"{path}: {SOURCE_TABLE} must be a table")
-    return [configured_source(name, entry, path) for name, entry in sorted(entries.items())]
+    sources = []
+    problems = Problems()
+    for name, entry in sorted(entries.items()):
+        with problems.collecting():
+            sources.append(configured_source(name, entry, path))
+    problems.check()
+    return sources
 
 
-def configured_intents(
-    document: Mapping[str, Any], path: str, sources: list[ConfiguredSource]
-) -> list[ConfiguredIntent]:
+def table_names(document: Mapping[str, Any], table: str) -> set[str]:
+    """Return the names of the entries of ``table`` in ``document``, when it is a table."""
+    entries = document.get(table, {})
+    return set(entries) if isinstance(entries, dict) else set()
+
+
+def configured_intent(
+    name: str, entry: Any, path: str, sources: set[str], refs: set[str]
+) -> ConfiguredIntent:
+    """Return the intent one ``[intent.<name>]`` table names.
+
+    Args:
+        name: The table's name.
+        entry: The table.
+        path: The file's name in error messages.
+        sources: The names of the source holons the same file names.
+        refs: The names of the refs the same file records.
+
+    Raises:
+        ConfigurationError: As :func:`configured_intents` states of one table.
+    """
+    if not name:
+        raise ConfigurationError(f"{path}: {intent_setting(name)} has an empty name")
+    if not isinstance(entry, dict):
+        raise ConfigurationError(f"{path}: {intent_setting(name)} must be a table")
+    problems = Problems()
+    unknown = sorted(set(entry) - {CLOSED_KEY})
+    if unknown:
+        problems.add(f"{path}: {intent_setting(name)} has unknown keys {unknown}")
+    setting = intent_setting(name, CLOSED_KEY)
+    closed = entry.get(CLOSED_KEY, [])
+    if not isinstance(closed, list) or not all(isinstance(item, str) for item in closed):
+        problems.add(f"{path}: {setting} must be a list of source holon names")
+        problems.check()
+    for item in closed:
+        if item in sources:
+            continue
+        if short_ref_name(item) in refs:
+            problems.add(
+                f"{path}: {setting} names the recorded ref {item!r}; the input that reads "
+                "the selected ref's version holon cannot be closed"
+            )
+        else:
+            problems.add(
+                f"{path}: {setting} names {item!r}, which no {SOURCE_TABLE} table of this "
+                "file names"
+            )
+    problems.check()
+    return ConfiguredIntent(name, tuple(sorted(set(closed))))
+
+
+def configured_intents(document: Mapping[str, Any], path: str) -> list[ConfiguredIntent]:
     """Return the intents the ``[intent.<name>]`` tables of one file name, in name order.
 
     Args:
         document: The file's parsed contents.
         path: The file's name in error messages.
-        sources: The source holons the same file names.
 
     Raises:
         ConfigurationError: ``intent`` is not a table; an entry has an empty
             name, is not a table, or holds a key other than ``closed``; or
-            ``closed`` is not a list of names of source holons the file names.
-            A name of a ref the file records is refused, because the input
-            that reads a ref's version holon cannot be closed.
+            ``closed`` is not a list of names of ``[source.<name>]`` tables of
+            the file. A name of a ``[branch.<name>]`` or ``[tag.<name>]``
+            table of the file is refused, because the input that reads a
+            ref's version holon cannot be closed.
     """
     entries = document.get(INTENT_TABLE, {})
     if not isinstance(entries, dict):
         raise ConfigurationError(f"{path}: {INTENT_TABLE} must be a table")
-    named = {source.name for source in sources}
-    refs = {ref.name for ref in recorded_refs(document, path)}
+    sources = table_names(document, SOURCE_TABLE)
+    refs = {name for table in REF_TABLES for name in table_names(document, table)}
     intents = []
+    problems = Problems()
     for name, entry in sorted(entries.items()):
-        if not name:
-            raise ConfigurationError(f"{path}: {intent_setting(name)} has an empty name")
-        if not isinstance(entry, dict):
-            raise ConfigurationError(f"{path}: {intent_setting(name)} must be a table")
-        unknown = sorted(set(entry) - {CLOSED_KEY})
-        if unknown:
-            raise ConfigurationError(f"{path}: {intent_setting(name)} has unknown keys {unknown}")
-        setting = intent_setting(name, CLOSED_KEY)
-        closed = entry.get(CLOSED_KEY, [])
-        if not isinstance(closed, list) or not all(isinstance(item, str) for item in closed):
-            raise ConfigurationError(f"{path}: {setting} must be a list of source holon names")
-        for item in closed:
-            if item in named:
-                continue
-            if short_ref_name(item) in refs:
-                raise ConfigurationError(
-                    f"{path}: {setting} names the recorded ref {item!r}; the input that reads "
-                    "the selected ref's version holon cannot be closed"
-                )
-            raise ConfigurationError(
-                f"{path}: {setting} names {item!r}, which no {SOURCE_TABLE} table of this "
-                "file names"
-            )
-        intents.append(ConfiguredIntent(name, tuple(sorted(set(closed)))))
+        with problems.collecting():
+            intents.append(configured_intent(name, entry, path, sources, refs))
+    problems.check()
     return intents
 
 
@@ -661,12 +841,20 @@ def merge_bases(
     """
     if not isinstance(tables, dict):
         raise ConfigurationError(f"{path}: {table} must be a table")
+    problems = Problems()
     for name, entry in tables.items():
-        base = table_base(entry, setting(name), path)
-        if bases.setdefault(name, base) != base:
-            raise ConfigurationError(
-                f"{path}: {setting(name)} differs from its value in another file"
-            )
+        with problems.collecting():
+            base = table_base(entry, setting(name), path)
+            if bases.setdefault(name, base) != base:
+                problems.add(f"{path}: {setting(name)} differs from its value in another file")
+    problems.check()
+
+
+TABLES = frozenset(
+    {PROJECT_TABLE, LIBRARY_TABLE, KEY_KIND_TABLE, SOURCE_TABLE, INTENT_TABLE, MODEL_TABLE}
+    | set(REF_TABLES)
+)
+PROJECT_FILE_TABLES = (*REF_TABLES, SOURCE_TABLE, INTENT_TABLE)
 
 
 def parse_configuration(*documents: tuple[str, str]) -> Configuration:
@@ -687,64 +875,87 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             ``[A-Za-z][A-Za-z0-9_-]*``, records a ref malformed as
             :func:`recorded_refs` states, names a source holon malformed as
             :func:`configured_source` states, names an intent malformed as
-            :func:`configured_intents` states, records refs or names source
-            holons or intents without a ``[project]`` table, or records refs of which not
+            :func:`configured_intents` states, holds a ``[model]`` table
+            malformed as :func:`model_table` states, records refs, names source
+            holons or intents, or holds a ``[model]`` table without a
+            ``[project]`` table, or records refs of which not
             exactly one is marked current; more than one document sets the
             project's base; or two documents set different bases for one
-            library package or one key kind.
+            library package or one key kind. The error holds every such
+            problem of every document.
     """
     base: str | None = None
     repository: str | None = None
     shapes: tuple[str, ...] = ()
+    model: ModelSettings | None = None
     libraries: dict[str, str] = {}
     keys: dict[str, str] = {}
     refs: list[RecordedRef] = []
     sources: list[ConfiguredSource] = []
     intents: list[ConfiguredIntent] = []
+    project_seen = False
+    problems = Problems()
     for path, text in documents:
         try:
             document = tomllib.loads(text)
         except tomllib.TOMLDecodeError as error:
-            raise ConfigurationError(f"{path}: {error}") from error
-        unknown = sorted(
-            set(document)
-            - {
-                PROJECT_TABLE,
-                LIBRARY_TABLE,
-                KEY_KIND_TABLE,
-                SOURCE_TABLE,
-                INTENT_TABLE,
-                *REF_TABLES,
-            }
-        )
+            problems.add(f"{path}: {error}")
+            continue
+        unknown = sorted(set(document) - TABLES)
         if unknown:
-            raise ConfigurationError(f"{path}: unknown tables {unknown}")
+            problems.add(f"{path}: unknown tables {unknown}")
         if PROJECT_TABLE in document:
-            if base is not None:
-                raise ConfigurationError(f"{path}: {project_setting()} is set in another file")
-            base, repository, shapes = project_table(document[PROJECT_TABLE], path)
-        file_refs = recorded_refs(document, path)
-        file_sources = configured_sources(document, path)
-        file_intents = configured_intents(document, path, file_sources)
-        if (file_refs or file_sources or file_intents) and PROJECT_TABLE not in document:
-            raise ConfigurationError(
-                f"{path}: {BRANCH_TABLE}, {TAG_TABLE}, {SOURCE_TABLE}, and {INTENT_TABLE} "
-                f"tables belong in the file that holds the {PROJECT_TABLE} table"
+            if project_seen:
+                problems.add(f"{path}: {project_setting()} is set in another file")
+            else:
+                project_seen = True
+                with problems.collecting():
+                    base, repository, shapes = project_table(document[PROJECT_TABLE], path)
+        else:
+            if any(document.get(table) for table in PROJECT_FILE_TABLES):
+                problems.add(
+                    f"{path}: {BRANCH_TABLE}, {TAG_TABLE}, {SOURCE_TABLE}, and {INTENT_TABLE} "
+                    f"tables belong in the file that holds the {PROJECT_TABLE} table"
+                )
+            if MODEL_TABLE in document:
+                problems.add(
+                    f"{path}: the {MODEL_TABLE} table belongs in the file that holds the "
+                    f"{PROJECT_TABLE} table"
+                )
+        if MODEL_TABLE in document:
+            with problems.collecting():
+                model = model_table(document[MODEL_TABLE], path)
+        with problems.collecting():
+            file_refs = recorded_refs(document, path)
+            checked_current(file_refs, path)
+            refs.extend(file_refs)
+        with problems.collecting():
+            sources.extend(configured_sources(document, path))
+        with problems.collecting():
+            intents.extend(configured_intents(document, path))
+        with problems.collecting():
+            merge_bases(
+                libraries, document.get(LIBRARY_TABLE, {}), LIBRARY_TABLE, library_setting, path
             )
-        sources.extend(file_sources)
-        intents.extend(file_intents)
-        checked_current(file_refs, path)
-        refs.extend(file_refs)
-        merge_bases(
-            libraries, document.get(LIBRARY_TABLE, {}), LIBRARY_TABLE, library_setting, path
-        )
         kinds = document.get(KEY_KIND_TABLE, {})
-        merge_bases(keys, kinds, KEY_KIND_TABLE, key_kind_setting, path)
-        invalid = sorted(kind for kind in kinds if not KEY_KIND.fullmatch(kind))
+        with problems.collecting():
+            merge_bases(keys, kinds, KEY_KIND_TABLE, key_kind_setting, path)
+        invalid = sorted(
+            kind for kind in table_names(document, KEY_KIND_TABLE) if not KEY_KIND.fullmatch(kind)
+        )
         if invalid:
-            raise ConfigurationError(f"{path}: key kinds {invalid} do not match {KEY_KIND.pattern}")
+            problems.add(f"{path}: key kinds {invalid} do not match {KEY_KIND.pattern}")
+    problems.check()
     return Configuration(
-        base, libraries, keys, repository, tuple(refs), tuple(sources), shapes, tuple(intents)
+        base,
+        libraries,
+        keys,
+        repository,
+        tuple(refs),
+        tuple(sources),
+        shapes,
+        tuple(intents),
+        model,
     )
 
 
