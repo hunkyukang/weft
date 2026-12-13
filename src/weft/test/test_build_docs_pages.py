@@ -95,7 +95,9 @@ def test_the_pages_of_the_profile_corpus_are_those_of_the_checkouts_head(
         encoding="utf-8"
     )
     index = (pages / "profile-corpus" / "index.md").read_text(encoding="utf-8")
-    assert "Repository: <https://github.com/zwelz3/weft>." in index
+    assert (
+        "Repository: [https://github.com/zwelz3/weft](<https://github.com/zwelz3/weft>)." in index
+    )
     assert sorted(path.name for path in (pages / "profile-corpus" / "packages").iterdir()) == [
         "Plant.md",
         "PlantRequirements.md",
