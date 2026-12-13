@@ -611,6 +611,60 @@ def test_the_line_under_a_title_states_what_was_read_from_the_working_tree(
     )
 
 
+def test_the_lines_under_a_title_state_the_working_tree_file_and_the_synchronization():
+    file = WorkingTreeConfiguration("c" * 40, "d" * 40, True)
+    synchronized = (Synchronization("issues-v1", SYNCHRONIZED_AT),)
+    derived = Report(
+        "refs/tags/v1", "a" * 40, ("issues-v1",), (), (), (), synchronized, "a" * 40, file
+    )
+    sentence = (
+        f"the working tree's `weft.toml`, object id `{'c' * 40}`, which `HEAD` "
+        f"(`{'d' * 40}`) does not hold."
+    )
+    assert render_report(derived).splitlines()[2:5] == [
+        f"Commit `{'a' * 40}`. The `[model]` settings were read from {sentence} "
+        "Source holons: issues-v1.",
+        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-v1).",
+        "",
+    ]
+    later = "2026-12-14T09:00:00Z"
+    other = Report(
+        "refs/heads/main",
+        "b" * 40,
+        ("issues-main",),
+        (),
+        (),
+        (),
+        (Synchronization("issues-main", later),),
+        "b" * 40,
+    )
+    assert render_comparison(compare(derived, other)).splitlines()[2:6] == [
+        f"From commit `{'a' * 40}` to commit `{'b' * 40}`. The `[model]` settings of "
+        f"refs/tags/v1 were read from {sentence}",
+        f"Issue state of refs/tags/v1 as synchronized at `{SYNCHRONIZED_AT}` "
+        "(source holon issues-v1).",
+        f"Issue state of refs/heads/main as synchronized at `{later}` (source holon issues-main).",
+        "",
+    ]
+    data = json.loads(json.dumps(as_data(derived)))
+    assert list(data) == [
+        "ref",
+        "commit",
+        "sources",
+        "rows",
+        "components",
+        "gaps",
+        "synchronized",
+        "configuration_commit",
+        "working_tree",
+    ]
+    assert data["synchronized"] == [{"source": "issues-v1", "time": SYNCHRONIZED_AT}]
+    assert (data["configuration_commit"], data["working_tree"]) == (
+        "a" * 40,
+        {"blob": "c" * 40, "head": "d" * 40, "differs_from_head": True},
+    )
+
+
 def test_a_report_and_a_comparison_serialize_as_json(fixture_analysis):
     rows, components, found = fixture_analysis
     first = Report("refs/tags/v1", "a" * 40, ("tests-v1",), rows[:1], components[:1], found[:1])
@@ -777,6 +831,54 @@ def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
         }
     ]
     assert {gap["kind"] for gap in data["gaps"]} == {*FIXTURE_GAPS, *FIXTURE_ISSUE_GAPS}
+
+
+def test_a_ref_with_working_tree_model_settings_and_an_issue_snapshot_states_both(
+    library, tmp_path, capsys
+):
+    directory = gap_repository(tmp_path)
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair the issue snapshot with main")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write('\n[model]\nsources = ["*.sysml"]\nprofile = true\n')
+    head = git(directory, "rev-parse", "HEAD")
+    blob = git(directory, "hash-object", CONFIGURATION_FILE)
+    arguments = [
+        "report",
+        "main",
+        "--configuration",
+        str(directory / CONFIGURATION_FILE),
+        "--library",
+        str(library),
+    ]
+    assert main(arguments) == 0, capsys.readouterr().err
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2:4] == [
+        f"Commit `{head}`. The `[model]` settings were read from the working tree's "
+        f"`weft.toml`, object id `{blob}`, which `HEAD` (`{head}`) does not hold. "
+        "Source holons: issues-main.",
+        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main).",
+    ]
+    assert main([*arguments, "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)["report"]
+    assert list(data)[-3:] == ["synchronized", "configuration_commit", "working_tree"]
+    assert data["synchronized"] == [{"source": "issues-main", "time": SYNCHRONIZED_AT}]
+    assert data["configuration_commit"] == head
+    assert data["working_tree"] == {"blob": blob, "head": head, "differs_from_head": True}
+    assert main([*arguments, "--compare", "main"]) == 0
+    comparison = capsys.readouterr().out.split("# Comparison of ")[1].splitlines()
+    assert (
+        comparison[3:5]
+        == [
+            f"Issue state of refs/heads/main as synchronized at `{SYNCHRONIZED_AT}` "
+            "(source holon issues-main).",
+        ]
+        * 2
+    )
 
 
 def test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration(

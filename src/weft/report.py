@@ -1057,6 +1057,8 @@ def render_comparison(comparison: Comparison) -> str:
         f"From commit `{base.commit}` to commit `{other.commit}`."
         + working_tree_note(base, f" of {base.ref}")
         + working_tree_note(other, f" of {other.ref}"),
+        *synchronization_lines(base, f" of {base.ref}"),
+        *synchronization_lines(other, f" of {other.ref}"),
         "",
         "## Requirements",
         "",
