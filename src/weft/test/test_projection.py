@@ -97,7 +97,7 @@ REPORT_TERMS = {
         "case tests": {
             (
                 "VER-003",
-                "https://example.org/weft/profile-corpus/test/skid%2Ftest_transfer%2Epy%3A%3Atest_transfer_rate",
+                "https://example.org/weft/profile-corpus/test/skid%2Etest_transfer%2Etest_transfer_rate",
             )
         },
     },
