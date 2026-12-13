@@ -10,9 +10,10 @@ Usage::
     python scripts/build_toolkit.py [--install] [--out DIR]
     python scripts/build_toolkit.py --library DIR
 
-``--install`` installs the wheel into the running interpreter. Requires git,
-a Rust toolchain at the version the toolkit's workspace manifest names, and
-maturin.
+``--install`` installs the wheel into the running interpreter's environment,
+with ``python -m pip`` when that environment has pip and with ``uv pip`` when
+it does not and ``uv`` is on the path. Requires git, a Rust toolchain at the
+version the toolkit's workspace manifest names, and maturin.
 
 ``--library`` builds nothing: it checks out only the ``sysml.library``
 directory of SysML-v2-Release at the pinned library commit into ``DIR`` and
@@ -22,7 +23,9 @@ prints the library's path. Requires git.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import shlex
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -97,6 +100,23 @@ def apply_patches(source: Path) -> list[Path]:
     return patches
 
 
+def installer() -> list[str]:
+    """Return the command prefix that installs a wheel into the running interpreter's environment.
+
+    Raises:
+        SystemExit: The environment has no pip and ``uv`` is not on the path.
+    """
+    if importlib.util.find_spec("pip") is not None:
+        return [sys.executable, "-m", "pip", "install", "--force-reinstall"]
+    uv = shutil.which("uv")
+    if uv is not None:
+        return [uv, "pip", "install", "--python", sys.executable, "--reinstall"]
+    sys.exit(
+        f"--install needs pip or uv: {sys.executable} has no pip module, and uv is not on the "
+        "path. Install pip into the environment (python -m ensurepip) or install uv."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Build, and optionally install, the patched bindings."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -109,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.library:
         print(fetch_library(args.library, pins["library"]))
         return 0
+    install = installer() if args.install else None
     source = ROOT / "build" / "toolkit" / "sysml-toolkit"
     checkout(source, pins["toolkit"], pins["library"])
     patches = apply_patches(source)
@@ -119,12 +140,9 @@ def main(argv: list[str] | None = None) -> int:
         ["maturin", "build", "--release", "--manifest-path", str(manifest), "--out", str(args.out)],
         check=True,
     )
-    if args.install:
+    if install is not None:
         wheels = sorted(args.out.glob("sysmlv2-*.whl"), key=lambda p: p.stat().st_mtime)
-        subprocess.run(
-            [sys.executable, "-m", "pip", "install", "--force-reinstall", str(wheels[-1])],
-            check=True,
-        )
+        subprocess.run([*install, str(wheels[-1])], check=True)
     return 0
 
 

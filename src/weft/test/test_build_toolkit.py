@@ -68,3 +68,68 @@ def test_library_checks_out_only_the_pinned_standard_library(build_toolkit, tmp_
     assert any(
         command[:2] == ("git", "fetch") and pins["library"] in command for command in commands
     )
+
+
+@pytest.fixture
+def built_wheel(build_toolkit, tmp_path, monkeypatch):
+    """Replace the checkout, the patches, and maturin, and return the wheel a build leaves
+    and the commands ``main`` runs after it."""
+    wheel = tmp_path / "wheelhouse" / "sysmlv2-0.0.0-cp39-abi3-any.whl"
+    commands = []
+
+    def record(command, check):
+        assert check
+        if command[0] == "maturin":
+            wheel.parent.mkdir()
+            wheel.touch()
+        else:
+            commands.append(command)
+
+    monkeypatch.setattr(build_toolkit, "checkout", lambda *args: None)
+    monkeypatch.setattr(build_toolkit, "apply_patches", lambda source: [])
+    monkeypatch.setattr(build_toolkit.subprocess, "run", record)
+    return wheel, commands
+
+
+def environment(build_toolkit, monkeypatch, pip, uv):
+    monkeypatch.setattr(
+        build_toolkit.importlib.util, "find_spec", lambda name: object() if pip else None
+    )
+    monkeypatch.setattr(build_toolkit.shutil, "which", lambda name: uv)
+
+
+def test_install_uses_pip_where_the_environment_has_it(build_toolkit, built_wheel, monkeypatch):
+    wheel, commands = built_wheel
+    environment(build_toolkit, monkeypatch, pip=True, uv="/bin/uv")
+    assert build_toolkit.main(["--install", "--out", str(wheel.parent)]) == 0
+    assert commands == [[sys.executable, "-m", "pip", "install", "--force-reinstall", str(wheel)]]
+
+
+def test_install_uses_uv_in_an_environment_without_pip(build_toolkit, built_wheel, monkeypatch):
+    wheel, commands = built_wheel
+    environment(build_toolkit, monkeypatch, pip=False, uv="/bin/uv")
+    assert build_toolkit.main(["--install", "--out", str(wheel.parent)]) == 0
+    assert commands == [
+        ["/bin/uv", "pip", "install", "--python", sys.executable, "--reinstall", str(wheel)]
+    ]
+
+
+def test_install_without_pip_or_uv_names_both_before_building(
+    build_toolkit, built_wheel, monkeypatch
+):
+    wheel, commands = built_wheel
+    environment(build_toolkit, monkeypatch, pip=False, uv=None)
+    with pytest.raises(SystemExit) as exit_info:
+        build_toolkit.main(["--install", "--out", str(wheel.parent)])
+    message = str(exit_info.value.code)
+    assert "pip" in message and "uv" in message
+    assert not wheel.exists()
+    assert commands == []
+
+
+def test_a_build_without_install_installs_nothing(build_toolkit, built_wheel, monkeypatch):
+    wheel, commands = built_wheel
+    environment(build_toolkit, monkeypatch, pip=False, uv=None)
+    assert build_toolkit.main(["--out", str(wheel.parent)]) == 0
+    assert wheel.exists()
+    assert commands == []
