@@ -11,7 +11,7 @@ import os
 import sys
 import tomllib
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from weft.refs import git
 
@@ -50,8 +50,8 @@ def data_directory(
         home: The user's home directory; ``Path.home()`` by default.
 
     Returns:
-        ``%LOCALAPPDATA%`` on Windows, or ``AppData/Local`` under the home
-        directory when the variable is unset; ``Library/Application Support``
+        ``%LOCALAPPDATA%`` on Windows when it is an absolute path, or
+        ``AppData/Local`` under the home directory; ``Library/Application Support``
         under the home directory on macOS; and elsewhere ``$XDG_DATA_HOME``
         when it is an absolute path, or ``.local/share`` under the home
         directory.
@@ -61,7 +61,9 @@ def data_directory(
     home = Path.home() if home is None else home
     if platform == "win32":
         local = environment.get("LOCALAPPDATA")
-        return Path(local) if local else home / "AppData" / "Local"
+        if local and PureWindowsPath(local).is_absolute():
+            return Path(local)
+        return home / "AppData" / "Local"
     if platform == "darwin":
         return home / "Library" / "Application Support"
     configured = environment.get("XDG_DATA_HOME")
@@ -111,8 +113,9 @@ def install() -> Path:
     """Check out :data:`DIRECTORY` of :data:`REPOSITORY` at the pinned commit into
     :func:`checkout_directory`, and return :func:`installed_directory`.
 
-    Only the files under :data:`DIRECTORY` are fetched. A directory an
-    earlier call filled is fetched and checked out again.
+    The checkout holds :data:`DIRECTORY` and the files at the top level of
+    the repository, and no other directory. Every step is run on each call,
+    so a call completes a checkout that an earlier call left unfinished.
 
     Raises:
         weft.refs.RefError: ``git`` is not on the path, or a git command
@@ -120,11 +123,10 @@ def install() -> Path:
         OSError: The directory cannot be created.
     """
     destination = checkout_directory()
-    if not (destination / ".git").is_dir():
-        destination.mkdir(parents=True, exist_ok=True)
-        git(destination, "init", "-q")
-        git(destination, "remote", "add", "origin", REPOSITORY)
-        git(destination, "sparse-checkout", "set", DIRECTORY)
+    destination.mkdir(parents=True, exist_ok=True)
+    git(destination, "init", "-q")
+    git(destination, "config", "remote.origin.url", REPOSITORY)
+    git(destination, "sparse-checkout", "set", DIRECTORY)
     git(destination, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", pinned_commit())
     git(destination, "checkout", "-q", "--force", "FETCH_HEAD")
     return installed_directory()

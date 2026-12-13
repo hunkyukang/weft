@@ -627,6 +627,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_standard_library.py::test_a_missing_library_names_the_three_ways_to_give_one
   - verifiedBy: src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit
+  - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory
+  - verifiedBy: src/weft/test/test_standard_library.py::test_install_is_the_one_function_that_reaches_a_remote_and_only_the_cli_calls_it
   - verifiedBy: src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file
   - verifiedBy: src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use
   - verifiedBy: src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it

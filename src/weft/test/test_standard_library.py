@@ -1,5 +1,7 @@
 """Finding and installing the standard library (decision 0021)."""
 
+import ast
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from weft.standard_library import (
     pinned_commit,
     resolve,
 )
+from weft.test._fprime import git
 
 
 @pytest.fixture
@@ -43,6 +46,9 @@ def test_the_per_user_data_directory_follows_the_platform():
         home / "Library" / "Application Support"
     )
     assert data_directory({"LOCALAPPDATA": "C:/L"}, "win32", home) == Path("C:/L")
+    assert data_directory({"LOCALAPPDATA": "relative"}, "win32", home) == (
+        home / "AppData" / "Local"
+    )
     assert data_directory({}, "win32", home) == home / "AppData" / "Local"
 
 
@@ -101,21 +107,111 @@ def test_install_checks_out_only_the_library_at_the_pinned_commit(user_data, mon
     assert {root for root, _ in commands} == {checkout}
     assert [arguments for _, arguments in commands] == [
         ("init", "-q"),
-        ("remote", "add", "origin", "https://github.com/Systems-Modeling/SysML-v2-Release"),
+        (
+            "config",
+            "remote.origin.url",
+            "https://github.com/Systems-Modeling/SysML-v2-Release",
+        ),
         ("sparse-checkout", "set", "sysml.library"),
         ("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", pinned_commit()),
         ("checkout", "-q", "--force", "FETCH_HEAD"),
     ]
 
 
-def test_install_fetches_again_into_a_directory_it_filled(user_data, monkeypatch):
-    directory(installed_directory().parent / ".git")
-    commands = []
+@pytest.fixture
+def release(tmp_path, monkeypatch):
+    """A local repository in the place of SysML-v2-Release, with its head commit pinned."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    origin = directory(tmp_path / "release")
+    git(origin, "init", "-q")
+    for name in ("sysml.library/Kernel/Base.kerml", "doc/guide.txt", "LICENSE"):
+        (origin / name).parent.mkdir(parents=True, exist_ok=True)
+        (origin / name).write_text(name, encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "Release")
+    git(origin, "config", "uploadpack.allowFilter", "true")
+    git(origin, "config", "uploadpack.allowReachableSHA1InWant", "true")
+    commit = git(origin, "rev-parse", "HEAD")
+    monkeypatch.setattr(standard_library, "REPOSITORY", origin.as_uri())
+    monkeypatch.setattr(standard_library, "pinned_commit", lambda: commit)
+    return origin
 
-    def record(root, *arguments):
-        commands.append(arguments[0])
-        return b""
 
-    monkeypatch.setattr(standard_library, "git", record)
+def checked_out(checkout):
+    return sorted(
+        path.relative_to(checkout).as_posix()
+        for path in checkout.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(checkout).parts
+    )
+
+
+def test_install_checks_out_the_library_and_no_other_directory(user_data, release):
+    assert install() == installed_directory()
+    checkout = installed_directory().parent
+    assert checked_out(checkout) == ["LICENSE", "sysml.library/Kernel/Base.kerml"]
+    (installed_directory() / "Kernel" / "Base.kerml").unlink()
     install()
-    assert commands == ["fetch", "checkout"]
+    assert checked_out(checkout) == ["LICENSE", "sysml.library/Kernel/Base.kerml"]
+
+
+def test_install_completes_a_checkout_that_stopped_after_git_init(user_data, release):
+    checkout = directory(installed_directory().parent)
+    git(checkout, "init", "-q")
+    install()
+    assert checked_out(checkout) == ["LICENSE", "sysml.library/Kernel/Base.kerml"]
+
+
+NETWORK_MODULES = {
+    "aiohttp",
+    "ftplib",
+    "http",
+    "httpx",
+    "requests",
+    "smtplib",
+    "socket",
+    "ssl",
+    "urllib.request",
+    "urllib3",
+}
+REMOTE_GIT_COMMANDS = {"clone", "fetch", "ls-remote", "pull", "push", "submodule"}
+
+
+def imported(tree):
+    """Return the modules ``tree`` imports, each with every package above it."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules = [node.module]
+        else:
+            continue
+        for module in modules:
+            parts = module.split(".")
+            names |= {".".join(parts[: count + 1]) for count in range(len(parts))}
+    return names
+
+
+def test_install_is_the_one_function_that_reaches_a_remote_and_only_the_cli_calls_it():
+    package = Path(standard_library.__file__).parent
+    reaching, calling = set(), set()
+    for path in sorted(package.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        assert not imported(tree) & NETWORK_MODULES, path.name
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for call in ast.walk(function):
+                if not isinstance(call, ast.Call):
+                    continue
+                name = getattr(call.func, "attr", getattr(call.func, "id", None))
+                if name == "install":
+                    calling.add((path.name, function.name))
+                if name == "git" and any(
+                    isinstance(argument, ast.Constant) and argument.value in REMOTE_GIT_COMMANDS
+                    for argument in call.args
+                ):
+                    reaching.add((path.name, function.name))
+    assert reaching == {("standard_library.py", "install")}
+    assert calling == {("cli.py", "run_library")}
