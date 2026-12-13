@@ -643,6 +643,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_cli.py::test_report_finds_the_configuration_from_a_directory_below_it
   - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_a_configuration_names_weft_init
   - verifiedBy: src/weft/test/test_cli.py::test_the_root_is_the_directory_of_the_configuration
+  - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_finds_the_configuration_above_the_working_directory
 
 - R10.4 A command MUST resolve the standard library from `--library`, then from `WEFT_SYSML_LIBRARY`, then from a per-user directory keyed by the pinned library commit, and MUST name all three when none gives a directory. `weft library install` MUST fill that directory from the commit the package pins, which MUST agree with `toolkit/pins.toml`. `weft library install` and `weft sync issues` MUST be the only commands that make network requests, and validation, checks, reports, the service, and derivation MUST make none (decision 0021; AGENTS.md rule 9 and rule 12).
   - priority: MUST
