@@ -76,6 +76,7 @@ PAGES = {
     ),
 }
 SNAPSHOT = f"""# synchronized-at: {SYNCHRONIZED_AT}
+# synchronized-from: {BASE}
 number,state,state_reason,title,labels,pull_request,closed_at
 2,open,reopened,Issue 2,,false,
 5,closed,,Issue 5,,true,2026-11-30T10:00:00Z
@@ -91,38 +92,48 @@ def responses(pages, requests):
     return fetch
 
 
-def snapshot(*rows, first=f"# synchronized-at: {SYNCHRONIZED_AT}"):
-    lines = [first, "number,state,state_reason,title,labels,pull_request,closed_at", *rows]
+def snapshot(
+    *rows,
+    first=f"# synchronized-at: {SYNCHRONIZED_AT}",
+    second=f"# synchronized-from: {BASE}",
+    header="number,state,state_reason,title,labels,pull_request,closed_at",
+):
+    lines = [first, second, header, *rows]
     return Document("0123:issues.csv", ("\n".join(lines) + "\n").encode())
 
 
 def test_a_synchronization_pages_through_every_issue_and_pull_request():
     requests: list[tuple[str, str | None]] = []
-    found = issues.read_issues(REPOSITORY + ".git", "secret", responses(PAGES, requests))
+    found = issues.read_issues(BASE, "secret", responses(PAGES, requests))
     assert requests == [(FIRST_URL, "secret"), (SECOND_URL, "secret")]
     assert [read.number for read in found] == [2, 5, 7]
     assert found[1] == Issue(5, "closed", "", "Issue 5", (), True, "2026-11-30T10:00:00Z")
     assert found[2].labels == ("mass", "requirement")
-    assert issues.render_snapshot(found, SYNCHRONIZED_AT) == SNAPSHOT
+    assert issues.render_snapshot(found, SYNCHRONIZED_AT, BASE) == SNAPSHOT
 
 
 @pytest.mark.parametrize(
-    ("repository", "message"),
+    "base",
     [
-        (
-            "https://gitlab.example.org/pump/skid",
-            r"reads only GitHub's REST API for a repository on github\.com, and "
-            r"project\.repository is https://gitlab\.example\.org/pump/skid",
-        ),
-        ("https://github.com/example", r"not https://github\.com/\{owner\}/\{name\}"),
-        ("http://github.com/example/pump", r"not https://github\.com/\{owner\}/\{name\}"),
-        ("https://github.com/example/pump/issues", r"not https://github\.com/"),
+        "https://gitlab.example.org/pump/skid/issues/",
+        "https://github.com/example/issues/",
+        "http://github.com/example/pump/issues/",
+        "https://github.com/example/pump/",
+        "https://github.com/example/pump/issues",
+        "https://user:secret@github.com/example/pump/issues/",
+        "https://github.com:8443/example/pump/issues/",
+        "https://github.com/example/pump/issues/?state=open",
     ],
 )
-def test_a_repository_that_is_not_on_github_is_refused_naming_the_limitation(repository, message):
+def test_an_issue_base_that_names_no_repository_on_github_is_refused(base):
     requests: list[tuple[str, str | None]] = []
+    message = (
+        r"reads only GitHub's REST API, for the repository whose issues "
+        rf'key-kind\."issue"\.base names, and that base is {re.escape(base)}, not '
+        r"https://github\.com/\{owner\}/\{name\}/issues/$"
+    )
     with pytest.raises(SyncError, match=message):
-        issues.read_issues(repository, None, responses(PAGES, requests))
+        issues.read_issues(base, None, responses(PAGES, requests))
     assert requests == []
 
 
@@ -143,7 +154,7 @@ def test_a_repository_that_is_not_on_github_is_refused_naming_the_limitation(rep
 )
 def test_a_response_that_is_not_githubs_issue_list_fails(page, message):
     with pytest.raises(SyncError, match=message):
-        issues.read_issues(REPOSITORY, None, lambda url, token: page)
+        issues.read_issues(BASE, None, lambda url, token: page)
 
 
 def test_the_token_is_github_token_then_gh_token():
@@ -194,6 +205,7 @@ def test_a_request_github_refuses_or_that_cannot_be_made_fails(monkeypatch):
 def test_an_issue_is_minted_as_the_target_of_its_key_with_its_state():
     read = read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), CONFIGURATION)
     assert read.synchronized_at == SYNCHRONIZED_AT
+    assert read.synchronized_from == BASE
     graph = read.graph
     assert set(graph.subjects(RDF.type, ISSUE.Issue)) == {
         resolve_key(f"issue:{number}", CONFIGURATION, "") for number in (2, 5, 7)
@@ -229,7 +241,7 @@ def test_a_snapshot_with_no_row_is_one_of_a_repository_with_no_issue():
     read = read_issues(snapshot(), CONFIGURATION)
     assert len(read.graph) == 0
     assert read.synchronized_at == SYNCHRONIZED_AT
-    assert issues.render_snapshot((), SYNCHRONIZED_AT).encode() == snapshot().data
+    assert issues.render_snapshot((), SYNCHRONIZED_AT, BASE).encode() == snapshot().data
 
 
 def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
@@ -244,17 +256,16 @@ def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
         (snapshot(first="# synchronized-at: yesterday"), r"issues\.csv:1 is not"),
         (snapshot(first="# synchronized-at: 2026-12-13T08:30:00+01:00"), r"issues\.csv:1 is not"),
         (Document("0123:issues.csv", b"\xff\n"), r"issues\.csv is not UTF-8"),
-        (
-            Document("0123:issues.csv", f"# synchronized-at: {SYNCHRONIZED_AT}\nnumber\n".encode()),
-            "the header has no column state",
-        ),
-        (snapshot("x1,open,,T,,false,"), r"issues\.csv:3 has the number 'x1'"),
-        (snapshot("1,merged,,T,,false,"), r"issues\.csv:3 has the state 'merged'"),
-        (snapshot("1,open,,T,,no,"), r"issues\.csv:3 has the pull_request 'no'"),
-        (snapshot("1,closed,,T,,false,today"), r"issues\.csv:3 has the closed_at 'today'"),
+        (snapshot(second="number,state"), r"^0123:issues\.csv:2 is not '# synchronized-from: '"),
+        (snapshot(second="# synchronized-from: "), r"issues\.csv:2 is not"),
+        (snapshot(header="number"), "the header has no column state"),
+        (snapshot("x1,open,,T,,false,"), r"issues\.csv:4 has the number 'x1'"),
+        (snapshot("1,merged,,T,,false,"), r"issues\.csv:4 has the state 'merged'"),
+        (snapshot("1,open,,T,,no,"), r"issues\.csv:4 has the pull_request 'no'"),
+        (snapshot("1,closed,,T,,false,today"), r"issues\.csv:4 has the closed_at 'today'"),
         (
             snapshot("1,open,,T,,false,", "01,open,,T,,false,"),
-            r"issues\.csv:4 repeats the record https://github\.com/example/pump/issues/1$",
+            r"issues\.csv:5 repeats the record https://github\.com/example/pump/issues/1$",
         ),
     ],
 )
@@ -268,7 +279,7 @@ def test_an_issue_kind_without_a_base_names_the_setting():
         read_issues(snapshot("1,open,,T,,false,"), Configuration("https://example.org/p/"))
 
 
-def repository_with(tmp_path, tables, repository=REPOSITORY):
+def repository_with(tmp_path, tables, repository=REPOSITORY, base=BASE):
     if shutil.which("git") is None:
         pytest.skip("git is not on the path")
     top = tmp_path / "checkout"
@@ -277,7 +288,7 @@ def repository_with(tmp_path, tables, repository=REPOSITORY):
     git(top, "init", "-q")
     (project / CONFIGURATION_FILE).write_text(
         f'[project]\nbase = "https://example.org/pump/"\nrepository = "{repository}"\n\n'
-        f'[key-kind.issue]\nbase = "{BASE}"\n\n[branch.main]\ncurrent = true\n{tables}',
+        f'[key-kind.issue]\nbase = "{base}"\n\n[branch.main]\ncurrent = true\n{tables}',
         encoding="utf-8",
     )
     return top, project
@@ -329,16 +340,17 @@ def test_weft_sync_issues_writes_the_snapshot_the_configuration_names(
     time = written.splitlines()[0].removeprefix("# synchronized-at: ")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", time)
     assert written == SNAPSHOT.replace(SYNCHRONIZED_AT, time)
+    assert written.splitlines()[1] == f"# synchronized-from: {BASE}"
     assert not (top / "data" / "fixed.csv").exists()
     assert capsys.readouterr().out == (
         f"Wrote the state of 3 issues of {REPOSITORY} at {time} to data/issues.csv\n"
     )
     read = read_issues(top / "data" / "issues.csv", read_configuration(project / "weft.toml"))
-    assert read.synchronized_at == time
+    assert (read.synchronized_at, read.synchronized_from) == (time, BASE)
     assert len(set(read.graph.subjects(RDF.type, ISSUE.Issue))) == 3
 
 
-def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_a_github_repository(
+def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_an_issue_base_on_github(
     tmp_path, monkeypatch, capsys
 ):
     monkeypatch.setattr(issues, "request_page", responses({}, []))
@@ -347,13 +359,40 @@ def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_a_github_reposito
     assert 'names no snapshot to write: no [source.<name>] table has adapter = "issues"' in (
         capsys.readouterr().err
     )
-    gitlab = "https://gitlab.example.org/pump/skid"
-    _, project = repository_with(tmp_path / "gitlab", ISSUE_TABLES, gitlab)
+    gitlab = "https://gitlab.example.org/pump/skid/-/issues/"
+    _, project = repository_with(tmp_path / "gitlab", ISSUE_TABLES, base=gitlab)
     assert main(sync_arguments(project)) == 1
     assert capsys.readouterr().err == (
-        "weft: weft sync issues reads only GitHub's REST API for a repository on github.com, "
-        f"and project.repository is {gitlab}\n"
+        "weft: weft sync issues reads only GitHub's REST API, for the repository whose issues "
+        f'key-kind."issue".base names, and that base is {gitlab}, not '
+        "https://github.com/{owner}/{name}/issues/\n"
     )
+
+
+def test_weft_sync_issues_reads_the_repository_whose_issues_the_issue_base_names(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES, "https://github.com/example/skid")
+    requests: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, requests))
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    assert main(sync_arguments(project)) == 0
+    assert requests == [(FIRST_URL, None), (SECOND_URL, None)]
+    written = (top / "data" / "issues.csv").read_text(encoding="utf-8")
+    assert written.splitlines()[1] == f"# synchronized-from: {BASE}"
+    assert f"Wrote the state of 3 issues of {REPOSITORY} at " in capsys.readouterr().out
+
+
+def test_a_snapshot_is_refused_under_the_base_of_another_issue_system():
+    skid = "https://github.com/example/skid/issues/"
+    configuration = Configuration("https://example.org/pump/", {}, {"issue": skid})
+    message = (
+        rf"^0123:issues\.csv:2 holds the issues of {re.escape(BASE)}, and "
+        rf'key-kind\."issue"\.base is {re.escape(skid)}'
+    )
+    with pytest.raises(AdapterError, match=message):
+        read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), configuration)
 
 
 @needs_checkout

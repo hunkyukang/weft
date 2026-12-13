@@ -104,6 +104,9 @@ class Source(NamedTuple):
     synchronized_at: str | None = None
     """The time, in UTC, at which an issue snapshot's state was read from its issue
     system (``2026-12-13T08:30:00Z``); ``None`` for the other adapters."""
+    synchronized_from: str | None = None
+    """The issue system an issue snapshot's state was read from, as the base of the IRIs
+    of its issues; ``None`` for the other adapters."""
 
 
 def project_node(base: str) -> str:
@@ -442,6 +445,8 @@ def source_context(source: Source, holon: URIRef) -> Graph:
     context = Graph()
     synchronized = Literal(source.synchronized_at, datatype=XSD.dateTime)
     context.add((holon, MODEL.synchronizedAt, synchronized))
+    if source.synchronized_from is not None:
+        context.add((holon, MODEL.synchronizedFrom, URIRef(source.synchronized_from)))
     return context
 
 

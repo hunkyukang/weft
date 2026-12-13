@@ -88,7 +88,14 @@ def read_source(
         raise AdapterError(f"source {source.name!r} is a {source.adapter} paired with no ref")
     if source.adapter == ISSUES_ADAPTER:
         snapshot = read_issues(document, version.configuration)
-        return Source(source, snapshot.graph, at, version.ref, snapshot.synchronized_at)
+        return Source(
+            source,
+            snapshot.graph,
+            at,
+            version.ref,
+            snapshot.synchronized_at,
+            snapshot.synchronized_from,
+        )
     reader = PAIRED_READERS[source.adapter]
     return Source(
         source, reader(document, version.normative, version.configuration), at, version.ref

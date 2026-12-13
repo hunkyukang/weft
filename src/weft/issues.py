@@ -1,10 +1,10 @@
 """Synchronize a snapshot of a project's issues from GitHub (R5.4, OQ13).
 
-``weft sync issues`` is the one step of Weft that makes a network request. It
-reads the state of every issue and pull request of the project's repository
-from GitHub's REST API and writes it as a snapshot file, which the issue
+``weft sync issues`` makes network requests. It reads the state of every issue
+and pull request of the repository whose issues the ``issue`` key-kind base
+names from GitHub's REST API and writes it as a snapshot file, which the issue
 adapter (``weft.adapters.read_issues``) reads from git. Validation and reports
-read the snapshot and never call this module.
+read the snapshot, never call this module, and make no network request.
 """
 
 from __future__ import annotations
@@ -18,11 +18,20 @@ import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
-from urllib.parse import urlsplit
 
-from weft.adapters import ISSUE_COLUMNS, ISSUE_STATES, SYNCHRONIZED_AT, TAG_SEPARATOR, UTC_TIME
+from weft.adapters import (
+    ISSUE_COLUMNS,
+    ISSUE_STATES,
+    SYNCHRONIZED_AT,
+    SYNCHRONIZED_FROM,
+    TAG_SEPARATOR,
+    UTC_TIME,
+)
 
-GITHUB_HOST = "github.com"
+ISSUE_BASE = re.compile(r"(https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+))/issues/")
+"""The base of the issue IRIs of a repository on github.com, the repository's URL, and
+its ``{owner}/{name}``."""
+
 API = "https://api.github.com/"
 """The base of GitHub's REST API, under which every request of a synchronization is made."""
 
@@ -67,25 +76,25 @@ Fetch = Callable[[str, str | None], Page]
 """A function that requests one URL of GitHub's REST API with an optional token."""
 
 
-def repository_path(repository: str) -> str:
-    """Return ``{owner}/{name}`` of a repository on github.com.
+def repository(issue_base: str) -> tuple[str, str]:
+    """Return the repository on github.com whose issues ``issue_base`` names.
+
+    Returns:
+        The repository's URL, ``https://github.com/{owner}/{name}``, and its
+        ``{owner}/{name}``.
 
     Raises:
-        SyncError: ``repository`` is not ``https://github.com/{owner}/{name}``,
-            with or without ``.git`` or a trailing ``/``.
+        SyncError: ``issue_base`` is not
+            ``https://github.com/{owner}/{name}/issues/``.
     """
-    parts = urlsplit(repository)
-    segments = parts.path.removesuffix("/").removesuffix(".git").strip("/").split("/")
-    if (parts.hostname or "").lower() != GITHUB_HOST:
+    named = ISSUE_BASE.fullmatch(issue_base)
+    if named is None:
         raise SyncError(
-            f"weft sync issues reads only GitHub's REST API for a repository on {GITHUB_HOST}, "
-            f"and project.repository is {repository}"
+            "weft sync issues reads only GitHub's REST API, for the repository whose issues "
+            'key-kind."issue".base names, and that base is '
+            f"{issue_base}, not https://github.com/{{owner}}/{{name}}/issues/"
         )
-    if parts.scheme != "https" or len(segments) != 2 or not all(segments):
-        raise SyncError(
-            f"project.repository is {repository}, not https://{GITHUB_HOST}/{{owner}}/{{name}}"
-        )
-    return "/".join(segments)
+    return named[1], named[2]
 
 
 def request_page(url: str, token: str | None) -> Page:
@@ -160,12 +169,13 @@ def issue(record: Any, url: str) -> Issue:
 
 
 def read_issues(
-    repository: str, token: str | None = None, fetch: Fetch | None = None
+    issue_base: str, token: str | None = None, fetch: Fetch | None = None
 ) -> tuple[Issue, ...]:
     """Return the state of every issue and pull request of a repository on github.com.
 
     Args:
-        repository: The repository's URL, ``https://github.com/{owner}/{name}``.
+        issue_base: The base of the repository's issue IRIs,
+            ``https://github.com/{owner}/{name}/issues/``.
         token: A GitHub token, or ``None`` to make the requests without one.
         fetch: The function that makes each request; :func:`request_page` by default.
 
@@ -173,13 +183,12 @@ def read_issues(
         The issues, by number.
 
     Raises:
-        SyncError: The repository is not on github.com, a request fails, a
+        SyncError: ``issue_base`` names no repository on github.com, a request fails, a
             response is not a JSON list of issues, or a response names a next
             page outside GitHub's REST API.
     """
-    url: str | None = (
-        f"{API}repos/{repository_path(repository)}/issues?state=all&per_page={PAGE_SIZE}"
-    )
+    _, path = repository(issue_base)
+    url: str | None = f"{API}repos/{path}/issues?state=all&per_page={PAGE_SIZE}"
     found: dict[int, Issue] = {}
     while url is not None:
         page = (fetch or request_page)(url, token)
@@ -204,15 +213,16 @@ def utc_time(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime(TIME_FORMAT)
 
 
-def render_snapshot(issues: Sequence[Issue], synchronized_at: str) -> str:
+def render_snapshot(issues: Sequence[Issue], synchronized_at: str, issue_base: str) -> str:
     """Return the snapshot ``weft.adapters.read_issues`` reads.
 
-    The first line holds ``synchronized_at``. The table that follows has the
+    The first line holds ``synchronized_at`` and the second ``issue_base``, the
+    base of the issues' IRIs. The table that follows has the
     columns of ``weft.adapters.ISSUE_COLUMNS`` and one row per issue, by
     number. Each line ends with a line feed.
     """
     text = io.StringIO(newline="")
-    text.write(f"{SYNCHRONIZED_AT}{synchronized_at}\n")
+    text.write(f"{SYNCHRONIZED_AT}{synchronized_at}\n{SYNCHRONIZED_FROM}{issue_base}\n")
     table = csv.writer(text, lineterminator="\n")
     table.writerow(ISSUE_COLUMNS)
     for read in sorted(issues):
