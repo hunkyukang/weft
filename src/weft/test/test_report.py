@@ -35,6 +35,7 @@ from weft.test._checkout import needs_checkout
 from weft.test._fprime import DROP_COUNT_CHANNELS, TAGGED_TESTS, git
 from weft.test._model import model_sources
 from weft.vocabulary import DICTIONARY, OSLC_RM, PROJECTION, TEST, TOOLKIT_PROPERTY
+from weft.vocabulary import ISSUE as ISSUE_VOCABULARY
 
 DATA = Path(__file__).parent / "data"
 GAPS = DATA / "gaps"
@@ -1038,3 +1039,88 @@ def test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided():
     assert report.ALL_UNDECIDED not in mixed
     assert report.ALL_UNDECIDED not in render_report(fixture_report(analyze(numbered_graph("R1"))))
 
+
+def synchronized_issue(graph, number, state, reason=None):
+    issue = URIRef(f"{KEY_BASES['issue']}{number}")
+    graph.add((issue, RDF.type, ISSUE_VOCABULARY.Issue))
+    graph.add((issue, ISSUE_VOCABULARY.state, Literal(state)))
+    if reason is not None:
+        graph.add((issue, ISSUE_VOCABULARY.stateReason, Literal(reason)))
+
+
+def tracked_graph(*numbers):
+    graph = numbered_graph("R1")
+    for number in numbers:
+        tracked = URIRef(f"{KEY_BASES['issue']}{number}")
+        graph.add((NUMBERED["requirement/R1"], OSLC_RM.trackedBy, tracked))
+    return graph
+
+
+def test_a_synchronized_issue_is_its_key_linked_to_its_iri_with_its_state_in_number_order():
+    graph = tracked_graph(9, 10, 20, 100)
+    synchronized_issue(graph, 10, "open")
+    synchronized_issue(graph, 9, "closed", "not_planned")
+    analysis = analyze(graph, KEY_BASES, issues_synchronized=True)
+    (row,) = analysis.rows
+    base = KEY_BASES["issue"]
+    assert [(link.target.label, link.state) for link in row.issues] == [
+        ("issue:9", "closed: not_planned"),
+        ("issue:10", "open"),
+        ("issue:20", "not synchronized"),
+        ("issue:100", "not synchronized"),
+    ]
+    line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
+    assert (
+        f"| [issue:9]({base}9) (trackedBy, closed: not_planned)<br>"
+        f"[issue:10]({base}10) (trackedBy, open)<br>"
+        f"[issue:20]({base}20) (trackedBy, not synchronized)<br>"
+        f"[issue:100]({base}100) (trackedBy, not synchronized) |"
+    ) in line
+    unsynchronized = [gap for gap in analysis.gaps if gap.kind == "unsynchronized-issue"]
+    assert [report.gap_text(gap) for gap in unsynchronized] == [
+        "R1 tracked by issue:20",
+        "R1 tracked by issue:100",
+    ]
+    assert unsynchronized[0].element == report.Labeled(f"{base}20", "issue:20")
+    data = as_data(fixture_report(analysis))
+    assert data["rows"][0]["issues"][0] == {
+        "target": {"iri": f"{base}9", "label": "issue:9"},
+        "basis": "trackedBy",
+        "state": "closed: not_planned",
+    }
+    unlabeled = analyze(graph, issues_synchronized=True).rows[0].issues
+    assert [link.target.label for link in unlabeled] == [f"{base}{n}" for n in (9, 10, 20, 100)]
+
+
+def test_a_state_reason_that_holds_the_column_separator_stays_in_its_cell():
+    graph = tracked_graph(9)
+    synchronized_issue(graph, 9, "closed", "moved | elsewhere")
+    analysis = analyze(graph, KEY_BASES, issues_synchronized=True)
+    line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
+    issue = f"[issue:9]({KEY_BASES['issue']}9)"
+    assert f"| {issue} (trackedBy, closed: moved \\| elsewhere) |" in line
+    assert line.count(" | ") == matrix_line(
+        render_report(fixture_report(analyze(tracked_graph(9), KEY_BASES)), KEY_BASES), "R1"
+    ).count(" | ")
+
+
+def test_a_comparison_states_an_issues_key_and_its_state_on_each_side():
+    before = tracked_graph(9, 10)
+    synchronized_issue(before, 9, "open")
+    synchronized_issue(before, 10, "open")
+    after = tracked_graph(9, 10)
+    synchronized_issue(after, 9, "closed", "completed")
+    synchronized_issue(after, 10, "open")
+    base = fixture_report(analyze(before, KEY_BASES, issues_synchronized=True), "refs/tags/v1")
+    other = fixture_report(analyze(after, KEY_BASES, issues_synchronized=True))
+    comparison = compare(base, other)
+    rendered = render_comparison(comparison)
+    assert (
+        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
+        "-issue:9 (trackedBy, open) |"
+    ) in rendered.splitlines()
+    assert "issue:10" not in rendered
+    (changed,) = as_data(comparison)["changed"]
+    (change,) = changed["changes"]
+    assert change["column"] == "issues"
+    assert change["added"] == ["issue:9 (trackedBy, closed: completed)"]
