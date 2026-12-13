@@ -494,6 +494,15 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_the_repositorys_models_use_every_column_and_every_gap_kind
   - verifiedBy: src/weft/test/test_report.py::test_a_report_reads_the_projection_graphs_and_no_normative_graph_term
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_renders_a_ref_and_its_comparison
+  - verifiedBy: src/weft/test/test_report.py::test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers
+  - verifiedBy: src/weft/test/test_report.py::test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keeps_the_iri
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_renders_the_models_trace_keys
+  - verifiedBy: src/weft/test/test_report.py::test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them
+  - verifiedBy: src/weft/test/test_report.py::test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided
+  - verifiedBy: src/weft/test/test_report.py::test_texts_that_differ_only_in_leading_zeros_have_one_order
+  - verifiedBy: src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number
+  - verifiedBy: src/weft/test/test_report.py::test_a_key_is_the_literal_text_of_its_markdown_link
+  - verifiedBy: src/weft/test/test_report.py::test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri
 
 - R8.2 Weft MUST render a gap analysis listing requirements with no satisfying element, no verification, or no issue; requirements whose verification method includes `test` and that no test traces to, by a `validatedBy` link in the model or by a tag in the paired test inventory; elements stereotyped as components that no requirement concerns; derived requirements with no original; issue keys in the model that resolve to no synchronized issue; and satisfy claims that `verify` reports as violated (`docs/plans/adopter-capabilities.md`, C4).
   - priority: MUST
@@ -528,6 +537,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_service.py::test_a_rename_changes_only_the_element_and_its_references
   - verifiedBy: src/weft/test/test_service.py::test_weft_mcp_serves_the_tools_over_standard_input_and_output
   - verifiedBy: src/weft/test/test_service.py::test_every_tool_runs_on_a_model_in_this_repository
+  - verifiedBy: src/weft/test/test_service.py::test_check_says_to_git_add_a_source_the_patterns_select_and_git_does_not_track
+  - verifiedBy: src/weft/test/test_service.py::test_the_git_add_check_names_tracks_a_source_whose_name_starts_with_a_hyphen
 
 - R9.2 The service MUST offer `validate`, which runs the project's policy shapes over a version holon derived from the working tree or a recorded ref. Its report MUST give each policy node shape, under the node shape's IRI, the number of focus nodes that shape's target selects in the version holon. A property shape, or a member of a node shape's `sh:or` list, MUST NOT be given a count of its own.
   - priority: MUST

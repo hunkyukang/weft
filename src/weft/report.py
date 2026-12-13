@@ -7,8 +7,10 @@ and runs the SELECT queries in ``src/weft/queries/`` over the union of those
 graphs (R8.1, R8.2, DN7). It reads the synchronization time of a paired issue
 snapshot from that source holon's context (R5.4). It reads no normative graph.
 A source holon with no pairing, such as a test report, is not read. A report
-reads graphs and emits no triple. ``queries/README.md`` states each column,
-each component column, and each gap kind.
+reads graphs and emits no triple. ``COLUMNS``, ``COMPONENT_COLUMNS``,
+``GAP_KINDS``, and ``ISSUE_GAP_KINDS`` name each column, each component
+column, and each gap kind, and the header of each query file states what the
+query selects.
 
 The gaps about requirements and components are computed from the rows and
 the component sections, so a gap and the row or section it is about agree.
@@ -21,11 +23,14 @@ between two refs is reported as one removed and one added.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import unquote
 
 from holonic import HolonicDataset
 from rdflib import Graph, Literal, URIRef, Variable
@@ -33,6 +38,7 @@ from rdflib.term import Node
 
 from weft.configuration import ISSUES_ADAPTER, RecordedRef
 from weft.holons import model_holon, version_holon
+from weft.normative import escape_name
 from weft.projection import prepared
 from weft.vocabulary import MODEL, PROJECTION, TEST
 
@@ -126,7 +132,8 @@ class Link(NamedTuple):
     """An issue, commit, or test a requirement links to."""
 
     target: Labeled
-    """The issue, commit, or test."""
+    """The issue, commit, or test, labeled by its name in a source holon, then by
+    its trace key (:func:`trace_key`)."""
     basis: str
     """``trackedBy``, ``implementedBy``, or ``validatedBy`` for a trace link of the
     model, or ``tag`` for a test a test inventory tags with the requirement."""
@@ -147,7 +154,7 @@ class Entry(NamedTuple):
 
 
 class Row(NamedTuple):
-    """One row of the traceability matrix, each column sorted."""
+    """One row of the traceability matrix, each column sorted (:func:`sort_key`)."""
 
     requirement: Labeled
     """The requirement, labeled by its short name, then its qualified name, then
@@ -189,6 +196,15 @@ COLUMNS: Mapping[str, str] = {
 }
 """The heading of each column of a row after the requirement, in rendering order."""
 
+UNDECIDED = "undecided"
+"""The ``proj:verdict`` of a satisfy claim sysml-toolkit's ``verify`` does not decide."""
+
+ALL_UNDECIDED = f"The verdict of every satisfy claim is `{UNDECIDED}`."
+"""The sentence a rendered matrix states the verdicts by when every claim is undecided."""
+
+LINK_COLUMNS = ("issues", "commits", "tests")
+"""The columns of a row that hold :class:`Link` values."""
+
 
 class Component(NamedTuple):
     """A component section: an element stereotyped as a component or named by a satisfy claim."""
@@ -225,12 +241,12 @@ class Analysis(NamedTuple):
     """The traceability matrix, the component sections, and the gap analysis of a graph."""
 
     rows: tuple[Row, ...]
-    """One row per requirement, by label."""
+    """One row per requirement, by label in :func:`natural` order."""
     components: tuple[Component, ...]
-    """One section per component, by label."""
+    """One section per component, by label in :func:`natural` order."""
     gaps: tuple[Gap, ...]
     """The gaps, by kind in ``GAP_KINDS`` and then ``ISSUE_GAP_KINDS`` order, and then
-    by label."""
+    by label in :func:`natural` order."""
 
 
 class Synchronization(NamedTuple):
@@ -336,6 +352,35 @@ def label(graph: Graph, node: Node) -> Labeled:
     return Labeled(str(node), str(node))
 
 
+def trace_key(iri: str, key_bases: Mapping[str, str]) -> str | None:
+    """Return the trace key ``kind:identifier`` that resolves to ``iri``.
+
+    Args:
+        iri: An IRI.
+        key_bases: The base of each key kind, keyed by the kind's name
+            (``weft.configuration.Configuration.key_bases``).
+
+    Returns:
+        The key ``weft.normative.resolve_key`` resolves to ``iri``, of the kind
+        with the longest base when several kinds have one, or ``None`` when no
+        kind has one.
+    """
+    for kind, base in sorted(key_bases.items(), key=lambda item: (-len(item[1]), item[0])):
+        if iri.startswith(base):
+            identifier = unquote(iri[len(base) :])
+            if identifier and base + escape_name(identifier) == iri:
+                return f"{kind}:{identifier}"
+    return None
+
+
+def link_target(graph: Graph, node: Node, key_bases: Mapping[str, str]) -> Labeled:
+    """Return ``node`` with its label in ``graph``, or with its trace key when it has no label."""
+    labeled = label(graph, node)
+    if labeled.label != labeled.iri:
+        return labeled
+    return Labeled(labeled.iri, trace_key(labeled.iri, key_bases) or labeled.iri)
+
+
 def text(value: Node | None) -> str | None:
     """Return a bound literal's lexical form, or ``None`` for an unbound variable."""
     return None if value is None else str(value)
@@ -380,9 +425,31 @@ def cell_value(value: Any) -> str:
     return str(value)
 
 
-def sort_key(value: Any) -> tuple[str, ...]:
-    """Return the key values are sorted by: their rendered text, then their IRIs."""
-    return (cell_value(value), *iris(value))
+DIGITS = re.compile(r"(\d+)")
+
+
+def magnitude(digits: str) -> tuple[int, str]:
+    """Return a key that orders runs of decimal digits by the numbers they write."""
+    significant = "".join(str(unicodedata.digit(digit)) for digit in digits).lstrip("0")
+    return len(significant), significant
+
+
+def natural(text: str) -> tuple[tuple[int, str] | str, ...]:
+    """Return a key that orders ``text`` with each run of digits compared as a number.
+
+    ``R9.2`` precedes ``R9.10``, and ``R2.1`` precedes ``R10.1``.
+    """
+    return tuple(
+        magnitude(part) if index % 2 else part for index, part in enumerate(DIGITS.split(text))
+    )
+
+
+def sort_key(value: Any) -> tuple[Any, ...]:
+    """Return the key values are sorted by: their rendered text in :func:`natural`
+    order, then that text, then their IRIs.
+    """
+    rendered = cell_value(value)
+    return (natural(rendered), rendered, *iris(value))
 
 
 def ordered(values: Iterable[Any]) -> tuple[Any, ...]:
@@ -436,13 +503,18 @@ def issue_states(graph: Graph) -> dict[str, str]:
     return states
 
 
-def analyze(graph: Graph, issues_synchronized: bool = False) -> Analysis:
+def analyze(
+    graph: Graph, key_bases: Mapping[str, str] | None = None, issues_synchronized: bool = False
+) -> Analysis:
     """Return the traceability matrix (R8.1), the component sections, and the gap
     analysis (R8.2) of the union of a ref's graphs.
 
     Args:
         graph: A projection, its report graph, and the interiors of the source
             holons paired with it, in one graph.
+        key_bases: The base of each key kind, by which an issue, commit, or
+            test with no label is labeled by its trace key; with none, it is
+            labeled by its IRI.
         issues_synchronized: Whether ``graph`` holds an issue snapshot, which
             can hold no issue. With one, each linked issue carries its state
             and the gaps of ``ISSUE_GAP_KINDS`` are computed.
@@ -485,13 +557,13 @@ def analyze(graph: Graph, issues_synchronized: bool = False) -> Analysis:
     states = issue_states(graph) if issues_synchronized else None
     unsynchronized: set[tuple[Node, Node]] = set()
     for solution in select(graph, "requirement-links.rq"):
-        target, column = solution["target"], str(solution["column"])
+        node, column = solution["target"], str(solution["column"])
         state = None
         if states is not None and column == "issues":
-            state = states.get(str(target), NOT_SYNCHRONIZED)
-            if str(target) not in states:
-                unsynchronized.add((solution["requirement"], target))
-        link = Link(label(graph, target), str(solution["basis"]), state)
+            state = states.get(str(node), NOT_SYNCHRONIZED)
+            if str(node) not in states:
+                unsynchronized.add((solution["requirement"], node))
+        link = Link(link_target(graph, node, key_bases or {}), str(solution["basis"]), state)
         columns[str(solution["requirement"])][column].add(link)
     rows = tuple(
         sorted(
@@ -503,7 +575,7 @@ def analyze(graph: Graph, issues_synchronized: bool = False) -> Analysis:
                 )
                 for iri, requirement in requirements.items()
             ),
-            key=lambda row: (row.requirement.label, row.requirement.iri),
+            key=lambda row: sort_key(row.requirement),
         )
     )
     stereotyped = {str(solution["component"]) for solution in select(graph, "components.rq")}
@@ -525,7 +597,7 @@ def analyze(graph: Graph, issues_synchronized: bool = False) -> Analysis:
                 )
                 for iri in stereotyped | set(satisfies)
             ),
-            key=lambda component: (component.component.label, component.component.iri),
+            key=lambda component: sort_key(component.component),
         )
     )
     by_kind: dict[str, set[Gap]] = defaultdict(set)
@@ -565,7 +637,11 @@ def analyze(graph: Graph, issues_synchronized: bool = False) -> Analysis:
                 by_kind[CLOSED_ISSUES].add(Gap(CLOSED_ISSUES, row.requirement))
         for element, issue in unsynchronized:
             by_kind[UNSYNCHRONIZED_ISSUE].add(
-                Gap(UNSYNCHRONIZED_ISSUE, label(graph, element), label(graph, issue))
+                Gap(
+                    UNSYNCHRONIZED_ISSUE,
+                    label(graph, element),
+                    link_target(graph, issue, key_bases or {}),
+                )
             )
     gaps = tuple(
         gap for kind in (*GAP_KINDS, *ISSUE_GAP_KINDS) for gap in ordered(by_kind[kind.name])
@@ -664,16 +740,21 @@ def ref_graph(dataset: HolonicDataset, base: str, ref: RecordedRef) -> tuple[Gra
     return graph, "" if commit is None else str(commit), sorted(names)
 
 
-def report(dataset: HolonicDataset, base: str, ref: RecordedRef) -> Report:
+def report(
+    dataset: HolonicDataset,
+    base: str,
+    ref: RecordedRef,
+    key_bases: Mapping[str, str] | None = None,
+) -> Report:
     """Return the traceability matrix, the component sections, and the gap analysis of ``ref``.
 
-    The arguments and errors are those of :func:`ref_graph`.
+    ``key_bases`` is that of :func:`analyze`. The other arguments and the
+    errors are those of :func:`ref_graph`.
     """
     graph, commit, sources = ref_graph(dataset, base, ref)
     synchronized = synchronizations(dataset, base, ref)
-    return Report(
-        ref.full_name, commit, tuple(sources), *analyze(graph, bool(synchronized)), synchronized
-    )
+    analysis = analyze(graph, key_bases, bool(synchronized))
+    return Report(ref.full_name, commit, tuple(sources), *analysis, synchronized)
 
 
 def cells(row: Row) -> dict[str, tuple[str, ...]]:
@@ -778,8 +859,44 @@ def table(headings: Iterable[str]) -> list[str]:
     return ["| " + " | ".join(headings) + " |", "|---" * len(headings) + "|"]
 
 
-def render_report(report: Report) -> str:
-    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown."""
+MARKUP = re.compile(r"[\\`*\[\]<&~]|(?<![^\W_])_|_(?![^\W_])")
+"""The characters CommonMark or GitHub reads as markup in the text of a link: a
+``_`` is one unless a letter or a digit is on each side of it."""
+
+
+def matrix_value(value: Any, key_bases: Mapping[str, str], verdicts: bool = True) -> str:
+    """Return the Markdown of one value of a row's column.
+
+    A link whose target is labeled by its trace key is a Markdown link from
+    the key to the target's IRI. A claim is rendered without its verdict when
+    ``verdicts`` is false. Any other value is its :func:`cell_value`.
+    """
+    if isinstance(value, Claim) and not verdicts:
+        if value.through is None:
+            return value.element.label
+        return f"{value.element.label} (through {value.through.label})"
+    rendered = cell_value(value)
+    if isinstance(value, Link):
+        iri, key = value.target
+        if key != iri and trace_key(iri, key_bases) == key:
+            escaped = MARKUP.sub(r"\\\g<0>", key)
+            return f"[{escaped}]({iri})" + rendered[len(key) :]
+    return rendered
+
+
+def render_report(report: Report, key_bases: Mapping[str, str] | None = None) -> str:
+    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
+
+    The matrix has no Name column when no requirement has a declared name, and
+    the component sections no Dictionary rows column when no component defines
+    a dictionary entry. When every claim's verdict is ``undecided``, the
+    matrix states the verdict once, in ``ALL_UNDECIDED`` below its table, and
+    not on each claim.
+
+    Args:
+        report: The report.
+        key_bases: The key-kind bases ``report`` was analyzed with (:func:`analyze`).
+    """
     sources = ", ".join(report.sources) or "none"
     lines = [
         f"# Traceability of {report.ref}",
@@ -793,21 +910,45 @@ def render_report(report: Report) -> str:
         "",
         "## Traceability matrix",
         "",
-        *table(["Requirement", *COLUMNS.values()]),
     ]
+    columns = [
+        column
+        for column in COLUMNS
+        if column != "name" or any(row.name is not None for row in report.rows)
+    ]
+    claims = [claim for row in report.rows for claim in row.satisfied_by]
+    verdicts = not claims or any(claim.verdict != UNDECIDED for claim in claims)
+    titles = {**COLUMNS} if verdicts else {**COLUMNS, "satisfied_by": "Satisfied by"}
+    lines += table(["Requirement", *(titles[column] for column in columns)])
     for row in report.rows:
-        values = cells(row)
+        values = {
+            **cells(row),
+            **{
+                column: tuple(
+                    matrix_value(value, key_bases or {}, verdicts) for value in getattr(row, column)
+                )
+                for column in ("satisfied_by", *LINK_COLUMNS)
+            },
+        }
         lines.append(
             f"| {markdown_cell([row.requirement.label])} | "
-            + " | ".join(markdown_cell(values[column]) for column in COLUMNS)
+            + " | ".join(markdown_cell(values[column]) for column in columns)
             + " |"
         )
-    lines += ["", "## Components", "", *table(["Component", *COMPONENT_COLUMNS.values()])]
+    if not verdicts:
+        lines += ["", ALL_UNDECIDED]
+    component_columns = [
+        column
+        for column in COMPONENT_COLUMNS
+        if column != "dictionary" or any(component.dictionary for component in report.components)
+    ]
+    headings = (COMPONENT_COLUMNS[column] for column in component_columns)
+    lines += ["", "## Components", "", *table(["Component", *headings])]
     for component in report.components:
         values = component_cells(component)
         lines.append(
             f"| {markdown_cell([component.component.label])} | "
-            + " | ".join(markdown_cell(values[column]) for column in COMPONENT_COLUMNS)
+            + " | ".join(markdown_cell(values[column]) for column in component_columns)
             + " |"
         )
     lines += ["", "## Gap analysis", "", *table(["Gap", "Count", "Entries"])]

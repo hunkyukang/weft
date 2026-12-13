@@ -8,13 +8,13 @@ import socket
 from pathlib import Path
 
 import pytest
-from rdflib import RDF, Graph, Namespace, URIRef
+from rdflib import RDF, Graph, Literal, Namespace, URIRef
 
 from weft import issues, profile, report
 from weft.adapters import Document, read_issues
 from weft.cli import main, one_line
 from weft.configuration import CONFIGURATION_FILE, RecordedRef, read_configuration
-from weft.normative import derive, element_iris
+from weft.normative import derive, element_iris, escape_name
 from weft.projection import project
 from weft.report import (
     COLUMNS,
@@ -34,7 +34,7 @@ from weft.report import (
 from weft.test._checkout import needs_checkout
 from weft.test._fprime import DROP_COUNT_CHANNELS, TAGGED_TESTS, git
 from weft.test._model import model_sources
-from weft.vocabulary import TOOLKIT_PROPERTY
+from weft.vocabulary import DICTIONARY, OSLC_RM, PROJECTION, TEST, TOOLKIT_PROPERTY
 
 DATA = Path(__file__).parent / "data"
 GAPS = DATA / "gaps"
@@ -42,6 +42,7 @@ CASES = DATA / "report-cases"
 EXPECTED_COLUMNS = re.compile(r"^# Expected columns: (.+)$", re.MULTILINE)
 SYSML = Namespace("https://www.omg.org/spec/SysML/20250201/")
 TRACKED_BY = URIRef("http://open-services.net/ns/rm#trackedBy")
+NUMBERED = Namespace("https://example.org/numbered/")
 SVC_COMQUEUE_013 = "SVC-COMQUEUE-013"
 COM_QUEUE = "ComCcsds.comQueue"
 FIXTURE_GAPS = {
@@ -186,8 +187,10 @@ def test_svc_comqueue_013s_row_lists_its_satisfying_component_and_its_five_tests
     assert {link.target.label for link in row.tests} == TAGGED_TESTS
     assert {link.basis for link in row.tests} == {"tag"}
     assert row.methods == ("test",)
-    line = matrix_line(render_report(main_report), SVC_COMQUEUE_013)
-    assert f"{COM_QUEUE} (" in line
+    rendered = render_report(main_report)
+    line = matrix_line(rendered, SVC_COMQUEUE_013)
+    assert f"| {COM_QUEUE} |" in line
+    assert report.ALL_UNDECIDED in rendered.splitlines()
     for test in TAGGED_TESTS:
         assert f"{test} (tag)" in line
 
@@ -209,7 +212,8 @@ def test_the_captured_ref_shows_svc_comqueue_013_with_method_test_and_no_traced_
     assert captured.sources == ("dictionary-fa2fe56", "test-inventory-fbdc473-fprime-capture")
     rendered = render_report(captured)
     line = matrix_line(rendered, SVC_COMQUEUE_013)
-    assert "| test |" in line and f"{COM_QUEUE} (undecided)" in line
+    assert "| test |" in line and f"| {COM_QUEUE} |" in line
+    assert report.ALL_UNDECIDED in rendered.splitlines()
     assert "ComCcsds.comQueue.comIngressDropped (telemetry)" in matrix_line(rendered, COM_QUEUE)
 
 
@@ -700,12 +704,21 @@ def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
         (line,) = [line for line in lines if line.startswith(f"| {label} |")]
         for state in states:
             assert f"(trackedBy, {state})" in line
+    assert f"| [issue:1]({ISSUE}1) (trackedBy, open) |" in matrix_line("\n".join(lines), "GAP-1")
     for kind in ISSUE_GAP_KINDS:
         (expected,) = FIXTURE_ISSUE_GAPS[kind.name]
-        assert f"| {kind.title} | 1 | {expected} |" in lines
+        assert f"| {kind.title} | 1 | {expected.replace(ISSUE, 'issue:')} |" in lines
     assert main(report_arguments(directory, library, "--json")) == 0
     data = json.loads(capsys.readouterr().out)["report"]
     assert data["synchronized"] == [{"source": "issues-main", "time": SYNCHRONIZED_AT}]
+    (third,) = [row for row in data["rows"] if row["requirement"]["label"] == "GAP-3"]
+    assert third["issues"] == [
+        {
+            "target": {"iri": f"{ISSUE}3", "label": "issue:3"},
+            "basis": "trackedBy",
+            "state": "closed: completed",
+        }
+    ]
     assert {gap["kind"] for gap in data["gaps"]} == {*FIXTURE_GAPS, *FIXTURE_ISSUE_GAPS}
 
 
@@ -834,3 +847,194 @@ def test_two_violated_claims_on_one_requirement_are_two_gaps_across_refs():
     comparison = compare(base, other)
     assert [gap.element for gap in comparison.opened] == [second]
     assert [gap.element for gap in comparison.closed] == [first]
+
+
+def numbered_graph(*identifiers):
+    """A graph of one thread requirement per identifier, each with that short name."""
+    graph = Graph()
+    for identifier in identifiers:
+        requirement = NUMBERED[f"requirement/{identifier}"]
+        graph.add((requirement, RDF.type, PROJECTION.ThreadRequirement))
+        graph.add((requirement, PROJECTION.shortName, Literal(identifier)))
+    return graph
+
+
+def test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers():
+    graph = numbered_graph("R10.1", "R9.10", "R9.2", "R2.1")
+    for derived in ("R9.10", "R9.2"):
+        derivation = NUMBERED[f"derivation/{derived}"]
+        graph.add((derivation, RDF.type, PROJECTION.Derivation))
+        graph.add((derivation, PROJECTION.originalRequirement, NUMBERED["requirement/R2.1"]))
+        graph.add((derivation, PROJECTION.derivedRequirement, NUMBERED[f"requirement/{derived}"]))
+    for part in ("part10", "part9"):
+        graph.add((NUMBERED[part], RDF.type, PROJECTION.StereotypedPart))
+        graph.add((NUMBERED[part], PROJECTION.shortName, Literal(part)))
+    analysis = analyze(graph)
+    expected = ["R2.1", "R9.2", "R9.10", "R10.1"]
+    assert [row.requirement.label for row in analysis.rows] == expected
+    assert [derived.label for derived in analysis.rows[0].derived] == ["R9.2", "R9.10"]
+    assert [component.component.label for component in analysis.components] == ["part9", "part10"]
+    assert [gap.subject.label for gap in analysis.gaps if gap.kind == "unsatisfied"] == expected
+    data = as_data(fixture_report(analysis))
+    assert [row["requirement"]["label"] for row in data["rows"]] == expected
+
+
+def test_texts_that_differ_only_in_leading_zeros_have_one_order():
+    texts = ["v1", "v01", "v001", "v2", "v10"]
+    expected = ("v001", "v01", "v1", "v2", "v10")
+    for rotation in range(len(texts)):
+        assert report.ordered(texts[rotation:] + texts[:rotation]) == expected
+
+
+def test_a_run_of_digits_of_any_length_is_ordered_as_a_number():
+    long = "9" * 5000
+    texts = [f"R{long}0", f"R1{long}", f"R{long}", f"R0{long}", "R10", "R9", "R٣", "R2"]
+    assert report.ordered(texts) == (
+        "R2",
+        "R٣",
+        "R9",
+        "R10",
+        f"R0{long}",
+        f"R{long}",
+        f"R1{long}",
+        f"R{long}0",
+    )
+
+
+KEY_BASES = {
+    "issue": "https://example.org/numbered/issue/",
+    "test": "https://example.org/numbered/test/",
+    "decision": "https://example.org/numbered/issue/decision/",
+}
+
+
+def test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keeps_the_iri():
+    graph = numbered_graph("R1")
+    requirement = NUMBERED["requirement/R1"]
+    test = "https://example.org/numbered/test/src%2Fx%2Ftest_y%2Epy%3A%3Atest_z%5Ba%5D"
+    issue = "https://example.org/numbered/issue/42"
+    decision = "https://example.org/numbered/issue/decision/0016"
+    elsewhere = "https://example.org/elsewhere/7"
+    graph.add((requirement, OSLC_RM.validatedBy, URIRef(test)))
+    for target in (issue, decision, elsewhere):
+        graph.add((requirement, OSLC_RM.trackedBy, URIRef(target)))
+    analysis = analyze(graph, KEY_BASES)
+    (row,) = analysis.rows
+    assert [link.target for link in row.tests] == [
+        report.Labeled(test, "test:src/x/test_y.py::test_z[a]")
+    ]
+    assert [link.target.label for link in row.issues] == ["decision:0016", elsewhere, "issue:42"]
+    line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
+    assert f"[test:src/x/test_y.py::test_z\\[a\\]]({test}) (validatedBy)" in line
+    assert f"[decision:0016]({decision}) (trackedBy)<br>{elsewhere} (trackedBy)" in line
+    assert "%2F" not in line.replace(test, "")
+    data = as_data(fixture_report(analysis))
+    assert data["rows"][0]["tests"][0]["target"]["iri"] == test
+    assert [link.target.label for link in analyze(graph).rows[0].tests] == [test]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("a\\", "test:a\\\\"),
+        ("pkg/__init__.py::test_x", "test:pkg/\\_\\_init\\_\\_.py::test_x"),
+        ("_a_", "test:\\_a\\_"),
+        ("a*b*", "test:a\\*b\\*"),
+        ("`a`", "test:\\`a\\`"),
+        ("a<b>&amp;", "test:a\\<b>\\&amp;"),
+        ("a|b", "test:a\\|b"),
+        ("~~a~~", "test:\\~\\~a\\~\\~"),
+    ],
+)
+def test_a_key_is_the_literal_text_of_its_markdown_link(name, text):
+    graph = numbered_graph("R1")
+    test = KEY_BASES["test"] + escape_name(name)
+    graph.add((NUMBERED["requirement/R1"], OSLC_RM.validatedBy, URIRef(test)))
+    line = matrix_line(render_report(fixture_report(analyze(graph, KEY_BASES)), KEY_BASES), "R1")
+    assert f"| [{text}]({test}) (validatedBy) |" in line
+
+
+def test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri():
+    nested = {"issue": "https://x/issue/", "decision": "https://x/issue/decision-"}
+    assert report.trace_key("https://x/issue/decision-16", nested) == "decision:16"
+    assert report.trace_key("https://x/issue/16", nested) == "issue:16"
+    later = {"a": "https://x/a/", "b": "https://x/a/b-"}
+    assert report.trace_key("https://x/a/b-1", later) == "b:1"
+    assert report.trace_key("https://x/issue/a/b", nested) is None
+    assert report.trace_key("https://x/issue/4%32", nested) is None
+    assert report.trace_key("https://x/issue/", nested) is None
+
+
+def test_a_test_a_source_holon_names_keeps_its_name_and_is_not_a_markdown_link():
+    graph = numbered_graph("R1")
+    test = URIRef("https://example.org/numbered/test/suite%2Ecase")
+    graph.add((test, TEST.taggedWith, NUMBERED["requirement/R1"]))
+    graph.add((test, TEST.name, Literal("suite.case")))
+    analysis = analyze(graph, KEY_BASES)
+    line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
+    assert "| suite.case (tag) |" in line
+
+
+def test_weft_report_renders_the_models_trace_keys(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    assert main(report_arguments(directory, library)) == 0
+    line = matrix_line(capsys.readouterr().out, "GAP-1")
+    base = "https://example.org/weft/gap-fixture/"
+    assert f"| [issue:1]({base}issue/1) (trackedBy) |" in line
+    assert f"| [test:pump.test_mass]({base}test/pump%2Etest_mass) (validatedBy) |" in line
+
+
+def headings(rendered, first):
+    (line,) = [line for line in rendered.splitlines() if line.startswith(f"| {first} |")]
+    return [heading.strip() for heading in line.strip("|").split("|")]
+
+
+def test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them():
+    graph = numbered_graph("R1")
+    part = NUMBERED["part"]
+    graph.add((part, RDF.type, PROJECTION.StereotypedPart))
+    graph.add((part, PROJECTION.shortName, Literal("part")))
+    bare = render_report(fixture_report(analyze(graph)))
+    assert "Name" not in headings(bare, "Requirement")
+    assert headings(bare, "Component") == ["Component", "Satisfies"]
+    assert matrix_line(bare, "R1").count("|") == len(COLUMNS) + 1
+    assert matrix_line(bare, "part") == "| part | none |"
+    graph.add((NUMBERED["requirement/R1"], PROJECTION.declaredName, Literal("first")))
+    entry = NUMBERED["command/part.RESET"]
+    graph.add((entry, RDF.type, DICTIONARY.Command))
+    graph.add((entry, DICTIONARY.name, Literal("part.RESET")))
+    graph.add((entry, DICTIONARY.definedBy, part))
+    full = render_report(fixture_report(analyze(graph)))
+    assert headings(full, "Requirement") == ["Requirement", *COLUMNS.values()]
+    assert headings(full, "Component") == ["Component", *COMPONENT_COLUMNS.values()]
+    assert matrix_line(full, "R1").startswith("| R1 | first |")
+    assert matrix_line(full, "part") == "| part | none | part.RESET (command) |"
+
+
+def claimed_graph(*verdicts):
+    """A graph of ``R1`` and one satisfy claim on it per verdict, by ``part{n}``."""
+    graph = numbered_graph("R1")
+    for index, verdict in enumerate(verdicts):
+        claim, part = NUMBERED[f"claim/{index}"], NUMBERED[f"part{index}"]
+        graph.add((claim, RDF.type, PROJECTION.SatisfyClaim))
+        graph.add((claim, PROJECTION.requirement, NUMBERED["requirement/R1"]))
+        graph.add((claim, PROJECTION.satisfiedBy, part))
+        graph.add((claim, PROJECTION.verdict, Literal(verdict)))
+        graph.add((part, PROJECTION.shortName, Literal(f"part{index}")))
+    return graph
+
+
+def test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided():
+    analysis = analyze(claimed_graph("undecided", "undecided"))
+    assert [claim.verdict for claim in analysis.rows[0].satisfied_by] == ["undecided"] * 2
+    rendered = render_report(fixture_report(analysis))
+    assert "Satisfied by" in headings(rendered, "Requirement")
+    assert "| part0<br>part1 |" in matrix_line(rendered, "R1")
+    assert rendered.count("undecided") == 1
+    assert "The verdict of every satisfy claim is `undecided`." in rendered.splitlines()
+    mixed = render_report(fixture_report(analyze(claimed_graph("undecided", "satisfied"))))
+    assert COLUMNS["satisfied_by"] in headings(mixed, "Requirement")
+    assert "| part0 (undecided)<br>part1 (satisfied) |" in matrix_line(mixed, "R1")
+    assert report.ALL_UNDECIDED not in mixed
+    assert report.ALL_UNDECIDED not in render_report(fixture_report(analyze(numbered_graph("R1"))))
+
