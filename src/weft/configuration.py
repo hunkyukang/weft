@@ -757,7 +757,7 @@ def table_names(document: Mapping[str, Any], table: str) -> set[str]:
 
 
 def configured_intent(
-    name: str, entry: Any, path: str, sources: set[str], refs: set[str]
+    name: str, entry: Any, path: str, sources: set[str] | None, refs: set[str]
 ) -> ConfiguredIntent:
     """Return the intent one ``[intent.<name>]`` table names.
 
@@ -765,7 +765,9 @@ def configured_intent(
         name: The table's name.
         entry: The table.
         path: The file's name in error messages.
-        sources: The names of the source holons the same file names.
+        sources: The names of the source holons the same file names, or
+            ``None`` when its ``source`` is not a table, and then no name is
+            refused for being absent from it.
         refs: The names of the refs the same file records.
 
     Raises:
@@ -785,7 +787,7 @@ def configured_intent(
         problems.add(f"{path}: {setting} must be a list of source holon names")
         problems.check()
     for item in closed:
-        if item in sources:
+        if sources is None or item in sources:
             continue
         if short_ref_name(item) in refs:
             problems.add(
@@ -819,7 +821,8 @@ def configured_intents(document: Mapping[str, Any], path: str) -> list[Configure
     entries = document.get(INTENT_TABLE, {})
     if not isinstance(entries, dict):
         raise ConfigurationError(f"{path}: {INTENT_TABLE} must be a table")
-    sources = table_names(document, SOURCE_TABLE)
+    named = document.get(SOURCE_TABLE, {})
+    sources = set(named) if isinstance(named, dict) else None
     refs = {name for table in REF_TABLES for name in table_names(document, table)}
     intents = []
     problems = Problems()

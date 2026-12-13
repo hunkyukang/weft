@@ -538,6 +538,13 @@ def test_the_problems_of_every_document_are_reported_in_one_error():
     assert third == "c.toml: project.base is set in another file"
 
 
+def test_a_source_that_is_no_table_is_the_only_problem_of_an_intent_that_closes_one():
+    text = "source = 5\n" + PROJECT + '[intent.review]\nclosed = ["tests"]\n'
+    with pytest.raises(ConfigurationError) as raised:
+        parse_configuration(("weft.toml", text))
+    assert raised.value.problems == ("weft.toml: source must be a table",)
+
+
 def test_one_problem_is_the_whole_message():
     with pytest.raises(ConfigurationError) as raised:
         parse_configuration(("weft.toml", "[project]\n"))
