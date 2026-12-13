@@ -169,7 +169,7 @@ COLUMNS: Mapping[str, str] = {
 """The heading of each column of a row after the requirement, in rendering order."""
 
 UNDECIDED = "undecided"
-"""The ``proj:verdict`` of a satisfy claim whose requirement holds no constraint to evaluate."""
+"""The ``proj:verdict`` of a satisfy claim sysml-toolkit's ``verify`` does not decide."""
 
 ALL_UNDECIDED = f"The verdict of every satisfy claim is `{UNDECIDED}`."
 """The sentence a rendered matrix states the verdicts by when every claim is undecided."""
