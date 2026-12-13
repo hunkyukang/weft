@@ -25,6 +25,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import unquote
 
 from holonic import HolonicDataset
 from rdflib import Graph, URIRef, Variable
@@ -32,6 +33,7 @@ from rdflib.term import Node
 
 from weft.configuration import RecordedRef
 from weft.holons import model_holon, version_holon
+from weft.normative import escape_name
 from weft.projection import prepared
 from weft.vocabulary import MODEL, PROJECTION, TEST
 
@@ -106,7 +108,8 @@ class Link(NamedTuple):
     """An issue, commit, or test a requirement links to."""
 
     target: Labeled
-    """The issue, commit, or test."""
+    """The issue, commit, or test, labeled by its name in a source holon, then by
+    its trace key (:func:`trace_key`)."""
     basis: str
     """``trackedBy``, ``implementedBy``, or ``validatedBy`` for a trace link of the
     model, or ``tag`` for a test a test inventory tags with the requirement."""
@@ -163,6 +166,9 @@ COLUMNS: Mapping[str, str] = {
     "tests": "Tests",
 }
 """The heading of each column of a row after the requirement, in rendering order."""
+
+LINK_COLUMNS = ("issues", "commits", "tests")
+"""The columns of a row that hold :class:`Link` values."""
 
 
 class Component(NamedTuple):
@@ -297,6 +303,35 @@ def label(graph: Graph, node: Node) -> Labeled:
     return Labeled(str(node), str(node))
 
 
+def trace_key(iri: str, key_bases: Mapping[str, str]) -> str | None:
+    """Return the trace key ``kind:identifier`` that resolves to ``iri``.
+
+    Args:
+        iri: An IRI.
+        key_bases: The base of each key kind, keyed by the kind's name
+            (``weft.configuration.Configuration.key_bases``).
+
+    Returns:
+        The key ``weft.normative.resolve_key`` resolves to ``iri``, of the kind
+        with the longest base when several kinds have one, or ``None`` when no
+        kind has one.
+    """
+    for kind, base in sorted(key_bases.items(), key=lambda item: (-len(item[1]), item[0])):
+        if iri.startswith(base):
+            identifier = unquote(iri[len(base) :])
+            if identifier and base + escape_name(identifier) == iri:
+                return f"{kind}:{identifier}"
+    return None
+
+
+def link_target(graph: Graph, node: Node, key_bases: Mapping[str, str]) -> Labeled:
+    """Return ``node`` with its label in ``graph``, or with its trace key when it has no label."""
+    labeled = label(graph, node)
+    if labeled.label != labeled.iri:
+        return labeled
+    return Labeled(labeled.iri, trace_key(labeled.iri, key_bases) or labeled.iri)
+
+
 def text(value: Node | None) -> str | None:
     """Return a bound literal's lexical form, or ``None`` for an unbound variable."""
     return None if value is None else str(value)
@@ -393,13 +428,16 @@ def ancestors(covering: Mapping[str, set[Node]], iri: str) -> set[Node]:
     return found
 
 
-def analyze(graph: Graph) -> Analysis:
+def analyze(graph: Graph, key_bases: Mapping[str, str] | None = None) -> Analysis:
     """Return the traceability matrix (R8.1), the component sections, and the gap
     analysis (R8.2) of the union of a ref's graphs.
 
     Args:
         graph: A projection, its report graph, and the interiors of the source
             holons paired with it, in one graph.
+        key_bases: The base of each key kind, by which an issue, commit, or
+            test with no label is labeled by its trace key; with none, it is
+            labeled by its IRI.
     """
     requirements: dict[str, Labeled] = {}
     names: dict[str, str | None] = {}
@@ -437,7 +475,8 @@ def analyze(graph: Graph) -> Analysis:
         if "usage" in solution:
             cases.add(label(graph, solution["usage"]))
     for solution in select(graph, "requirement-links.rq"):
-        link = Link(label(graph, solution["target"]), str(solution["basis"]))
+        target = link_target(graph, solution["target"], key_bases or {})
+        link = Link(target, str(solution["basis"]))
         columns[str(solution["requirement"])][str(solution["column"])].add(link)
     rows = tuple(
         sorted(
@@ -552,13 +591,19 @@ def ref_graph(dataset: HolonicDataset, base: str, ref: RecordedRef) -> tuple[Gra
     return graph, "" if commit is None else str(commit), sorted(names)
 
 
-def report(dataset: HolonicDataset, base: str, ref: RecordedRef) -> Report:
+def report(
+    dataset: HolonicDataset,
+    base: str,
+    ref: RecordedRef,
+    key_bases: Mapping[str, str] | None = None,
+) -> Report:
     """Return the traceability matrix, the component sections, and the gap analysis of ``ref``.
 
-    The arguments and errors are those of :func:`ref_graph`.
+    ``key_bases`` is that of :func:`analyze`. The other arguments and the
+    errors are those of :func:`ref_graph`.
     """
     graph, commit, sources = ref_graph(dataset, base, ref)
-    return Report(ref.full_name, commit, tuple(sources), *analyze(graph))
+    return Report(ref.full_name, commit, tuple(sources), *analyze(graph, key_bases))
 
 
 def cells(row: Row) -> dict[str, tuple[str, ...]]:
@@ -663,8 +708,28 @@ def table(headings: Iterable[str]) -> list[str]:
     return ["| " + " | ".join(headings) + " |", "|---" * len(headings) + "|"]
 
 
-def render_report(report: Report) -> str:
-    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown."""
+def matrix_value(value: Any, key_bases: Mapping[str, str]) -> str:
+    """Return the Markdown of one value of a row's column.
+
+    A link whose target is labeled by its trace key is a Markdown link from
+    the key to the target's IRI. Any other value is its :func:`cell_value`.
+    """
+    rendered = cell_value(value)
+    if isinstance(value, Link):
+        iri, key = value.target
+        if key != iri and trace_key(iri, key_bases) == key:
+            escaped = key.replace("[", "\\[").replace("]", "\\]")
+            return f"[{escaped}]({iri})" + rendered[len(key) :]
+    return rendered
+
+
+def render_report(report: Report, key_bases: Mapping[str, str] | None = None) -> str:
+    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
+
+    Args:
+        report: The report.
+        key_bases: The key-kind bases ``report`` was analyzed with (:func:`analyze`).
+    """
     sources = ", ".join(report.sources) or "none"
     lines = [
         f"# Traceability of {report.ref}",
@@ -676,7 +741,13 @@ def render_report(report: Report) -> str:
         *table(["Requirement", *COLUMNS.values()]),
     ]
     for row in report.rows:
-        values = cells(row)
+        values = {
+            **cells(row),
+            **{
+                column: tuple(matrix_value(value, key_bases or {}) for value in getattr(row, column))
+                for column in LINK_COLUMNS
+            },
+        }
         lines.append(
             f"| {markdown_cell([row.requirement.label])} | "
             + " | ".join(markdown_cell(values[column]) for column in COLUMNS)

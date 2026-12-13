@@ -29,7 +29,7 @@ from weft.report import (
 from weft.test._checkout import needs_checkout
 from weft.test._fprime import DROP_COUNT_CHANNELS, TAGGED_TESTS, git
 from weft.test._model import model_sources
-from weft.vocabulary import OSLC_RM, PROJECTION, TOOLKIT_PROPERTY
+from weft.vocabulary import OSLC_RM, PROJECTION, TEST, TOOLKIT_PROPERTY
 
 DATA = Path(__file__).parent / "data"
 GAPS = DATA / "gaps"
@@ -692,3 +692,54 @@ def test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers():
     assert [gap.subject.label for gap in analysis.gaps if gap.kind == "unsatisfied"] == expected
     data = as_data(fixture_report(analysis))
     assert [row["requirement"]["label"] for row in data["rows"]] == expected
+
+
+KEY_BASES = {
+    "issue": "https://example.org/numbered/issue/",
+    "test": "https://example.org/numbered/test/",
+    "decision": "https://example.org/numbered/issue/decision/",
+}
+
+
+def test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keeps_the_iri():
+    graph = numbered_graph("R1")
+    requirement = NUMBERED["requirement/R1"]
+    test = "https://example.org/numbered/test/src%2Fx%2Ftest_y%2Epy%3A%3Atest_z%5Ba%5D"
+    issue = "https://example.org/numbered/issue/42"
+    decision = "https://example.org/numbered/issue/decision/0016"
+    elsewhere = "https://example.org/elsewhere/7"
+    graph.add((requirement, OSLC_RM.validatedBy, URIRef(test)))
+    for target in (issue, decision, elsewhere):
+        graph.add((requirement, OSLC_RM.trackedBy, URIRef(target)))
+    analysis = analyze(graph, KEY_BASES)
+    (row,) = analysis.rows
+    assert [link.target for link in row.tests] == [
+        report.Labeled(test, "test:src/x/test_y.py::test_z[a]")
+    ]
+    assert [link.target.label for link in row.issues] == ["decision:0016", elsewhere, "issue:42"]
+    line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
+    assert f"[test:src/x/test_y.py::test_z\\[a\\]]({test}) (validatedBy)" in line
+    assert f"[decision:0016]({decision}) (trackedBy)<br>{elsewhere} (trackedBy)" in line
+    assert "%2F" not in line.replace(test, "")
+    data = as_data(fixture_report(analysis))
+    assert data["rows"][0]["tests"][0]["target"]["iri"] == test
+    assert [link.target.label for link in analyze(graph).rows[0].tests] == [test]
+
+
+def test_a_test_a_source_holon_names_keeps_its_name_and_is_not_a_markdown_link():
+    graph = numbered_graph("R1")
+    test = URIRef("https://example.org/numbered/test/suite%2Ecase")
+    graph.add((test, TEST.taggedWith, NUMBERED["requirement/R1"]))
+    graph.add((test, TEST.name, Literal("suite.case")))
+    analysis = analyze(graph, KEY_BASES)
+    line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
+    assert "| suite.case (tag) |" in line
+
+
+def test_weft_report_renders_the_models_trace_keys(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    assert main(report_arguments(directory, library)) == 0
+    line = matrix_line(capsys.readouterr().out, "GAP-1")
+    base = "https://example.org/weft/gap-fixture/"
+    assert f"| [issue:1]({base}issue/1) (trackedBy) |" in line
+    assert f"| [test:pump.test_mass]({base}test/pump%2Etest_mass) (validatedBy) |" in line
