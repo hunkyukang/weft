@@ -500,6 +500,12 @@ def test_the_line_under_a_title_states_what_was_read_from_the_working_tree(
     assert render_comparison(compare(derived, other)).splitlines()[2] == (
         f"From commit `{'a' * 40}` to commit `{'b' * 40}`.{named}"
     )
+    assert render_comparison(compare(other, derived)).splitlines()[2] == (
+        f"From commit `{'b' * 40}` to commit `{'a' * 40}`.{named}"
+    )
+    assert render_comparison(compare(derived, derived)).splitlines()[2] == (
+        f"From commit `{'a' * 40}` to commit `{'a' * 40}`.{named}{named}"
+    )
 
 
 def test_a_report_and_a_comparison_serialize_as_json(fixture_analysis):

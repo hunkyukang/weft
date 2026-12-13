@@ -417,7 +417,9 @@ def current_branch(directory: Path) -> str:
         ) from error
 
 
-SCP_LIKE_REMOTE = re.compile(r"(?P<host>[^/:@\s]+@[^/:\s]+):(?P<path>[^/\s][^\s]*)")
+SCP_LIKE_REMOTE = re.compile(
+    r"(?P<host>[^/:@\s]+@(?:\[[^\]\s]+\]|[^/:\[\s]+)):/?(?P<path>[^/\s]\S*)"
+)
 """A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI."""
 
 
