@@ -8,6 +8,7 @@ They also compare the model's architecture with the modules of ``src/weft/``
 and ``scripts/``.
 """
 
+import ast
 import re
 from collections import Counter, defaultdict
 from typing import Any
@@ -77,9 +78,49 @@ SATISFYING = ("implemented", "verified")
 """The implementation statuses whose requirements the constrained components satisfy; a
 requirement of any other status is allocated to them."""
 MODULE_ROOTS = ("src/weft", "scripts")
+TEST_DIRECTORY = "src/weft/test"
 EXCLUDED_MODULES = {
     "src/weft/__init__.py": "holds the package's docstring and version, and no code",
 }
+MODULE_OWNERS = {
+    "scripts/build_toolkit.py": "Weft.ToolkitBuild",
+    "scripts/measurement.py": "Weft",
+    "scripts/schema_table.py": "Weft",
+    "src/weft/adapters.py": (
+        "Weft.DictionaryAdapter Weft.TestInventoryAdapter Weft.TestResultAdapter"
+    ),
+    "src/weft/cli.py": "Weft.Cli",
+    "src/weft/configuration.py": "Weft",
+    "src/weft/holons.py": "Weft.Holons",
+    "src/weft/intent.py": "Weft.IntentRunner",
+    "src/weft/metamodel.py": "Weft.Derivation",
+    "src/weft/normative.py": "Weft.Derivation",
+    "src/weft/ontology.py": "Weft.OntologyExport",
+    "src/weft/profile.py": "Weft.Profile",
+    "src/weft/projection.py": "Weft.Projection",
+    "src/weft/refs.py": "Weft.Holons",
+    "src/weft/report.py": "Weft.Reports",
+    "src/weft/runner.py": "Weft.IntentRunner",
+    "src/weft/service.py": "Weft.McpService",
+    "src/weft/sources.py": "Weft.Holons",
+    "src/weft/toolkit.py": "Weft.Derivation",
+    "src/weft/versions.py": "Weft.Holons",
+    "src/weft/vocabulary.py": "Weft",
+}
+"""The component definition, by short name, or the package, by name, that owns the part
+usages typed by each module's definition."""
+ENUMERATIONS = {
+    "PriorityKind": {"MUST", "SHOULD"},
+    "ImplementationKind": {"not-started", "in-progress", "implemented", "verified"},
+}
+STANDARD_LIBRARY_DEFINITION = ""
+"""The name ``Model.metadata_names`` gives a usage of ``VerificationMethod``, whose definition
+is in the standard library and not among the exported elements."""
+REQUIREMENTS_FILE = "models/weft/requirements.sysml"
+SPECIFICATION_FILE = "models/weft/specification.sysml"
+SATISFACTION_FILE = "models/weft/satisfaction.sysml"
+VERIFICATION_FILE = "models/weft/verification.sysml"
+ARCHITECTURE_FILE = "models/weft/architecture.sysml"
 Element = dict[str, Any]
 
 
@@ -130,6 +171,8 @@ def read_specification(text: str | None = None) -> Specification:
             raise ValueError(f"front matter line with no place in the model: {line!r}")
         spec.front[key] = value
     section = ""
+    group = ""
+    seen: set[str] = set()
     item: Item | None = None
     rest = iter(lines[end + 1 :])
     for line in rest:
@@ -148,13 +191,17 @@ def read_specification(text: str | None = None) -> Specification:
                 raise ValueError(f"section with no place in the model: {line!r}")
             spec.prose[section] = []
             spec.items[section] = []
-        elif (group := GROUP.match(line)) and section == "Requirements":
-            spec.groups[group[1]] = group[2]
+        elif (found_group := GROUP.match(line)) and section == "Requirements":
+            spec.groups[found_group[1]] = found_group[2]
+            group = found_group[1]
         elif (found := ITEM.match(line)) and section in IDENTIFIERS:
             if not re.fullmatch(IDENTIFIERS[section], found[1]):
                 raise ValueError(f"identifier with no place in the model: {line!r}")
-            if section == "Requirements" and found[1].split(".")[0] not in spec.groups:
+            if section == "Requirements" and found[1].split(".")[0] != group:
                 raise ValueError(f"requirement with no place in the model: {line!r}")
+            if found[1] in seen:
+                raise ValueError(f"repeated identifier with no place in the model: {line!r}")
+            seen.add(found[1])
             item = Item(found[1], found[2])
             spec.items[section].append(item)
         elif (found := ANNOTATION.match(line)) and item is not None:
@@ -187,6 +234,21 @@ class Model:
 
     def get(self, reference: Element) -> Element:
         return self.index[reference["@id"]]
+
+    def owned(self, owner: Element) -> Counter[str]:
+        """Return how many elements of each metaclass ``owner`` owns directly."""
+        return Counter(
+            element["@type"]
+            for element in self.elements
+            if element.get("owner") and element["owner"]["@id"] == owner["@id"]
+        )
+
+    def metadata_names(self, owner: Element) -> list[str]:
+        return sorted(
+            self.index.get(member["metadataDefinition"]["@id"], {}).get("declaredName", "")
+            for member in map(self.get, owner["ownedMember"])
+            if member["@type"] == "MetadataUsage"
+        )
 
     def named(self, qualified_name: str) -> Element:
         (element,) = [e for e in self.elements if e.get("qualifiedName") == qualified_name]
@@ -309,8 +371,13 @@ def modules():
         path.relative_to(ROOT).as_posix()
         for root in MODULE_ROOTS
         for path in (ROOT / root).rglob("*.py")
-        if "test" not in path.relative_to(ROOT).parts
+        if not path.relative_to(ROOT).as_posix().startswith(TEST_DIRECTORY + "/")
     }
+
+
+def test_the_model_is_the_sysml_files_directly_in_its_directory():
+    found = {path for pattern in ("*.sysml", "*.kerml") for path in WEFT.rglob(pattern)}
+    assert found == set(model_sources(WEFT)), "the tests and the README read models/weft/*.sysml"
 
 
 def test_the_model_passes_the_toolkits_check(library):
@@ -359,6 +426,8 @@ def test_no_two_elements_share_a_declared_short_name(model):
         "- OQ1 An open question.",
         "  - rationale: a reason",
         "A paragraph under the requirements.",
+        "- R1.9 A requirement of R1 under the heading of R2.",
+        "- R2.1 A second item with the identifier of another.",
     ],
 )
 def test_a_line_of_the_spec_the_model_has_no_place_for_is_refused(line):
@@ -366,13 +435,111 @@ def test_a_line_of_the_spec_the_model_has_no_place_for_is_refused(line):
     if ":" in line and not line.startswith(" "):
         text = text.replace("---\n", f"---\n{line}\n", 1)
     else:
-        text = text.replace("\n## R2 ", f"\n{line}\n\n## R2 ", 1)
+        text = text.replace("\n## R3 ", f"\n{line}\n\n## R3 ", 1)
     with pytest.raises(ValueError, match="no place in the model"):
         read_specification(text)
 
 
 def test_the_spec_states_its_deprecation_before_its_first_section(spec):
     assert spec.deprecated
+
+
+def test_the_packages_of_the_specification_own_nothing_the_spec_does_not_hold(model, spec):
+    def owns(qualified_name, expected, file):
+        assert model.owned(model.named(qualified_name)) == expected, (
+            f"{qualified_name} in {file} owns other elements than docs/SPEC.md gives"
+        )
+
+    owns("WeftRequirements", {"Package": len(spec.groups)}, REQUIREMENTS_FILE)
+    items = spec.requirements()
+    for group, heading in spec.groups.items():
+        count = sum(identifier.split(".")[0] == group for identifier in items)
+        name = heading if re.fullmatch(r"\w+", heading) else f"'{heading}'"
+        owns(f"WeftRequirements::{name}", {"RequirementUsage": count}, REQUIREMENTS_FILE)
+    requirements = model.short_named("RequirementUsage")
+    for identifier, item in items.items():
+        requirement = requirements[identifier]
+        owned = model.owned(requirement)
+        texts = owned.pop("Comment", 0) + owned.pop("AttributeUsage", 0)
+        assert (owned, texts) == (
+            {"Documentation": 1, "MetadataUsage": len(model.metadata_names(requirement))},
+            len(item.values("acceptance")),
+        ), f"{identifier} in {REQUIREMENTS_FILE} owns other elements than docs/SPEC.md gives"
+        assert model.metadata_names(requirement) in (
+            sorted(["SpecItem", STANDARD_LIBRARY_DEFINITION]),
+            sorted(["SpecItem", "TraceLinks", STANDARD_LIBRARY_DEFINITION]),
+        ), identifier
+    sections = {
+        "Design Considerations": "ItemUsage",
+        "User Stories": "UseCaseUsage",
+        "Personas": "PartDefinition",
+        "Agents": "PartDefinition",
+    }
+    owns(
+        "WeftSpecification",
+        {"Package": len(sections), "Documentation": 2, "MetadataUsage": 1},
+        SPECIFICATION_FILE,
+    )
+    for section, metaclass in sections.items():
+        name = section if re.fullmatch(r"\w+", section) else f"'{section}'"
+        owns(
+            f"WeftSpecification::{name}", {metaclass: len(spec.items[section])}, SPECIFICATION_FILE
+        )
+        for item in spec.items[section]:
+            (element,) = [
+                found
+                for found in model.elements
+                if found["@type"] == metaclass and found.get("declaredShortName") == item.identifier
+            ]
+            expected = {
+                "ItemUsage": {"Documentation": 1},
+                "UseCaseUsage": {
+                    "Documentation": 1,
+                    "PartUsage": 1,
+                    "Comment": len(item.values("benefit")) + len(item.values("acceptance")),
+                },
+                "PartDefinition": {"Documentation": 1, "MetadataUsage": 1},
+            }[metaclass]
+            assert model.owned(element) == expected, (
+                f"{item.identifier} in {SPECIFICATION_FILE} owns other elements than "
+                "docs/SPEC.md gives"
+            )
+
+
+def test_every_requirement_and_use_case_of_the_model_is_an_item_of_the_spec(model, spec):
+    cases = {
+        element["@id"] for element in model.elements if element["@type"] == "VerificationCaseUsage"
+    }
+
+    def in_a_case(element):
+        while element.get("owner"):
+            element = model.get(element["owner"])
+            if element["@id"] in cases:
+                return True
+        return False
+
+    kinds = ("Requirement", "Concern", "UseCase")
+    found = Counter(
+        (element["@type"], element.get("declaredShortName"))
+        for element in model.elements
+        if element["@type"].startswith(kinds)
+        and element["@type"].endswith(("Usage", "Definition"))
+        and not in_a_case(element)
+    )
+    assert found == Counter(
+        [("RequirementUsage", identifier) for identifier in spec.requirements()]
+        + [("UseCaseUsage", item.identifier) for item in spec.items["User Stories"]]
+    )
+
+
+@pytest.mark.parametrize("enumeration", sorted(ENUMERATIONS))
+def test_an_enumeration_of_the_specification_concepts_holds_the_values_of_the_notation(
+    model, enumeration
+):
+    definition = model.named(f"SpecificationConcepts::{enumeration}")
+    assert {
+        usage["declaredName"] for usage in model.members(definition, "EnumerationUsage")
+    } == ENUMERATIONS[enumeration]
 
 
 def test_the_specification_package_holds_the_front_matter_and_the_prose(model, spec):
@@ -407,13 +574,17 @@ def test_the_requirements_are_the_items_of_the_spec_with_their_text_and_annotati
     assert set(requirements) == set(items)
     for identifier, item in items.items():
         requirement = requirements[identifier]
-        assert model.documentation(requirement) == item.text, identifier
+        assert model.documentation(requirement) == item.text, (
+            f"the doc of {identifier} in {REQUIREMENTS_FILE} is not the item's text"
+        )
         assert model.metadata(requirement, "SpecItem") == {
             "priority": item.values("priority"),
             "implementation": item.values("implementation"),
             "constrains": item.names("constrains"),
-        }, identifier
-        assert model.acceptance(requirement) == item.values("acceptance"), identifier
+        }, f"@SpecItem of {identifier} in {REQUIREMENTS_FILE} differs from the item's annotations"
+        assert model.acceptance(requirement) == item.values("acceptance"), (
+            f"the acceptance texts of {identifier} in {REQUIREMENTS_FILE} differ from the item's"
+        )
         assert len(model.texts(requirement)) == len(item.values("acceptance")), identifier
 
 
@@ -439,7 +610,7 @@ def test_each_requirements_tests_and_decisions_are_those_the_spec_names(graph, c
         requirement = URIRef(requirement_iri(configuration, identifier))
         assert set(graph.objects(requirement, OSLC_RM.validatedBy)) == key_iris(
             configuration, "test", item.values("verifiedBy")
-        ), identifier
+        ), f"validatedBy of {identifier} in {REQUIREMENTS_FILE} differs from its verifiedBy"
         assert set(graph.objects(requirement, PROFILE_PROPERTY.decidedBy)) == key_iris(
             configuration, "decision", cited_decisions(item.text)
         ), identifier
@@ -508,6 +679,9 @@ def test_the_components_are_the_ones_the_spec_constrains(model, spec):
         name.removeprefix("Weft.") for name in definitions if name.startswith("Weft.")
     } == constrained
     assert {part_of(name) for name in constrained} == set(model.short_named("PartUsage"))
+    for name, definition in definitions.items():
+        if name.startswith("Weft."):
+            assert model.metadata(definition, "Component") == {"bearer": ["information"]}, name
 
 
 def test_each_module_is_a_part_of_the_architecture_or_is_excluded_with_a_reason(model):
@@ -518,13 +692,25 @@ def test_each_module_is_a_part_of_the_architecture_or_is_excluded_with_a_reason(
     }
     assert modules() - set(EXCLUDED_MODULES) == set(definitions)
     assert set(EXCLUDED_MODULES) <= modules()
-    used = {
-        model.get(kind)["declaredShortName"]
-        for element in model.elements
-        if element["@type"] == "PartUsage"
-        for kind in element["type"]
-    }
-    assert set(definitions) <= used
+    owners = defaultdict(set)
+    for element in model.elements:
+        if element["@type"] == "PartUsage":
+            owner = model.get(element["owner"])
+            for kind in element["type"]:
+                owners[model.get(kind).get("declaredShortName")].add(
+                    owner.get("declaredShortName") or owner["declaredName"]
+                )
+    assert {path: " ".join(sorted(owners[path])) for path in definitions} == MODULE_OWNERS, (
+        f"the part usages of the module definitions in {ARCHITECTURE_FILE}"
+    )
+
+
+def test_the_excluded_package_module_holds_no_code():
+    tree = ast.parse((ROOT / "src/weft/__init__.py").read_text(encoding="utf-8"))
+    assert all(
+        isinstance(node, ast.Assign) or (isinstance(node, ast.Expr) and node is tree.body[0])
+        for node in tree.body
+    )
 
 
 def test_a_built_requirement_is_satisfied_by_its_components_and_any_other_is_allocated(
@@ -543,28 +729,52 @@ def test_a_built_requirement_is_satisfied_by_its_components_and_any_other_is_all
         constrained = {part_of(name) for name in item.names("constrains")}
         satisfying = {claim.element.label for claim in rows[identifier].satisfied_by}
         if item.values("implementation")[0] in SATISFYING:
-            assert (satisfying, allocated[identifier]) == (constrained, set()), identifier
+            assert (satisfying, allocated[identifier]) == (constrained, set()), (
+                f"{identifier} is built: {SATISFACTION_FILE} holds one satisfy claim for each "
+                "component it constrains and no allocation"
+            )
         else:
-            assert (satisfying, allocated[identifier]) == (set(), constrained), identifier
+            assert (satisfying, allocated[identifier]) == (set(), constrained), (
+                f"{identifier} is not built: {SATISFACTION_FILE} holds one allocation for each "
+                "component it constrains and no satisfy claim"
+            )
 
 
-def test_one_verification_case_verifies_each_requirement_with_a_test_and_names_its_tests(
-    analysis, graph, configuration, spec
+def test_each_components_verification_case_verifies_its_tested_requirements_with_their_tests(
+    model, exported, graph, configuration, spec
 ):
     items = spec.requirements()
-    verified = defaultdict(set)
-    for row in analysis.rows:
-        cases = {case.iri for case in row.verification_cases}
-        assert len(cases) == (1 if items[row.requirement.label].values("verifiedBy") else 0), row
-        for case in cases:
-            verified[case].add(row.requirement.label)
-    assert len(verified) == 14
-    for case, identifiers in verified.items():
-        tests = {
-            test for identifier in identifiers for test in items[identifier].values("verifiedBy")
-        }
-        used = {str(test) for test in graph.objects(URIRef(case), OSLC_QM.usesTestScript)}
-        assert used == {str(iri) for iri in key_iris(configuration, "test", tests)}, case
+    tested = defaultdict(set)
+    for identifier, item in items.items():
+        if item.values("verifiedBy"):
+            for name in item.names("constrains"):
+                tested[part_of(name)].add(identifier)
+    iris = element_iris(exported.elements, configuration)
+    verified = {}
+    for case in model.elements:
+        if case["@type"] == "VerificationCaseUsage":
+            expression = value_expression(model.get(case["subjectParameter"]), model.index)
+            assert expression is not None, case["declaredShortName"]
+            subject = model.get(expression["referent"])["declaredShortName"]
+            assert subject not in verified, f"two cases in {VERIFICATION_FILE} have {subject}"
+            verified[subject] = {
+                model.get(requirement)["declaredShortName"]
+                for requirement in case["verifiedRequirement"]
+            }
+            tests = {
+                test
+                for identifier in verified[subject]
+                for test in items[identifier].values("verifiedBy")
+            }
+            used = {str(test) for test in graph.objects(iris[case["@id"]], OSLC_QM.usesTestScript)}
+            assert used == {str(iri) for iri in key_iris(configuration, "test", tests)}, (
+                f"validatedBy of {case['declaredShortName']} in {VERIFICATION_FILE} is not the "
+                "tests of the requirements it verifies"
+            )
+    assert verified == tested, (
+        f"the case of each component in {VERIFICATION_FILE} verifies the component's "
+        "requirements that name a test"
+    )
 
 
 def test_the_report_renders_a_row_for_each_of_the_52_requirements(analysis, spec):

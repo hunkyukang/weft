@@ -30,14 +30,14 @@ A deprecation is truthful only if the model holds everything the specification h
    | A requirement | `requirement <'R1.1'>` with the text as `doc` |
    | `priority:`, `implementation:`, `constrains:` | `metadata def SpecItem` with `priority : PriorityKind`, `implementation : ImplementationKind`, and `constrains : String[0..*]` |
    | `acceptance:` | `comment acceptance1`, `acceptance2`, and so on; an attribute `acceptance1 : String` when the text holds `*/` or `/*` ([zwelz3/weft#159](https://github.com/zwelz3/weft/issues/159)) |
-   | `verifiedBy:` | A `validatedBy` key `test:<pytest node id>` in `TraceLinks` (decision 0013), on the requirement and on the verification case that verifies it (decision 0018) |
+   | `verifiedBy:` | A `validatedBy` key `test:<pytest node id>` in `TraceLinks` (decision 0013), on the requirement and on the verification case of each component the requirement names (decision 0018) |
    | A design consideration | `item <'DN1'> : DesignConsideration` with the text as `doc` |
    | A user story | `use case <'US1'>` with the text as `doc`, `actor role` typed by the persona, `comment benefit`, and `comment acceptance1` |
    | A persona, an agent | `part def <'P1'> :> Persona`, `part def <'AG1'> :> Agent`, each with `metadata def Labels` (`prefLabel`, `altLabel`) |
 
 5. **A claim follows the implementation status.** A requirement whose status is `implemented` or `verified` has one `satisfy` claim for each component its `constrains` names. A requirement whose status is `not-started` or `in-progress` has one allocation for each, because a `satisfy` claim asserts that the element satisfies the requirement.
 
-6. **Every module is in the architecture.** Each Python file under `src/weft/` outside `test/`, and each file of `scripts/`, has a part definition whose declared short name is the file's path, or is excluded in the test with a reason.
+6. **Every module is in the architecture.** Each Python file under `src/weft/` outside `src/weft/test/`, and each file of `scripts/`, has a part definition whose declared short name is the file's path, or is excluded in the test with a reason.
 
 ## Decisions for the maintainer
 
@@ -66,4 +66,5 @@ Each row states a choice this record leaves open and the default the pull reques
 - **Keep `docs/SPEC.md` normative and the model a restatement.** This was the default of #157. The maintainer overturned it.
 - **Remove `docs/SPEC.md` in this change.** The tasks, the CI job, the published graph, and the documentation page listed above read the file, and each needs a decision of its own.
 - **Generate `docs/SPEC.md` from the model.** A generator needs a writer for specl's notation and a rule for the annotation order, which the model does not carry. The tests give the same agreement without one.
+- **Keep the script that wrote the model's files and generate them from `docs/SPEC.md` while the file remains.** The file would then stay the place a requirement is written, which is the standing this record ends. The script wrote `requirements.sysml`, `specification.sysml`, `satisfaction.sysml`, and `verification.sysml` once and is not kept.
 - **Add the specification concepts to `WeftProfile`.** That changes the profile and the graph contract (rule 3) and is the question of #163.

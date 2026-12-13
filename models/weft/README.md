@@ -12,7 +12,7 @@ The model is the record of Weft's requirements and architecture (decision [0023]
 | `specification.sysml` | `SpecificationConcepts`: the concepts of a specl specification that SysML v2 and the Weft profile do not define. `WeftSpecification`: the front matter, Intent, Purpose, design considerations, user stories, personas, and agents |
 | `architecture.sysml` | `WeftArchitecture`: a part definition for each component a `constrains:` annotation names and for each module, the port and interface definitions of the boundaries between them, the items that cross those boundaries, and the action definition `DeriveThread`. `Weft`: one part usage of each component and the interfaces that connect them |
 | `satisfaction.sysml` | `WeftSatisfaction`: one `satisfy` claim or one allocation for each requirement and each component its `constrains:` annotation names |
-| `verification.sysml` | `WeftVerification`: 14 verification cases. The subject of each is one component, its objective verifies the requirements of that component that name a test, and its `TraceLinks` metadata names those tests (decision [0018](../../docs/decisions/0018-verification-case-subject-and-tests.md)) |
+| `verification.sysml` | `WeftVerification`: one verification case for each component that a requirement with a test names. The subject of a case is the component, its objective verifies every requirement that names both the component and a test, and its `TraceLinks` metadata names the tests of those requirements (decision [0018](../../docs/decisions/0018-verification-case-subject-and-tests.md)) |
 | `weft.toml` | The project's base, the repository, the key kinds for issues, commits, tests, and decision records, and the recorded branch `main` |
 
 The project's base and the key kinds for tests and decision records are in Weft's draft namespace (R3.2). The issue and commit kinds resolve to this repository's issues and commits on GitHub.
@@ -60,7 +60,7 @@ A requirement usage has the item's identifier as its declared short name and no 
 |---|---|
 | `@VerificationMethod` | `test` for every requirement. R1.2, R5.4, and R9.4 also state `inspect`, because each has a clause no test can decide: that CI and local builds both use the script, that validation and reports do not call the issue adapter, and that the service does not commit, push, or open pull requests |
 | `validatedBy` | One key `test:<pytest node id>` for each `verifiedBy:` annotation. The node identifier is the path of the test module from the repository root, `::`, and the test function, such as `test:src/weft/test/test_pins.py::test_toolkit_and_library_pins_agree` |
-| `trackedBy` | One key `issue:<number>` for each issue that the Build issues table of [zwelz3/weft#32](https://github.com/zwelz3/weft/issues/32) lists for the item. No test checks these keys, because the table is not in the repository |
+| `trackedBy` | One key `issue:<number>` for each issue that a row of the Build issues table of [zwelz3/weft#32](https://github.com/zwelz3/weft/issues/32) lists for the item, as the table read on 2026-12-13. The row of #94, #97, and #102 gives no key: its "R3.x" names no item, and it does not say which of the three issues concerns R6.6. No test checks these keys, because the table is not in the repository |
 | `decidedBy` | One key `decision:<number>` for each decision record the item's text cites |
 
 ## How the claims follow `implementation:`
@@ -80,14 +80,14 @@ The change is made in the model first and repeated in `docs/SPEC.md` while that 
 | A new requirement | A `requirement` usage in its section's package of `requirements.sysml`, with `doc`, `@SpecItem`, `@VerificationMethod`, and `@TraceLinks`, and one allocation for each component in `satisfaction.sysml` | The item and its annotations |
 | Requirement text or an acceptance criterion | The `doc` body or the `acceptanceN` comment | The item's text or its `acceptance:` annotation |
 | Implementation status | `implementation` of `@SpecItem`. A change to or from `implemented` or `verified` also turns each of the requirement's allocations into a `satisfy` claim, or back | `implementation:` |
-| A test | A `validatedBy` key in the requirement's `@TraceLinks`, and the same key in the `@TraceLinks` of the one verification case whose objective verifies the requirement. A requirement's first test also adds `verify` of the requirement to the objective of one case whose subject is a component the requirement names | `verifiedBy:` |
+| A test | A `validatedBy` key in the requirement's `@TraceLinks`, and the same key in the `@TraceLinks` of the verification case of each component the requirement's `constrains` names. A requirement's first test also adds `verify` of the requirement to the objective of each of those cases, and a case for a component that has none | `verifiedBy:` |
 | The build issue | A `trackedBy` key in the requirement's `@TraceLinks` | Nothing |
 
 ## How the architecture follows the code
 
 The component names are those of the `constrains:` annotations. A component definition's declared short name is `Weft.` and its name, and its usage's short name is `weft.` and its name, as the F Prime model names its components. Every component's `bearer` is `information` (decision [0005](../../docs/decisions/0005-component-stereotype.md)).
 
-Every Python file under `src/weft/` outside `test/`, and every file of `scripts/`, has a part definition whose declared short name is the file's path from the repository root. A component definition owns a part usage of each module it consists of. The module definitions carry no Component stereotype: the report does not follow composition, so it would list each as a component no requirement concerns. `src/weft/__init__.py` has no definition, because it holds the package's docstring and version and no code.
+Every Python file under `src/weft/` outside `src/weft/test/`, and every file of `scripts/`, has a part definition whose declared short name is the file's path from the repository root. A component definition owns a part usage of each module it consists of. The module definitions carry no Component stereotype: the report does not follow composition, so it would list each as a component no requirement concerns. `src/weft/__init__.py` has no definition, because it holds the package's docstring and version and no code.
 
 | Component | Modules and files |
 |---|---|
@@ -100,8 +100,8 @@ Every Python file under `src/weft/` outside `test/`, and every file of `scripts/
 | `Projection` | `src/weft/projection.py`, `src/weft/construct/` |
 | `DictionaryAdapter`, `TestInventoryAdapter`, `TestResultAdapter` | One function each of `src/weft/adapters.py`, which each references |
 | `IssueAdapter` | None |
-| `Holons` | `src/weft/refs.py`, `src/weft/versions.py`, `src/weft/sources.py`, `src/weft/holons.py` |
-| `Validation` | No module of its own; `weft.service.validate` and `weft.runner.run_intent` call holonic's membrane validation |
+| `Holons` | `src/weft/refs.py`, `src/weft/versions.py`, `src/weft/sources.py`, `src/weft/holons.py`. `versions.py` is here because it gives what a version holon holds; it calls the modules of `Derivation` and `Projection` |
+| `Validation` | No module of its own. `weft.service.validate` calls holonic's membrane validation on a version holon with the profile's shapes and the project's policy shapes. `weft.runner.run_intent` validates its working holon against the intent's shape graph and applies no policy shape |
 | `IntentRunner` | `src/weft/intent.py`, `src/weft/runner.py`, `src/weft/intents/` |
 | `Reports` | `src/weft/report.py`, `src/weft/queries/` |
 | `McpService` | `src/weft/service.py` |
@@ -120,14 +120,27 @@ The enumeration `Command` lists the subcommands of `weft.cli.COMMANDS`, and `Mcp
 
 - The model fails sysml-toolkit's check, or the profile's shapes report a Violation or a Warning other than the one for a requirement no case verifies.
 - A front-matter value, a paragraph, a section heading, an item's identifier or text, or an annotation's value differs between `docs/SPEC.md` and the model, in either direction.
-- `docs/SPEC.md` holds a line the model has no place for.
+- `docs/SPEC.md` holds a line the model has no place for, an item under another section's heading, or an identifier twice.
+- A package of `WeftRequirements` or `WeftSpecification`, or an item in one, owns an element that `docs/SPEC.md` does not give: a requirement, a use case, an item, a part definition, documentation, a comment, or metadata, named or not.
+- A requirement or a use case that is not an item of `docs/SPEC.md` is anywhere in the model outside a verification case.
+- `PriorityKind` or `ImplementationKind` holds other values than the notation's.
+- `models/weft/` holds a `.sysml` or `.kerml` file outside the ones the tests and the commands below read.
 - A requirement's claims are not the `satisfy` claims or the allocations its `implementation:` and `constrains:` give.
-- A verification case names other tests than those of the requirements it verifies, or a requirement with a test has no case.
-- A module has no part definition and is not excluded with a reason, a module definition names no file, or no part usage is typed by a module definition.
+- A component that a requirement with a test names has no verification case or two, a case's subject is not that component, its objective verifies other requirements than the component's requirements with a test, or it names other tests than theirs.
+- A component's `bearer` is not `information`.
+- A module has no part definition and is not excluded with a reason, a part usage typed by a module definition is owned by another component than the table above names, or `src/weft/__init__.py` holds code.
 - Two elements declare one short name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)).
 - The gap analysis lists anything other than the requirements that are not built, those with no test, those with no issue, and the components that satisfy nothing.
 
-The tests do not check `trackedBy`, the verification methods, or whether the ports, interfaces, and flows of `architecture.sysml` match the code. Those are checked by review.
+The tests do not check the following, which are checked by review.
+
+- The `trackedBy` keys. The test of the gap analysis takes the requirements with no issue from the analysis it asserts on.
+- The verification methods.
+- Whether the ports, interfaces, connections, flows, and documentation of `architecture.sysml` match the code.
+- The files of code outside `src/weft/` and `scripts/`: `.claude/hooks/handoff.py`, which the documentation of `HandoffHook` names, and `docs/conf.py`.
+- That `IssueAdapter`, `IdentityPatches`, and `DerivedShapes` are not built.
+
+`constrains` of `@SpecItem` restates as strings the components that the `satisfy` claims and allocations reference. The test holds the two equal.
 
 ## Reading the model with Weft
 
@@ -138,6 +151,6 @@ weft report main --configuration models/weft/weft.toml --sources 'models/weft/*.
 weft mcp --configuration models/weft/weft.toml --sources 'models/weft/*.sysml' --profile
 ```
 
-`check` reports no finding. `validate` reports no Violation, and one Warning for each requirement that no verification case verifies. The report's matrix has 52 rows.
+The model is the `.sysml` files directly in `models/weft/`. `check` reports no finding. `validate` reports no Violation, and one Warning for each requirement that no verification case verifies. The report's matrix has 52 rows.
 
 `weft report` reads a recorded ref from its commit, so `weft report main` reads the model as `main` holds it. `check` and `validate` without a ref read the files of the working tree that git tracks.

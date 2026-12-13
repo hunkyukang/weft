@@ -51,6 +51,9 @@ package WeftVerification {
 			verify WeftRequirements::R2::'R2.4';
 			verify WeftRequirements::R2::'R2.5';
 			verify WeftRequirements::R2::'R2.6';
+			verify WeftRequirements::R4::'R4.2';
+			verify WeftRequirements::R4::'R4.5';
+			verify WeftRequirements::R6::'R6.4';
 		}
 		@TraceLinks {
 			validatedBy = (
@@ -76,7 +79,31 @@ package WeftVerification {
 				"test:src/weft/test/test_normative.py::test_only_owned_relationship_is_an_rdf_list",
 				"test:src/weft/test/test_ontology.py::test_every_exported_iri_starts_with_the_library_packages_base",
 				"test:src/weft/test/test_ontology.py::test_the_fprime_models_nested_library_package_mints_its_classes_under_its_own_base",
-				"test:src/weft/test/test_ontology.py::test_a_library_package_with_no_base_fails_naming_the_setting"
+				"test:src/weft/test/test_ontology.py::test_a_library_package_with_no_base_fails_naming_the_setting",
+				"test:src/weft/test/test_profile.py::test_a_test_identifier_links_the_requirement_to_the_tests_iri",
+				"test:src/weft/test/test_profile.py::test_a_test_key_on_a_verification_case_links_the_case_by_uses_test_script",
+				"test:src/weft/test/test_profile.py::test_the_corpus_emits_every_trace_property_as_an_object_property",
+				"test:src/weft/test/test_profile.py::test_a_key_of_an_unconfigured_kind_names_the_setting",
+				"test:src/weft/test/test_profile.py::test_trace_links_about_several_elements_link_each_of_them",
+				"test:src/weft/test/test_profile.py::test_a_specialization_of_trace_links_emits_its_trace_triples",
+				"test:src/weft/test/test_profile.py::test_a_key_bound_in_a_specialization_of_trace_links_is_emitted",
+				"test:src/weft/test/test_profile.py::test_an_empty_trace_value_holds_no_key",
+				"test:src/weft/test/test_profile.py::test_the_most_specific_definition_binding_a_trace_feature_gives_its_keys",
+				"test:src/weft/test/test_profile.py::test_unrelated_definitions_that_bind_different_keys_fail",
+				"test:src/weft/test/test_profile.py::test_each_unrelated_definition_is_compared",
+				"test:src/weft/test/test_profile.py::test_definitions_in_a_cycle_that_bind_different_keys_fail",
+				"test:src/weft/test/test_profile.py::test_unrelated_definitions_that_bind_the_same_keys_agree",
+				"test:src/weft/test/test_profile.py::test_a_usage_value_replaces_the_value_of_every_definition",
+				"test:src/weft/test/test_profile.py::test_a_cyclic_specialization_of_trace_links_is_traversed_once",
+				"test:src/weft/test/test_profile.py::test_a_specializations_own_feature_fails_the_derivation_only_with_a_value",
+				"test:src/weft/test/test_profile.py::test_every_violation_shape_targets_the_corpus_and_the_corpus_conforms",
+				"test:src/weft/test/test_holons.py::test_a_baseline_tag_that_resolves_to_another_commit_fails_the_derivation",
+				"test:src/weft/test/test_holons.py::test_a_recorded_ref_that_does_not_resolve_fails_naming_it",
+				"test:src/weft/test/test_holons.py::test_sources_are_read_at_the_commit_and_not_from_the_working_tree",
+				"test:src/weft/test/test_holons.py::test_a_branch_without_a_local_branch_resolves_to_origins",
+				"test:src/weft/test/test_configuration.py::test_a_project_records_its_repository_branches_and_baseline_tags",
+				"test:src/weft/test/test_configuration.py::test_a_malformed_ref_or_repository_is_refused",
+				"test:src/weft/test/test_configuration.py::test_a_ref_name_is_accepted_exactly_when_git_creates_it"
 			);
 		}
 	}
@@ -126,6 +153,7 @@ package WeftVerification {
 	verification <'VER-006'> profileTests {
 		subject tested : Profile = Weft::profile;
 		objective {
+			verify WeftRequirements::R3::'R3.2';
 			verify WeftRequirements::R4::'R4.1';
 			verify WeftRequirements::R4::'R4.2';
 			verify WeftRequirements::R4::'R4.4';
@@ -134,6 +162,9 @@ package WeftVerification {
 		}
 		@TraceLinks {
 			validatedBy = (
+				"test:src/weft/test/test_projection.py::test_every_term_of_a_shipped_vocabulary_is_labeled_draft",
+				"test:src/weft/test/test_projection.py::test_the_shipped_vocabulary_shape_and_query_files_take_weft_namespaces_from_one_definition",
+				"test:src/weft/test/test_projection.py::test_the_thread_queries_take_weft_namespaces_from_one_definition",
 				"test:src/weft/test/test_profile.py::test_the_profile_passes_the_toolkits_check",
 				"test:src/weft/test/test_profile.py::test_the_corpus_model_passes_the_toolkits_check",
 				"test:src/weft/test/test_profile.py::test_the_trace_kind_in_a_dependency_body_derives_as_the_prefix_form",
@@ -168,10 +199,14 @@ package WeftVerification {
 	verification <'VER-007'> dictionaryAdapterTests {
 		subject tested : DictionaryAdapter = Weft::dictionaryAdapter;
 		objective {
+			verify WeftRequirements::R3::'R3.2';
 			verify WeftRequirements::R5::'R5.1';
 		}
 		@TraceLinks {
 			validatedBy = (
+				"test:src/weft/test/test_projection.py::test_every_term_of_a_shipped_vocabulary_is_labeled_draft",
+				"test:src/weft/test/test_projection.py::test_the_shipped_vocabulary_shape_and_query_files_take_weft_namespaces_from_one_definition",
+				"test:src/weft/test/test_projection.py::test_the_thread_queries_take_weft_namespaces_from_one_definition",
 				"test:src/weft/test/test_adapters.py::test_the_dictionary_holds_the_drop_count_channels_of_the_component_satisfying_013",
 				"test:src/weft/test/test_adapters.py::test_every_dictionary_entry_is_linked_to_the_part_named_by_its_component_instance",
 				"test:src/weft/test/test_adapters.py::test_a_dictionary_entry_is_minted_as_the_target_of_its_key",
@@ -186,10 +221,14 @@ package WeftVerification {
 	verification <'VER-008'> testInventoryAdapterTests {
 		subject tested : TestInventoryAdapter = Weft::testInventoryAdapter;
 		objective {
+			verify WeftRequirements::R3::'R3.2';
 			verify WeftRequirements::R5::'R5.2';
 		}
 		@TraceLinks {
 			validatedBy = (
+				"test:src/weft/test/test_projection.py::test_every_term_of_a_shipped_vocabulary_is_labeled_draft",
+				"test:src/weft/test/test_projection.py::test_the_shipped_vocabulary_shape_and_query_files_take_weft_namespaces_from_one_definition",
+				"test:src/weft/test/test_projection.py::test_the_thread_queries_take_weft_namespaces_from_one_definition",
 				"test:src/weft/test/test_adapters.py::test_five_tests_are_tagged_with_svc_comqueue_013",
 				"test:src/weft/test/test_adapters.py::test_a_test_has_the_iri_a_validated_by_key_for_it_resolves_to",
 				"test:src/weft/test/test_adapters.py::test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range",
@@ -203,10 +242,14 @@ package WeftVerification {
 	verification <'VER-009'> testResultAdapterTests {
 		subject tested : TestResultAdapter = Weft::testResultAdapter;
 		objective {
+			verify WeftRequirements::R3::'R3.2';
 			verify WeftRequirements::R5::'R5.3';
 		}
 		@TraceLinks {
 			validatedBy = (
+				"test:src/weft/test/test_projection.py::test_every_term_of_a_shipped_vocabulary_is_labeled_draft",
+				"test:src/weft/test/test_projection.py::test_the_shipped_vocabulary_shape_and_query_files_take_weft_namespaces_from_one_definition",
+				"test:src/weft/test/test_projection.py::test_the_thread_queries_take_weft_namespaces_from_one_definition",
 				"test:src/weft/test/test_adapters.py::test_each_tagged_test_has_its_outcome_and_commit",
 				"test:src/weft/test/test_adapters.py::test_a_junit_report_gives_each_test_its_outcome",
 				"test:src/weft/test/test_adapters.py::test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range",
@@ -220,15 +263,21 @@ package WeftVerification {
 	verification <'VER-010'> holonsTests {
 		subject tested : Holons = Weft::holons;
 		objective {
+			verify WeftRequirements::R3::'R3.2';
 			verify WeftRequirements::R6::'R6.1';
 			verify WeftRequirements::R6::'R6.2';
 			verify WeftRequirements::R6::'R6.3';
 			verify WeftRequirements::R6::'R6.4';
 			verify WeftRequirements::R6::'R6.5';
 			verify WeftRequirements::R6::'R6.6';
+			verify WeftRequirements::R7::'R7.6';
+			verify WeftRequirements::R7::'R7.7';
 		}
 		@TraceLinks {
 			validatedBy = (
+				"test:src/weft/test/test_projection.py::test_every_term_of_a_shipped_vocabulary_is_labeled_draft",
+				"test:src/weft/test/test_projection.py::test_the_shipped_vocabulary_shape_and_query_files_take_weft_namespaces_from_one_definition",
+				"test:src/weft/test/test_projection.py::test_the_thread_queries_take_weft_namespaces_from_one_definition",
 				"test:src/weft/test/test_holons.py::test_each_tag_of_the_fprime_model_has_its_own_version_holon_naming_its_commit",
 				"test:src/weft/test/test_holons.py::test_only_the_capture_holon_holds_svc_comqueue_013",
 				"test:src/weft/test/test_holons.py::test_each_fprime_ref_holds_the_verification_case_of_comqueues_existing_tests",
@@ -271,7 +320,11 @@ package WeftVerification {
 				"test:src/weft/test/test_holons.py::test_holonic_refuses_a_suspended_template_and_injects_nothing",
 				"test:src/weft/test/test_holons.py::test_the_registry_with_a_suspended_template_has_no_violation_of_holonics_shapes",
 				"test:src/weft/test/test_holons.py::test_a_closed_input_keeps_its_template_and_only_that_template_is_not_traversable",
-				"test:src/weft/test/test_holons.py::test_the_model_holons_interior_describes_the_project_its_refs_and_its_intents"
+				"test:src/weft/test/test_holons.py::test_the_model_holons_interior_describes_the_project_its_refs_and_its_intents",
+				"test:src/weft/test/test_holons.py::test_an_intent_is_offered_one_template_per_recorded_ref_and_per_source_holon_it_names",
+				"test:src/weft/test/test_holons.py::test_a_ref_removed_from_the_configuration_leaves_no_template_reading_its_version_holon",
+				"test:src/weft/test/test_configuration.py::test_a_malformed_intent_or_a_closed_version_input_is_refused",
+				"test:src/weft/test/test_configuration.py::test_a_project_names_the_intents_it_offers_and_closes_a_source_holons_input"
 			);
 		}
 	}
@@ -279,6 +332,7 @@ package WeftVerification {
 	verification <'VER-011'> intentRunnerTests {
 		subject tested : IntentRunner = Weft::intentRunner;
 		objective {
+			verify WeftRequirements::R6::'R6.5';
 			verify WeftRequirements::R7::'R7.1';
 			verify WeftRequirements::R7::'R7.3';
 			verify WeftRequirements::R7::'R7.4';
@@ -289,6 +343,10 @@ package WeftVerification {
 		}
 		@TraceLinks {
 			validatedBy = (
+				"test:src/weft/test/test_holons.py::test_a_sealed_portal_and_a_portal_that_is_not_traversable_are_not_traversed",
+				"test:src/weft/test/test_holons.py::test_holonic_refuses_a_suspended_template_and_injects_nothing",
+				"test:src/weft/test/test_holons.py::test_the_registry_with_a_suspended_template_has_no_violation_of_holonics_shapes",
+				"test:src/weft/test/test_holons.py::test_a_closed_input_keeps_its_template_and_only_that_template_is_not_traversable",
 				"test:src/weft/test/test_intent.py::test_a_runs_provenance_names_its_agent_and_the_commit_the_ref_resolved_to",
 				"test:src/weft/test/test_intent.py::test_a_completed_run_leaves_no_working_holon_and_the_same_portals_and_templates",
 				"test:src/weft/test/test_intent.py::test_a_conforming_run_returns_what_the_shape_reaches_from_the_focus",
@@ -306,7 +364,6 @@ package WeftVerification {
 				"test:src/weft/test/test_holons.py::test_an_intent_is_offered_one_template_per_recorded_ref_and_per_source_holon_it_names",
 				"test:src/weft/test/test_holons.py::test_a_ref_removed_from_the_configuration_leaves_no_template_reading_its_version_holon",
 				"test:src/weft/test/test_holons.py::test_the_fprime_holons_use_every_model_term_and_each_holon_kind",
-				"test:src/weft/test/test_holons.py::test_a_closed_input_keeps_its_template_and_only_that_template_is_not_traversable",
 				"test:src/weft/test/test_configuration.py::test_a_malformed_intent_or_a_closed_version_input_is_refused",
 				"test:src/weft/test/test_configuration.py::test_a_project_names_the_intents_it_offers_and_closes_a_source_holons_input",
 				"test:src/weft/test/test_intent.py::test_a_closed_input_ends_the_run_with_a_denial_and_no_content",
@@ -411,6 +468,58 @@ package WeftVerification {
 				"test:src/weft/test/test_report.py::test_weft_report_writes_a_toolkit_error_of_several_lines_as_one_line",
 				"test:src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref",
 				"test:src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration"
+			);
+		}
+	}
+
+	verification <'VER-015'> ontologyExportTests {
+		subject tested : OntologyExport = Weft::ontologyExport;
+		objective {
+			verify WeftRequirements::R2::'R2.6';
+		}
+		@TraceLinks {
+			validatedBy = (
+				"test:src/weft/test/test_ontology.py::test_every_exported_iri_starts_with_the_library_packages_base",
+				"test:src/weft/test/test_ontology.py::test_the_fprime_models_nested_library_package_mints_its_classes_under_its_own_base",
+				"test:src/weft/test/test_ontology.py::test_a_library_package_with_no_base_fails_naming_the_setting"
+			);
+		}
+	}
+
+	verification <'VER-016'> issueAdapterTests {
+		subject tested : IssueAdapter = Weft::issueAdapter;
+		objective {
+			verify WeftRequirements::R3::'R3.2';
+		}
+		@TraceLinks {
+			validatedBy = (
+				"test:src/weft/test/test_projection.py::test_every_term_of_a_shipped_vocabulary_is_labeled_draft",
+				"test:src/weft/test/test_projection.py::test_the_shipped_vocabulary_shape_and_query_files_take_weft_namespaces_from_one_definition",
+				"test:src/weft/test/test_projection.py::test_the_thread_queries_take_weft_namespaces_from_one_definition"
+			);
+		}
+	}
+
+	verification <'VER-017'> validationTests {
+		subject tested : Validation = Weft::validation;
+		objective {
+			verify WeftRequirements::R4::'R4.6';
+			verify WeftRequirements::R6::'R6.3';
+		}
+		@TraceLinks {
+			validatedBy = (
+				"test:src/weft/test/test_profile.py::test_every_shape_states_a_severity",
+				"test:src/weft/test/test_profile.py::test_a_requirement_without_a_verification_method_is_named",
+				"test:src/weft/test/test_profile.py::test_a_method_on_the_definition_the_objective_or_a_case_usage_counts",
+				"test:src/weft/test/test_profile.py::test_a_requirement_no_case_verifies_is_named",
+				"test:src/weft/test/test_profile.py::test_a_requirement_without_a_short_name_is_warned_of",
+				"test:src/weft/test/test_profile.py::test_a_nested_requirement_without_a_short_name_is_part_of_its_owners_statement",
+				"test:src/weft/test/test_holons.py::test_membrane_validation_names_a_requirement_without_a_verification_method",
+				"test:src/weft/test/test_holons.py::test_the_profiles_component_shapes_reach_each_component_of_the_capture_ref",
+				"test:src/weft/test/test_holons.py::test_every_version_holon_registers_the_one_policy_boundary_graph",
+				"test:src/weft/test/test_holons.py::test_a_ref_is_validated_with_the_project_policy_at_its_commit",
+				"test:src/weft/test/test_holons.py::test_a_version_configured_at_its_commit_names_the_commit_and_its_project_policy",
+				"test:src/weft/test/test_service.py::test_validate_reports_a_requirement_without_a_verification_method"
 			);
 		}
 	}
