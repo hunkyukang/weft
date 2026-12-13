@@ -53,6 +53,15 @@ def test_a_stale_patch_is_named_with_gits_message(build_toolkit, tmp_path, monke
     assert "absent.txt" in message
 
 
+def test_ci_and_the_pixi_task_build_the_bindings_with_the_script():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "python scripts/build_toolkit.py --out wheelhouse" in workflow
+    assert "maturin build" not in workflow
+    pixi = tomllib.loads((ROOT / "pixi.toml").read_text(encoding="utf-8"))
+    task = pixi["feature"]["tasks-toolkit"]["tasks"]["toolkit"]
+    assert task["cmd"] == "python scripts/build_toolkit.py --install"
+
+
 def test_library_checks_out_only_the_pinned_standard_library(build_toolkit, tmp_path, monkeypatch):
     commands = []
 
