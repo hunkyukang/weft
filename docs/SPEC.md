@@ -485,6 +485,10 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_renders_the_models_trace_keys
   - verifiedBy: src/weft/test/test_report.py::test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them
   - verifiedBy: src/weft/test/test_report.py::test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided
+  - verifiedBy: src/weft/test/test_report.py::test_texts_that_differ_only_in_leading_zeros_have_one_order
+  - verifiedBy: src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number
+  - verifiedBy: src/weft/test/test_report.py::test_a_key_is_the_literal_text_of_its_markdown_link
+  - verifiedBy: src/weft/test/test_report.py::test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri
 
 - R8.2 Weft MUST render a gap analysis listing requirements with no satisfying element, no verification, or no issue; requirements whose verification method includes `test` and that no test traces to, by a `validatedBy` link in the model or by a tag in the paired test inventory; elements stereotyped as components that no requirement concerns; derived requirements with no original; issue keys in the model that resolve to no synchronized issue; and satisfy claims that `verify` reports as violated (`docs/plans/adopter-capabilities.md`, C4).
   - priority: MUST
