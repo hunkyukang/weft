@@ -686,18 +686,19 @@ def specialized(
     return summaries
 
 
-def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
-    """Check the project's sources with sysml-toolkit and the standard library.
+class Check(NamedTuple):
+    """What ``check`` returns, and where the findings it leaves out are."""
 
-    The check resolves every project source; ``paths``, relative to the
-    checkout's top level, limits the findings reported to those sources.
-    ``passed`` is true when the project has no finding at all.
+    output: CheckOutput
+    """The output of ``check``."""
+    elsewhere: tuple[str, ...]
+    """The paths of the project's sources that hold a finding ``paths`` leaves out, sorted."""
 
-    Raises:
-        ServiceError: A path in ``paths`` names no source.
-        weft.refs.RefError: The sources are refused as
-            ``weft.versions.working_tree_sources`` states.
-        sysmlv2.Error: The standard library cannot be loaded.
+
+def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
+    """Return the output of :func:`check` with the sources whose findings it leaves out.
+
+    The arguments and the errors are those of :func:`check`.
     """
     tree = read_working_tree(project)
     unknown = sorted(set(paths or ()) - set(tree.by_path))
@@ -705,9 +706,13 @@ def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
         raise ServiceError(f"{unknown} name no source of the project")
     findings = sysmlv2.check(tree.texts(), lib=str(project.library))
     reported: list[CheckFinding] = []
+    elsewhere: set[str] = set()
     for finding in findings:
         source = tree.by_name.get(finding.unit)
-        if source is None or (paths and source.path not in paths):
+        if source is None:
+            continue
+        if paths and source.path not in paths:
+            elsewhere.add(source.path)
             continue
         # Provisional (zwelz3/weft#125): the bindings' findings carry no end,
         # so the span ends where it starts, and they omit the unused private
@@ -722,11 +727,28 @@ def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
                 "span": span(source, at, at),
             }
         )
-    return {
+    output: CheckOutput = {
         "passed": not findings,
         "findings": reported,
         "untracked": untracked_sources(project.root, working_model(project).sources),
     }
+    return Check(output, tuple(sorted(elsewhere)))
+
+
+def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
+    """Check the project's sources with sysml-toolkit and the standard library.
+
+    The check resolves every project source; ``paths``, relative to the
+    checkout's top level, limits the findings reported to those sources.
+    ``passed`` is true when the project has no finding at all.
+
+    Raises:
+        ServiceError: A path in ``paths`` names no source.
+        weft.refs.RefError: The sources are refused as
+            ``weft.versions.working_tree_sources`` states.
+        sysmlv2.Error: The standard library cannot be loaded.
+    """
+    return checking(project, paths).output
 
 
 DERIVATION_FAILURES = (ToolkitError, DerivationError, ConfigurationError)
