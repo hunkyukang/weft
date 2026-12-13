@@ -125,10 +125,10 @@ The enumeration `Command` lists the subcommands of `weft.cli.COMMANDS`, and `Mcp
 - A requirement or a use case that is not an item of `docs/SPEC.md` is anywhere in the model outside a verification case.
 - `PriorityKind` or `ImplementationKind` holds other values than the notation's.
 - `models/weft/` holds a `.sysml` or `.kerml` file outside the ones the tests and the commands below read.
-- A requirement's claims are not the `satisfy` claims or the allocations its `implementation:` and `constrains:` give.
+- A requirement does not have exactly one `satisfy` claim or one allocation, as its `implementation:` selects, for each component its `constrains:` names.
 - A component that a requirement with a test names has no verification case or two, a case's subject is not that component, its objective verifies other requirements than the component's requirements with a test, or it names other tests than theirs.
 - A component's `bearer` is not `information`.
-- A module has no part definition and is not excluded with a reason, a part usage typed by a module definition is owned by another component than the table above names, or `src/weft/__init__.py` holds code.
+- A module has no part definition and is not excluded with a reason, a part usage typed by a module definition is owned by another component than the table above names, or `src/weft/__init__.py` holds anything other than its docstring, imports, and names bound to literal values.
 - Two elements declare one short name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)).
 - The gap analysis lists anything other than the requirements that are not built, those with no test, those with no issue, and the components that satisfy nothing.
 

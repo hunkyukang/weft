@@ -705,36 +705,83 @@ def test_each_module_is_a_part_of_the_architecture_or_is_excluded_with_a_reason(
     )
 
 
-def test_the_excluded_package_module_holds_no_code():
-    tree = ast.parse((ROOT / "src/weft/__init__.py").read_text(encoding="utf-8"))
-    assert all(
-        isinstance(node, ast.Assign) or (isinstance(node, ast.Expr) and node is tree.body[0])
+def holds_no_code(source: str) -> bool:
+    """Return whether ``source`` holds only a docstring, imports, and names bound to literals."""
+    tree = ast.parse(source)
+
+    def literal(node: ast.AST) -> bool:
+        try:
+            ast.literal_eval(node)
+        except ValueError:
+            return False
+        return True
+
+    return all(
+        (isinstance(node, ast.Expr) and node is tree.body[0] and literal(node.value))
+        or isinstance(node, (ast.Import, ast.ImportFrom))
+        or (
+            isinstance(node, (ast.Assign, ast.AnnAssign))
+            and all(
+                isinstance(target, ast.Name)
+                for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            )
+            and node.value is not None
+            and literal(node.value)
+        )
         for node in tree.body
     )
+
+
+def test_the_excluded_package_module_holds_no_code():
+    assert holds_no_code((ROOT / "src/weft/__init__.py").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'helper = lambda: __import__("os").getcwd()',
+        "def helper():\n    pass",
+        "class Helper:\n    pass",
+        'root = __import__("os").getcwd()',
+        "names = [name for name in ()]",
+        "VERSION.major = 1",
+        'print("imported")',
+        "if True:\n    pass",
+    ],
+)
+def test_a_package_module_that_holds_code_is_refused(line):
+    source = (ROOT / "src/weft/__init__.py").read_text(encoding="utf-8")
+    assert not holds_no_code(f"{source}{line}\n")
 
 
 def test_a_built_requirement_is_satisfied_by_its_components_and_any_other_is_allocated(
     model, analysis, spec
 ):
     rows = {row.requirement.label: row for row in analysis.rows}
-    allocated = defaultdict(set)
-    for allocation in model.elements:
-        if allocation["@type"] == "AllocationUsage":
-            (source,) = allocation["source"]
-            (target,) = allocation["target"]
-            allocated[model.get(source)["declaredShortName"]].add(
+    satisfied: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    allocated: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    for claim in model.elements:
+        if claim["@type"] == "SatisfyRequirementUsage":
+            requirement = model.get(claim["satisfiedRequirement"])["declaredShortName"]
+            element = model.get(claim["satisfyingFeature"])["declaredShortName"]
+            satisfied[requirement][element] += 1
+        elif claim["@type"] == "AllocationUsage":
+            (source,) = claim["source"]
+            (target,) = claim["target"]
+            allocated[model.get(source)["declaredShortName"]][
                 model.get(target)["declaredShortName"]
-            )
+            ] += 1
     for identifier, item in spec.requirements().items():
-        constrained = {part_of(name) for name in item.names("constrains")}
-        satisfying = {claim.element.label for claim in rows[identifier].satisfied_by}
+        constrained = Counter(part_of(name) for name in item.names("constrains"))
+        reported = {claim.element.label for claim in rows[identifier].satisfied_by}
+        assert reported == set(satisfied[identifier]), identifier
         if item.values("implementation")[0] in SATISFYING:
-            assert (satisfying, allocated[identifier]) == (constrained, set()), (
+            assert (satisfied[identifier], allocated[identifier]) == (constrained, Counter()), (
                 f"{identifier} is built: {SATISFACTION_FILE} holds one satisfy claim for each "
                 "component it constrains and no allocation"
             )
         else:
-            assert (satisfying, allocated[identifier]) == (set(), constrained), (
+            assert (satisfied[identifier], allocated[identifier]) == (Counter(), constrained), (
                 f"{identifier} is not built: {SATISFACTION_FILE} holds one allocation for each "
                 "component it constrains and no satisfy claim"
             )
