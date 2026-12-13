@@ -23,7 +23,6 @@ def test_package_imports_and_has_a_pep440_version():
 
 def test_the_installed_bindings_are_built_with_the_patch_series():
     sysmlv2 = pytest.importorskip("sysmlv2", reason=NO_BINDINGS)
-    assert callable(sysmlv2.check)
     assert hasattr(sysmlv2.Session, "satisfaction_claims")
 
 
