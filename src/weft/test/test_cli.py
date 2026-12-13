@@ -165,11 +165,19 @@ def test_init_reports_every_value_it_refuses(project, capsys):
     assert "model.sources must be a /-separated pattern" in found[4]
 
 
-def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys):
-    assert main(["init", "--base", BASE, "--repository", "git@github.com:o/r.git"]) == 1
+@pytest.mark.parametrize(
+    ("remote", "iri"),
+    [
+        ("git@github.com:o/r.git", "ssh://git@github.com/o/r.git"),
+        ("git@[::1]:o/r.git", "ssh://git@[::1]/o/r.git"),
+        ("git@host:/srv/r.git", "ssh://git@host/srv/r.git"),
+    ],
+)
+def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys, remote, iri):
+    assert main(["init", "--base", BASE, "--repository", remote]) == 1
     assert errors(capsys) == [
-        "weft: --repository git@github.com:o/r.git is git's short form of an SSH remote and "
-        "not an IRI; give ssh://git@github.com/o/r.git or the https:// form"
+        f"weft: --repository {remote} is git's short form of an SSH remote and "
+        f"not an IRI; give {iri} or the https:// form"
     ]
     assert not (project / "weft.toml").exists()
     assert main(["init", "--base", BASE, "--repository", "ssh://git@github.com/o/r.git"]) == 0

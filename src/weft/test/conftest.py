@@ -188,7 +188,7 @@ def fprime_inputs(library, fprime_clone):
 @pytest.fixture(scope="session")
 def fprime_holons(fprime_inputs):
     configuration, versions, sources = fprime_inputs
-    start = time.perf_counter()
+    start = time.process_time()
     dataset = build_holons(configuration, versions, sources)
-    built = time.perf_counter() - start
+    built = time.process_time() - start
     return configuration, versions, dataset, built

@@ -11,7 +11,7 @@ package PumpSystemModel {
 
 	// Spike 2 step 2: a realized connection, typed by the individual
 	// interface def ControllerSensorLink (decision 0006).
-	#Interface individual interface controllerSensorLink : ControllerSensorLink;
+	#Interface individual interface <'IF-CSL-1'> controllerSensorLink : ControllerSensorLink;
 
 	// Spike 2 step 2: the two-valued and project-declared bearer cases.
 	part <'CMP-EMBD'> embeddedControllerUnderTest : EmbeddedController;

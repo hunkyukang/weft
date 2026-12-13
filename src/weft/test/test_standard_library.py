@@ -184,7 +184,7 @@ def imported(tree):
         if isinstance(node, ast.Import):
             modules = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.module:
-            modules = [node.module]
+            modules = [f"{node.module}.{alias.name}" for alias in node.names]
         else:
             continue
         for module in modules:
