@@ -105,9 +105,49 @@ PATCHES = {
     "0001-first.patch": ["crates/parser/tests/check.rs"],
 }
 DIST_INFO = "sysmlv2-0.13.0.dist-info"
-MIT_TEXT = b"Permission is hereby granted, free of charge,\nto any person"
-BSD_TEXT = b"Redistribution and use in source and binary forms, with or without modification"
-APACHE_TEXT = b"                              Apache License\n                        Version 2.0"
+MIT_TEXT = b"""Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+"""
+APACHE_TEXT = b"""                              Apache License
+                        Version 2.0, January 2004
+                     http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+"""
+LLVM_EXCEPTION_TEXT = b"""--- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+"""
+BSD_TEXT = b"""Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+"""
 UNICODE_TEXT = b"""UNICODE LICENSE V3
 
 COPYRIGHT AND PERMISSION NOTICE
@@ -116,6 +156,85 @@ Permission is hereby granted, free of charge, to any person obtaining a
 copy of data files and any associated documentation (the "Data Files") or
 software and any associated documentation (the "Software") to deal in the
 Data Files or Software without restriction,
+"""
+UNLICENSE_TEXT = b"""This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+"""
+MIT_0_TEXT = (
+    b"Permission is hereby granted, free of charge, to any person obtaining a copy of this "
+    b'software and associated documentation files (the "Software"), to deal in the Software '
+    b"without restriction, including without limitation the rights to use, copy, modify, "
+    b"merge, publish, distribute, sublicense, and/or sell copies of the Software, and to "
+    b"permit persons to whom the Software is furnished to do so.\n"
+)
+BSL_1_0_TEXT = b"""Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or
+organization obtaining a copy of the software and accompanying
+documentation covered by this license (the "Software") to use,
+reproduce, display, distribute, execute, and transmit the
+Software, and to prepare derivative works of the Software, and
+to permit third-parties to whom the Software is furnished to do
+so, all subject to the following:
+
+The copyright notices in the Software and this entire statement,
+including the above license grant, this restriction and the
+following disclaimer, must be included in all copies of the
+Software, in whole or in part, and all derivative works of the
+Software,
+"""
+UNICODE_DFS_2016_TEXT = b"""UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Unicode data files and any associated documentation
+(the "Data Files") or Unicode software and any associated documentation
+(the "Software") to deal in the Data Files or Software
+without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, and/or sell copies of
+the Data Files or Software, and to permit persons to whom the Data Files
+or Software are furnished to do so, provided that either
+(a) this copyright and permission notice appear with all copies
+of the Data Files or Software, or
+(b) this copyright and permission notice appear in associated
+Documentation.
+"""
+BSD_2_TEXT = b"""Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+"""
+BSD_4_TEXT = b"""Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. All advertising materials mentioning features or use of this software
+   must display the following acknowledgement:
+     This product includes software developed by the University of
+     California, Berkeley and its contributors.
+4. Neither the name of the University nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+"""
+MENTION_TEXT = b"""Except as otherwise noted (below and/or in individual files), Rust is
+licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 """
 
 
@@ -408,6 +527,10 @@ def test_a_crate_without_a_license_file_stops_the_build(build):
         ("MIT", {"LICENSE-APACHE": APACHE_TEXT}),
         ("MIT AND BSD-3-Clause", {"LICENSE": MIT_TEXT}),
         ("MIT OR Apache-2.0", {"LICENSE": b"All rights reserved."}),
+        ("MIT OR Apache-2.0", {"COPYRIGHT": MENTION_TEXT}),
+        ("MIT", {"LICENSE": BSL_1_0_TEXT}),
+        ("BSD-3-Clause", {"LICENSE": BSD_4_TEXT}),
+        ("Apache-2.0 WITH LLVM-exception", {"LICENSE": LLVM_EXCEPTION_TEXT}),
         (["MIT OR Apache-2.0", "Unicode-3.0"], {"LICENSE-MIT": MIT_TEXT}),
     ],
 )
@@ -426,6 +549,11 @@ def test_a_crate_whose_license_files_do_not_satisfy_its_declaration_stops_the_bu
     [
         ("MIT OR Apache-2.0", {"LICENSE-APACHE": APACHE_TEXT}),
         ("MIT AND BSD-3-Clause", {"LICENSE": MIT_TEXT + b"\n-----\n" + BSD_TEXT}),
+        ("Apache-2.0 AND MIT", {"LICENSE-APACHE": APACHE_TEXT, "LICENSE-MIT": MIT_TEXT}),
+        (
+            ["MIT OR Apache-2.0", "Unicode-3.0"],
+            {"LICENSE-MIT": MIT_TEXT, "LICENSE-UNICODE": UNICODE_TEXT},
+        ),
     ],
 )
 def test_a_crate_whose_license_files_satisfy_its_declaration_is_carried(build, declared, files):
@@ -444,6 +572,55 @@ def test_a_crate_with_two_license_entries_must_satisfy_each_of_them(build):
     assert build.main() == 0
     index = build.licenses()["THIRD-PARTY.txt"].decode("utf-8")
     assert "unicode 1.2.0: (MIT OR Apache-2.0) AND (Unicode-3.0)\n" in index
+
+
+@pytest.mark.parametrize(
+    ("text", "licenses"),
+    [
+        (APACHE_TEXT, {"Apache-2.0"}),
+        (
+            APACHE_TEXT + b"\n" + LLVM_EXCEPTION_TEXT,
+            {"Apache-2.0", "Apache-2.0 WITH LLVM-exception"},
+        ),
+        (BSD_TEXT, {"BSD-3-Clause"}),
+        (MIT_TEXT, {"MIT"}),
+        (UNICODE_TEXT, {"Unicode-3.0"}),
+        (UNLICENSE_TEXT, {"Unlicense"}),
+        (MIT_TEXT.upper(), {"MIT"}),
+        (b"\r\n    ".join(MIT_TEXT.split()), {"MIT"}),
+    ],
+)
+def test_a_license_file_carries_each_permitted_license_whose_text_it_holds(
+    build_toolkit, tmp_path, text, licenses
+):
+    (tmp_path / "LICENSE").write_bytes(text)
+    assert build_toolkit.carried([tmp_path / "LICENSE"]) == licenses
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        MENTION_TEXT,
+        LLVM_EXCEPTION_TEXT,
+        MIT_0_TEXT,
+        BSL_1_0_TEXT,
+        UNICODE_DFS_2016_TEXT,
+        BSD_2_TEXT,
+        BSD_4_TEXT,
+    ],
+)
+def test_a_mention_or_the_text_of_a_neighboring_license_carries_no_permitted_license(
+    build_toolkit, tmp_path, text
+):
+    (tmp_path / "LICENSE").write_bytes(text)
+    assert build_toolkit.carried([tmp_path / "LICENSE"]) == frozenset()
+
+
+def test_every_license_file_of_a_crate_is_read(build_toolkit, tmp_path):
+    paths = [tmp_path / "LICENSE-APACHE", tmp_path / "LICENSE-MIT", tmp_path / "UNLICENSE"]
+    for path, text in zip(paths, [APACHE_TEXT, MIT_TEXT, UNLICENSE_TEXT], strict=True):
+        path.write_bytes(text)
+    assert build_toolkit.carried(paths) == {"Apache-2.0", "MIT", "Unlicense"}
 
 
 def test_a_wheel_without_an_sbom_stops_the_build(build):

@@ -50,21 +50,66 @@ import tomllib
 import warnings
 import zipfile
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "https://github.com/Open-MBEE/sysml-toolkit"
 LIBRARY_SUBMODULE = "spec-refs/SysML-v2-Release"
 LIBRARY_REPOSITORY = "https://github.com/Systems-Modeling/SysML-v2-Release"
 LIBRARY_DIRECTORY = "sysml.library"
+
+
+class LicenseText(NamedTuple):
+    """The phrases a license file holds, and those it does not, when it holds a license's text."""
+
+    required: tuple[str, ...]
+    excluded: tuple[str, ...] = ()
+
+    def held_by(self, text: str) -> bool:
+        """Return whether ``text`` holds the license's text.
+
+        ``text`` is in lower case, with each run of whitespace replaced by one space.
+        """
+        return all(phrase.lower() in text for phrase in self.required) and not any(
+            phrase.lower() in text for phrase in self.excluded
+        )
+
+
+APACHE_TERMS = "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"
 LICENSE_TEXT = {
-    "Apache-2.0": "Apache License",
-    "Apache-2.0 WITH LLVM-exception": "LLVM Exceptions to the Apache 2.0 License",
-    "BSD-3-Clause": "Redistribution and use in source and binary forms",
-    "MIT": "Permission is hereby granted, free of charge",
-    "Unicode-3.0": "UNICODE LICENSE V3",
-    "Unlicense": "This is free and unencumbered software released into the public domain",
+    "Apache-2.0": LicenseText((APACHE_TERMS,)),
+    "Apache-2.0 WITH LLVM-exception": LicenseText(
+        (APACHE_TERMS, "LLVM Exceptions to the Apache 2.0 License")
+    ),
+    "BSD-3-Clause": LicenseText(
+        (
+            "Redistribution and use in source and binary forms",
+            "may be used to endorse or promote products derived from this software",
+        ),
+        ("All advertising materials mentioning features or use of this software",),
+    ),
+    "MIT": LicenseText(
+        (
+            "Permission is hereby granted, free of charge, to any person obtaining a copy of this "
+            "software and associated documentation files",
+            "The above copyright notice and this permission notice shall be included in all "
+            "copies or substantial portions of the Software",
+        )
+    ),
+    "Unicode-3.0": LicenseText(
+        (
+            "UNICODE LICENSE V3",
+            "to any person obtaining a copy of data files and any associated documentation",
+        )
+    ),
+    "Unlicense": LicenseText(
+        (
+            "This is free and unencumbered software released into the public domain",
+            "Anyone is free to copy, modify, publish, use, compile, sell, or distribute",
+        )
+    ),
 }
-"""Each permitted license (AGENTS.md rule 13) with a phrase that identifies its text in a file."""
+"""Each permitted license (AGENTS.md rule 13) with the phrases that identify its text in a file."""
 PERMITTED_LICENSES = frozenset(LICENSE_TEXT)
 LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice|unlicense|copyright)", re.IGNORECASE)
 # r-efi is compiled only for UEFI targets, and its package holds no license file.
@@ -147,6 +192,21 @@ def permitted(expression: str, licenses: frozenset[str] = PERMITTED_LICENSES) ->
             return bool(terms) and bool(eval(" ".join(terms), {"__builtins__": {}}))
     except (SyntaxError, TypeError):
         return False
+
+
+def carried(paths: list[Path]) -> frozenset[str]:
+    """Return each permitted license whose text one of the files at ``paths`` holds.
+
+    The phrases match regardless of case and of how whitespace breaks them.
+    """
+    texts = [
+        " ".join(path.read_bytes().decode("utf-8", "replace").split()).lower() for path in paths
+    ]
+    return frozenset(
+        license
+        for license, phrases in LICENSE_TEXT.items()
+        if any(phrases.held_by(text) for text in texts)
+    )
 
 
 def crate_directories(source: Path) -> dict[tuple[str, str], Path | None]:
@@ -242,15 +302,7 @@ def third_party_notices(
         if name not in WITHOUT_LICENSE_FILE:
             if not found:
                 sys.exit(f"{name} {version} has no license file in {directory}")
-            text = " ".join(
-                b" ".join(path.read_bytes() for path in found).decode("utf-8", "replace").split()
-            )
-            carried = frozenset(
-                license
-                for license, phrase in LICENSE_TEXT.items()
-                if phrase.lower() in text.lower()
-            )
-            if not permitted(declared, carried):
+            if not permitted(declared, carried(found)):
                 sys.exit(
                     f"{name} {version} declares the license {declared!r}, and the license files "
                     f"in {directory} hold the text of no permitted license that satisfies it"
