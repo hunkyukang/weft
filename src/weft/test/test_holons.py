@@ -64,6 +64,7 @@ SH = Namespace("http://www.w3.org/ns/shacl#")
 BOOLEAN = URIRef("http://www.w3.org/2001/XMLSchema#boolean")
 SYSML = Namespace("https://www.omg.org/spec/SysML/20250201/")
 STRING = URIRef("http://www.w3.org/2001/XMLSchema#string")
+DATE_TIME = URIRef("http://www.w3.org/2001/XMLSchema#dateTime")
 WSH = Namespace("https://example.org/weft/shapes#")
 MODEL_VOCABULARY = Path(holons.__file__).with_name("vocabularies") / "model.ttl"
 WORKING_TREE_TERMS = {
@@ -73,6 +74,9 @@ WORKING_TREE_TERMS = {
     MODEL.workingTreeHead,
 }
 WORKING_TREE = WorkingTreeConfiguration("f" * 40, "e" * 40, True)
+SYNCHRONIZED_AT = "2026-12-13T08:30:00Z"
+ISSUE_SYSTEM = "https://github.com/example/pump/issues/"
+SYNCHRONIZATION_TERMS = {MODEL.synchronizedAt, MODEL.synchronizedFrom}
 
 EXTRACTIONS_COMMIT = "94234847af70b7c414e083cb8ff85dd139d48e5a"
 FPRIME_BUILD_SECONDS_PER_HOLON = 2
@@ -231,6 +235,37 @@ def registry(dataset):
 def layer(dataset, holon, predicate):
     (graph,) = registry(dataset).objects(URIRef(holon), predicate)
     return dataset.backend.get_graph(str(graph))
+
+
+def test_an_issue_snapshots_source_holon_states_its_synchronization_time_in_its_context():
+    snapshot = ConfiguredSource("issues-main", "issues", "issues.csv", "main")
+    tests = configured("tests", "main")
+    configuration, versions = configured_project(
+        [synthetic_version("branch", "main", "a", current=True)], [snapshot, tests]
+    )
+    main = versions[0].ref
+    sources = [
+        synthetic_source(snapshot, main)._replace(
+            synchronized_at=SYNCHRONIZED_AT, synchronized_from=ISSUE_SYSTEM
+        ),
+        synthetic_source(tests, main),
+    ]
+    dataset = build_holons(configuration, versions, sources, definitions=definitions())
+    holon = URIRef(source_holon(BASE, "issues-main"))
+    synchronized = Literal(SYNCHRONIZED_AT, datatype=DATE_TIME)
+    assert set(layer(dataset, holon, CGA.hasContext)) == {
+        (holon, MODEL.synchronizedAt, synchronized),
+        (holon, MODEL.synchronizedFrom, URIRef(ISSUE_SYSTEM)),
+    }
+    declared = Graph().parse(MODEL_VOCABULARY, format="turtle")
+    assert declared.value(MODEL.synchronizedAt, RDFS.range) == DATE_TIME
+    assert (MODEL.synchronizedFrom, RDF.type, OWL.ObjectProperty) in declared
+    assert not list(registry(dataset).objects(URIRef(source_holon(BASE, "tests")), CGA.hasContext))
+    interior = layer(dataset, model_holon(BASE), CGA.hasInterior)
+    assert interior.value(holon, MODEL.adapter) == Literal("issues")
+    assert interior.value(holon, MODEL.resolvedAgainst) == URIRef(version_holon(BASE, main))
+    assert (None, MODEL.synchronizedAt, None) not in interior
+    assert (None, MODEL.synchronizedFrom, None) not in interior
 
 
 def resolved_against(dataset, base, name):
@@ -1095,8 +1130,8 @@ def test_the_fprime_holons_use_every_model_term_and_each_holon_kind(fprime_holon
         layer(dataset, version_holon(base, version.ref), CGA.hasContext) for version in versions
     ]
     used = {predicate for graph in graphs for _, predicate, _ in graph}
-    assert terms and terms - WORKING_TREE_TERMS <= used
-    assert not WORKING_TREE_TERMS & used
+    assert terms and terms - WORKING_TREE_TERMS - SYNCHRONIZATION_TERMS <= used
+    assert not (WORKING_TREE_TERMS | SYNCHRONIZATION_TERMS) & used
     for graph in graphs:
         for _, predicate, value in graph:
             if predicate in terms:

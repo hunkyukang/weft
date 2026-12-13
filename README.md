@@ -8,7 +8,7 @@ Weft is a thought experiment and a working space for combining these domains: sy
 
 In the current design, the model holds requirements, interfaces, components, and actions, written as SysML v2 textual notation in git and linked to the decision records behind them. Weft derives RDF graphs from the model, links its elements to the tickets, commits, tests, decision records, and records in other systems that make up the rest of an engineering digital thread, and validates both the model and those links.
 
-The project is in design. The design is made with adopters in view, and their role and the timing of adoption are not decided. The repository holds design documents, thread queries, and the `weft` package. The package derives the normative graph from sysml-toolkit's JSON. It exports a library package's classes and properties as OWL. It ships the profile package with its SHACL shapes. It derives the projection, the normative graph restated in the thread's draft vocabulary. It reads the F Prime dictionary, a test inventory, and JUnit XML test results into graphs. From a git checkout it derives each ref the configuration records, and builds a version holon for each ref, a source holon for each extraction, and the model holon that reaches them, with holonic. It renders the traceability matrix and the gap analysis of a ref, and compares two refs (`weft report`). It offers an agent the capture tools of an MCP service on a project's working tree, and `validate`, which runs the policy shapes over the working tree or a recorded ref (`weft mcp`). The derived shapes for instance data, the intents, the service's `lint` tool, and its serve tools are planned.
+The project is in design. The design is made with adopters in view, and their role and the timing of adoption are not decided. The repository holds design documents, thread queries, and the `weft` package. The package derives the normative graph from sysml-toolkit's JSON. It exports a library package's classes and properties as OWL. It ships the profile package with its SHACL shapes. It derives the projection, the normative graph restated in the thread's draft vocabulary. It reads the F Prime dictionary, a test inventory, JUnit XML test results, and a snapshot of GitHub issues into graphs. A pytest plugin writes the test inventory of a pytest suite, and `weft sync issues` writes the issue snapshot. From a git checkout it derives each ref the configuration records, and builds a version holon for each ref, a source holon for each extraction, and the model holon that reaches them, with holonic. It renders the traceability matrix and the gap analysis of a ref, and compares two refs (`weft report`). It offers an agent the capture tools of an MCP service on a project's working tree, and `validate`, which runs the policy shapes over the working tree or a recorded ref (`weft mcp`). The derived shapes for instance data, the intents, the service's `lint` tool, and its serve tools are planned.
 
 ## Workflows
 
@@ -47,6 +47,31 @@ weft report main
 `weft init` writes `weft.toml` with the base and the repository it is given, a `[model]` table, and the current branch as the recorded ref marked current. It invents no base and does not write over an existing file. The `[model]` table's `sources` key lists the patterns that select the model's sources, relative to the project's root and `*.sysml` unless `--sources` is given, and its `profile` key states whether the model imports `WeftProfile`.
 
 `weft report REF` renders the traceability matrix and the gap analysis of a recorded ref. Weft reads the files git tracks, so the configuration and the sources are committed first. Without `--configuration`, a command uses the `weft.toml` in the working directory or the nearest directory above it in the git working tree, and takes that file's directory as the project's root. `--configuration`, `--root`, `--sources`, `--library`, and `--profile` or `--no-profile` override what is found, and a recorded ref is derived with the `[model]` table of its own commit unless an option is given. A command reports every problem of the configuration in one run.
+
+## Tests and issues of a Python project
+
+The package registers a pytest plugin that does nothing unless `--weft-inventory` is given. With the option, pytest writes the test inventory the `test-inventory` adapter reads, one row per collected test, and `--collect-only` writes it without running a test:
+
+```sh
+pytest --collect-only -q --weft-inventory=trace/tests.csv
+```
+
+A test names the requirements it validates, by declared short name, with the `requirement` marker, which the plugin registers:
+
+```python
+@pytest.mark.requirement("SYS-001", "SYS-002")
+def test_dry_mass(): ...
+```
+
+A test's identifier in the inventory is the one pytest's `--junitxml` report gives it (`pump.test_mass.test_dry_mass` for `pump/test_mass.py::test_dry_mass`), so the inventory and the `test-results` adapter name one test by one IRI. A `test:` key in the model reaches that test when it holds the same identifier ([docs/graph-contract.md](docs/graph-contract.md), Identity of tests and commits across the model and the adapters; [zwelz3/weft#115](https://github.com/zwelz3/weft/issues/115)). A run that pytest-xdist distributes is refused.
+
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It is a command that makes network requests, and validation and reports make none. It requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
+
+```sh
+weft sync issues --configuration weft.toml --sources "*.sysml"
+```
+
+`weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with one issue snapshot, and a snapshot is read only under the `issue` key-kind base it was synchronized from.
 
 ## MCP service
 

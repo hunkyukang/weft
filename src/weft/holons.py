@@ -10,16 +10,17 @@ triples it writes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import NamedTuple
 
 from holonic import HolonicDataset
-from rdflib import RDF, RDFS, Graph, Literal, Namespace, URIRef
+from rdflib import RDF, RDFS, XSD, Graph, Literal, Namespace, URIRef
 
 from weft import __version__, profile
 from weft.adapters import SourceGraph
 from weft.configuration import (
     CLOSED_KEY,
+    ISSUES_ADAPTER,
     REF_KEY,
     Configuration,
     ConfigurationError,
@@ -99,8 +100,15 @@ class Source(NamedTuple):
     read_at: str
     """The full hash of the commit the source's file was read at."""
     resolved_against: RecordedRef | None = None
-    """The recorded ref whose normative graph the adapter resolved the source's keys
-    against, or ``None`` for a source that resolves no key against a normative graph."""
+    """The recorded ref the source pairs with: the ref whose normative graph the adapter
+    resolved the source's keys against, or with whose configuration it minted an issue
+    snapshot's records; ``None`` for a test report."""
+    synchronized_at: str | None = None
+    """The time, in UTC, at which an issue snapshot's state was read from its issue
+    system (``2026-12-13T08:30:00Z``); ``None`` for the other adapters."""
+    synchronized_from: str | None = None
+    """The issue system an issue snapshot's state was read from, as the base of the IRIs
+    of its issues; ``None`` for the other adapters."""
 
 
 def project_node(base: str) -> str:
@@ -269,16 +277,39 @@ def add_layer(
     return dataset.register_layer(holon, graph_iri, layer)
 
 
+def refuse_two_issue_snapshots(paired: Iterable[tuple[ConfiguredSource, RecordedRef]]) -> None:
+    """Refuse two issue snapshots paired with one ref.
+
+    Args:
+        paired: Source holons, each with the recorded ref it pairs with.
+
+    Raises:
+        weft.configuration.ConfigurationError: Two sources whose adapter is
+            ``issues`` pair with one ref.
+    """
+    snapshots: dict[RecordedRef, str] = {}
+    for source, ref in sorted(paired, key=lambda pair: pair[0].name):
+        if source.adapter != ISSUES_ADAPTER:
+            continue
+        earlier = snapshots.setdefault(ref, source.name)
+        if earlier != source.name:
+            raise ConfigurationError(
+                f"the sources {earlier!r} and {source.name!r} are issue snapshots paired with "
+                f"{ref.full_name}; a ref pairs with one issue snapshot, so that a report shows "
+                "one state of an issue"
+            )
+
+
 def configured_sources(
     configuration: Configuration, versions: Sequence[Version]
 ) -> list[tuple[ConfiguredSource, Version | None]]:
     """Return the source holons of a project, each with the version its keys resolve against.
 
-    A ref's source holons are the dictionaries and test inventories that the
-    configuration the ref was derived with (``Version.configuration``) pairs
-    with that ref. The source holons that pair with no ref, the test reports,
-    are those of ``configuration``. A source a configuration pairs with
-    another ref is not read for this one.
+    A ref's source holons are the dictionaries, test inventories, and issue
+    snapshots that the configuration the ref was derived with
+    (``Version.configuration``) pairs with that ref. The source holons that
+    pair with no ref, the test reports, are those of ``configuration``. A
+    source a configuration pairs with another ref is not read for this one.
 
     Args:
         configuration: The project's configuration, read from the working tree.
@@ -291,8 +322,8 @@ def configured_sources(
     Raises:
         weft.configuration.ConfigurationError: ``configuration`` pairs a source
             with a ref it does not record; a source names a branch and a tag
-            that are both recorded; or two refs' configurations name different
-            sources with one name.
+            that are both recorded; two refs' configurations name different
+            sources with one name; or two issue snapshots pair with one ref.
     """
     found: dict[str, tuple[ConfiguredSource, Version | None]] = {}
     for source in configuration.sources:
@@ -315,6 +346,9 @@ def configured_sources(
                     f"{paired} with different settings; a source holon's name is unique "
                     "in the model"
                 )
+    refuse_two_issue_snapshots(
+        (source, version.ref) for source, version in found.values() if version is not None
+    )
     return [found[name] for name in sorted(found)]
 
 
@@ -434,6 +468,16 @@ def version_context(version: Version, holon: URIRef) -> Graph:
     return context
 
 
+def source_context(source: Source, holon: URIRef) -> Graph:
+    """Return the context graph of the source holon ``holon`` of a synchronized ``source``."""
+    context = Graph()
+    synchronized = Literal(source.synchronized_at, datatype=XSD.dateTime)
+    context.add((holon, MODEL.synchronizedAt, synchronized))
+    if source.synchronized_from is not None:
+        context.add((holon, MODEL.synchronizedFrom, URIRef(source.synchronized_from)))
+    return context
+
+
 def build_holons(
     configuration: Configuration,
     versions: Sequence[Version],
@@ -526,6 +570,8 @@ def build_holons(
             if source.resolved_against is not None:
                 resolved = URIRef(version_holon(base, source.resolved_against))
                 description.add((URIRef(iri), MODEL.resolvedAgainst, resolved))
+            if source.synchronized_at is not None:
+                add_layer(dataset, iri, "context", source_context(source, URIRef(iri)))
         for intent in intents:
             name = intent.definition.name
             offered = URIRef(capability(base, name))
