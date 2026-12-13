@@ -529,8 +529,8 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     The first line names what was validated and whether it passed. The
     results follow by severity, each with its focus element by the name
     ``weft.service.element_label`` gives, its message, and its shape when the
-    shape has an IRI. The Info results follow as holonic words them, and the
-    last line counts the typed nodes no shape targets.
+    shape has an IRI. The Info results follow as holonic words them. When a
+    typed node is the target of no shape, a last line counts those nodes.
     """
     from weft.service import SEVERITIES, WORKING_TREE, element_label
 
