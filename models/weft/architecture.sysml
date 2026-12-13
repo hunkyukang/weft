@@ -154,6 +154,90 @@ package WeftArchitecture {
 		port api : HolonicApi;
 	}
 
+	part def <'src/weft/adapters.py'> AdaptersModule {
+		doc /* Turns a source outside the model into the graph a source holon holds. */
+	}
+
+	part def <'src/weft/cli.py'> CliModule {
+		doc /* The `weft` command. */
+	}
+
+	part def <'src/weft/configuration.py'> ConfigurationModule {
+		doc /* Reads a project's `weft.toml` and the configuration of each library package. */
+	}
+
+	part def <'src/weft/holons.py'> HolonsModule {
+		doc /* Organizes a project's derived graphs and its sources as holons. */
+	}
+
+	part def <'src/weft/intent.py'> IntentModule {
+		doc /* Reads the intents Weft ships: a shape graph and one CONSTRUCT query per input. */
+	}
+
+	part def <'src/weft/metamodel.py'> MetamodelModule {
+		doc /* Reads the SysML metaclasses of sysml-toolkit's JSON Schema from the installed package. */
+	}
+
+	part def <'src/weft/normative.py'> NormativeModule {
+		doc /* Derives the normative graph from sysml-toolkit's full interchange JSON. */
+	}
+
+	part def <'src/weft/ontology.py'> OntologyModule {
+		doc /* Exports the classes and object properties of one library package as OWL. */
+	}
+
+	part def <'src/weft/profile.py'> ProfileModule {
+		doc /* Gives the profile library package and its SHACL shapes as the package ships them. */
+	}
+
+	part def <'src/weft/projection.py'> ProjectionModule {
+		doc /* Derives the projection and the report graph from the normative graph. */
+	}
+
+	part def <'src/weft/refs.py'> RefsModule {
+		doc /* Resolves a project's recorded refs and reads its files at a commit from a git checkout. */
+	}
+
+	part def <'src/weft/report.py'> ReportModule {
+		doc /* Renders the traceability matrix and the gap analysis of one ref, and compares two refs. */
+	}
+
+	part def <'src/weft/runner.py'> RunnerModule {
+		doc /* Runs an intent on a recorded ref and a focus element. */
+	}
+
+	part def <'src/weft/service.py'> ServiceModule {
+		doc /* The MCP service's capture tools, `validate`, and serve tools. */
+	}
+
+	part def <'src/weft/sources.py'> SourcesModule {
+		doc /* Reads the source holons a project's configuration names, each through its adapter. */
+	}
+
+	part def <'src/weft/toolkit.py'> ToolkitModule {
+		doc /* Runs sysml-toolkit's Python bindings over a project's sources. */
+	}
+
+	part def <'src/weft/versions.py'> VersionsModule {
+		doc /* Derives the version of each recorded ref from the commit it resolves to. */
+	}
+
+	part def <'src/weft/vocabulary.py'> VocabularyModule {
+		doc /* The one definition of the namespace of Weft's own vocabulary. */
+	}
+
+	part def <'scripts/build_toolkit.py'> BuildToolkitScript {
+		doc /* Builds the sysml-toolkit bindings at the pinned commit with the patch series applied. */
+	}
+
+	part def <'scripts/measurement.py'> MeasurementScript {
+		doc /* The measurement of requirement-to-test link recovery (zwelz3/weft#127). */
+	}
+
+	part def <'scripts/schema_table.py'> SchemaTableScript {
+		doc /* Generates the metaclass table the derivation reads from the toolkit's JSON Schema. */
+	}
+
 	part def <'Weft.Repository'> Repository {
 		@Component { bearer = information; }
 		doc /* The git repository zwelz3/weft: its documents, decision records, and pins. */
@@ -161,7 +245,8 @@ package WeftArchitecture {
 
 	part def <'Weft.ToolkitBuild'> ToolkitBuild {
 		@Component { bearer = information; }
-		doc /* `scripts/build_toolkit.py`. */
+		doc /* The one script that builds the sysml-toolkit bindings. */
+		part script : BuildToolkitScript;
 	}
 
 	part def <'Weft.HandoffHook'> HandoffHook {
@@ -176,12 +261,16 @@ package WeftArchitecture {
 
 	part def <'Weft.Profile'> Profile {
 		@Component { bearer = information; }
-		doc /* `weft.profile`, `src/weft/library/WeftProfile.sysml`, and `src/weft/shapes/weft-profile.ttl`. */
+		doc /* The library package `src/weft/library/WeftProfile.sysml`, its shapes in `src/weft/shapes/weft-profile.ttl`, and the module that gives both. */
+		part module : ProfileModule;
 	}
 
 	part def <'Weft.Derivation'> Derivation {
 		@Component { bearer = information; }
-		doc /* `weft.normative`, with `weft.toolkit`, `weft.metamodel`, and `weft.configuration`, and with `weft.versions` and `weft.refs`, which derive each recorded ref from its commit. */
+		doc /* The derivation of the normative graph from a project's sources. */
+		part toolkitRunner : ToolkitModule;
+		part metamodel : MetamodelModule;
+		part normative : NormativeModule;
 		port configuration : ConfigurationFile;
 		port toolkit : ~ToolkitBindings;
 		port normativeGraph : NormativeGraphOutput;
@@ -189,38 +278,46 @@ package WeftArchitecture {
 
 	part def <'Weft.Projection'> Projection {
 		@Component { bearer = information; }
-		doc /* `weft.projection`, with the CONSTRUCT queries of `src/weft/construct/` and `weft.vocabulary`. */
+		doc /* The derivation of the projection and the report graph, with the CONSTRUCT queries of `src/weft/construct/`. */
+		part module : ProjectionModule;
 		port normativeGraph : ~NormativeGraphOutput;
 		port projectionGraphs : ProjectionOutput;
 	}
 
 	part def <'Weft.DictionaryAdapter'> DictionaryAdapter {
 		@Component { bearer = information; }
-		doc /* `weft.adapters.read_dictionary`. */
+		doc /* The function `read_dictionary` of the adapters module. */
+		ref part module : AdaptersModule;
 		port records : SourceGraphOutput;
 	}
 
 	part def <'Weft.TestInventoryAdapter'> TestInventoryAdapter {
 		@Component { bearer = information; }
-		doc /* `weft.adapters.read_test_inventory`. */
+		doc /* The function `read_test_inventory` of the adapters module. */
+		ref part module : AdaptersModule;
 		port records : SourceGraphOutput;
 	}
 
 	part def <'Weft.TestResultAdapter'> TestResultAdapter {
 		@Component { bearer = information; }
-		doc /* `weft.adapters.read_test_results`. */
+		doc /* The function `read_test_results` of the adapters module. */
+		ref part module : AdaptersModule;
 		port records : SourceGraphOutput;
 	}
 
 	part def <'Weft.IssueAdapter'> IssueAdapter {
 		@Component { bearer = information; }
-		doc /* Not built. `weft.adapters` holds no issue adapter. */
+		doc /* Not built. The adapters module holds no issue adapter. */
 		port records : SourceGraphOutput;
 	}
 
 	part def <'Weft.Holons'> Holons {
 		@Component { bearer = information; }
-		doc /* `weft.holons`, with `weft.sources`, which reads each configured source through its adapter. */
+		doc /* The version holons, the source holons, and the model holon of a project. */
+		part refs : RefsModule;
+		part versions : VersionsModule;
+		part sources : SourcesModule;
+		part module : HolonsModule;
 		port configuration : ConfigurationFile;
 		port normativeGraph : ~NormativeGraphOutput;
 		port projectionGraphs : ~ProjectionOutput;
@@ -233,41 +330,47 @@ package WeftArchitecture {
 
 	part def <'Weft.Validation'> Validation {
 		@Component { bearer = information; }
-		doc /* No module of its own: `weft.service.validate` and `weft.runner.run_intent` call holonic's membrane validation on the policy boundary `weft.holons` registers from the shapes `weft.versions.policy_at` reads. */
+		doc /* No module of its own. The service's `validate` and the intent runner call holonic's membrane validation on the policy boundary the holons module registers from the shapes the versions module reads. */
 		port dataset : ~HolonsOutput;
 		port holonic : ~HolonicApi;
 	}
 
 	part def <'Weft.IntentRunner'> IntentRunner {
 		@Component { bearer = information; }
-		doc /* `weft.runner`, with `weft.intent` and the intents of `src/weft/intents/`. */
+		doc /* The run of an intent in a working holon, with the intents of `src/weft/intents/`. */
+		part intents : IntentModule;
+		part runner : RunnerModule;
 		port dataset : ~HolonsOutput;
 		port holonic : ~HolonicApi;
 	}
 
 	part def <'Weft.Reports'> Reports {
 		@Component { bearer = information; }
-		doc /* `weft.report`, with the SELECT queries of `src/weft/queries/`. */
+		doc /* The traceability matrix and the gap analysis, with the SELECT queries of `src/weft/queries/`. */
+		part module : ReportModule;
 		port dataset : ~HolonsOutput;
 		port holonic : ~HolonicApi;
 	}
 
 	part def <'Weft.McpService'> McpService {
 		@Component { bearer = information; }
-		doc /* `weft.service`. */
+		doc /* The local MCP service (decision 0017). */
+		part module : ServiceModule;
 		port tools : McpTools;
 		port toolkit : ~ToolkitBindings;
 	}
 
 	part def <'Weft.Cli'> Cli {
 		@Component { bearer = information; }
-		doc /* `weft.cli`. */
+		doc /* The `weft` command. */
+		part module : CliModule;
 		port commandLine : CommandLine;
 	}
 
 	part def <'Weft.OntologyExport'> OntologyExport {
 		@Component { bearer = information; }
-		doc /* `weft.ontology`, which exports the classes and object properties of one library package. */
+		doc /* The export of a model's definitions as OWL. */
+		part module : OntologyModule;
 	}
 
 	part def <'Weft.DerivedShapes'> DerivedShapes {
@@ -346,6 +449,11 @@ package Weft {
 
 	part sysmlToolkit : SysmlToolkit;
 	part holonic : Holonic;
+
+	part configuration : ConfigurationModule;
+	part vocabulary : VocabularyModule;
+	part measurement : MeasurementScript;
+	part schemaTable : SchemaTableScript;
 
 	part <'weft.repository'> repository : Repository;
 	part <'weft.toolkitBuild'> toolkitBuild : ToolkitBuild;

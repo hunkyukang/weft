@@ -1,10 +1,18 @@
 package WeftRequirements {
+	private import ScalarValues::*;
 	private import VerificationCases::*;
 	private import WeftProfile::*;
+	private import SpecificationConcepts::*;
 
-	package <'R1'> RepositoryAndBuild {
+	package <'R1'> 'Repository and build' {
 		requirement <'R1.1'> {
 			doc /* Every dependency resolved from source MUST be pinned by commit, and the pins MUST agree across the decisions, `toolkit/pins.toml`, `pyproject.toml`, `pixi.toml`, and `docs/VERSIONS.md` (AGENTS.md rule 12). */
+			comment acceptance1 /* Given a checkout, when the pin tests run, then they fail if any pin in one artifact differs from the same pin in another. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Repository";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -16,6 +24,13 @@ package WeftRequirements {
 
 		requirement <'R1.2'> {
 			doc /* One script MUST build the sysml-toolkit bindings from the pinned commit with the patch series in `toolkit/patches/` applied in name order, and CI and local builds MUST both use it (decision 0011). */
+			comment acceptance1 /* Given the pin file and an empty patch series, when `scripts/build_toolkit.py` runs, then it produces a wheel of the toolkit at the pinned commit. */
+			comment acceptance2 /* Given a patch that does not apply, when the script runs, then it exits non-zero and names the patch. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::implemented;
+				constrains = "ToolkitBuild";
+			}
 			@VerificationMethod { kind = (VerificationMethodKind::test, VerificationMethodKind::inspect); }
 			@TraceLinks {
 				validatedBy = "test:src/weft/test/test_build_toolkit.py::test_a_stale_patch_is_named_with_gits_message";
@@ -25,6 +40,12 @@ package WeftRequirements {
 
 		requirement <'R1.3'> {
 			doc /* The handoff hook MUST rewrite the generated repository-state block of `.claude/handoff.md` from git and keep every other line (AGENTS.md rule 17). */
+			comment acceptance1 /* Given a handoff file with notes and a stale state block, when the hook runs, then the notes survive and the state block reflects the checkout. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "HandoffHook";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -36,6 +57,12 @@ package WeftRequirements {
 
 		requirement <'R1.4'> {
 			doc /* Documents in the repository MUST NOT state that an information content entity bears a role; a role inheres in the material entity that carries the information content entity's concretization (decision 0005). */
+			comment acceptance1 /* Given the decision records and plans, when the role check runs, then every sentence that has an information content entity bear a role either states the concretization path or rejects the claim. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Repository";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -48,6 +75,16 @@ package WeftRequirements {
 
 		requirement <'R1.5'> {
 			doc /* Every check, derivation, validation, and intent run MUST resolve shapes, vocabularies, and libraries from the installed package or the checkout, with no network request (AGENTS.md rule 9). */
+			comment acceptance1 /* Given a checkout and an installed package with network access disabled, when the full test suite runs, then every test that derives, validates, or runs an intent passes. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'not-started';
+				constrains = (
+					"Derivation",
+					"Validation",
+					"IntentRunner"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:47";
@@ -55,9 +92,15 @@ package WeftRequirements {
 		}
 	}
 
-	package <'R2'> NormativeGraph {
+	package <'R2'> 'Normative graph' {
 		requirement <'R2.1'> {
 			doc /* Weft MUST derive the normative graph from sysml-toolkit's JSON for a project, typing each element by the class IRI the toolkit's own JSON Schema gives its metaclass. */
+			comment acceptance1 /* Given the stand-in model, when the derivation runs, then every element in the toolkit's JSON appears once in the graph with an `rdf:type` equal to its metaclass's schema `$id`. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Derivation";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -69,6 +112,13 @@ package WeftRequirements {
 
 		requirement <'R2.2'> {
 			doc /* The derivation MUST decide each reference-valued property's range from the toolkit's JSON Schema before emitting it, emit references only as IRIs, and fail on a property whose range it cannot decide (AGENTS.md rule 5). */
+			comment acceptance1 /* Given the stand-in model, when the derivation runs, then no reference-valued property is emitted as a literal and the range-gap report is empty. */
+			comment acceptance2 /* Given a JSON element whose property has no schema range, when the derivation runs, then it fails and names the metaclass and property. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Derivation";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -81,6 +131,14 @@ package WeftRequirements {
 
 		requirement <'R2.3'> {
 			doc /* The derivation MUST mint an element's IRI under the base the configuration names for the library package that owns it (or, for a source's root namespace and the elements it owns outside the package, the library package the source belongs to as a whole, which is the case when the owned relationships of its root namespace, other than imports and the memberships of comments and documentation, are exactly one membership, whose owned member is a library package), or for the project when no library package owns it, mint requirement IRIs from declared short names, keep OMG's identifiers for standard-library elements, and never invent a base (decision 0009, AGENTS.md rule 4). */
+			comment acceptance1 /* Given a configuration naming a project base and a library package base, when the derivation runs, then every element of the library package has an IRI starting with the package's base, every other project element's IRI starts with the project's base except that the IRIs of the root namespace of a source that belongs to a library package as a whole, and of the elements that root namespace owns outside the package, start with that package's base, and every requirement with a declared short name is minted from it. */
+			comment acceptance2 /* Given a project with no configured base, when the derivation runs, then it fails and mints nothing. */
+			comment acceptance3 /* Given a source whose root namespace owns an import or a comment and one library package, when the derivation runs, then the root namespace's IRI starts with the package's base; given a source whose root namespace also owns a part definition, a package, or an alias, then it starts with the project's base. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Derivation";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -102,6 +160,12 @@ package WeftRequirements {
 
 		requirement <'R2.4'> {
 			doc /* The derivation SHOULD pass the toolkit a project-relative source name for each file, so that the same project checked out at two paths derives the same element IRIs (`docs/plans/toolkit-identity-patch.md`, What changes in Weft). The source name is the file's path relative to the project root with `/` separators, and the file is read with LF line ends (`docs/graph-contract.md`, IRI minting; OQ2). */
+			comment acceptance1 /* Given one project checked out at two absolute paths, when each is derived, then the two graphs are isomorphic. */
+			@SpecItem {
+				priority = PriorityKind::SHOULD;
+				implementation = ImplementationKind::verified;
+				constrains = "Derivation";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -113,6 +177,12 @@ package WeftRequirements {
 
 		requirement <'R2.5'> {
 			doc /* The derivation MUST represent `ownedRelationship` as an `rdf:List` in the metamodel's order, and SHOULD decide the representation of every other ordered property from the KerML metamodel rather than an allowlist (OQ7). */
+			attribute acceptance1 : String = "Given an element with three owned relationships, when the derivation runs, then a SPARQL query over `rdf:rest*/rdf:first` returns them in source order.";
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'in-progress';
+				constrains = "Derivation";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -124,6 +194,16 @@ package WeftRequirements {
 
 		requirement <'R2.6'> {
 			doc /* The derivation MUST mint each class or property exported from a library package under the base configured for that library package, in the configuration shipped with the package, and MUST fail on a library package with no configured base with an error that names the missing setting (decision 0009). */
+			comment acceptance1 /* Given a library package whose configuration names a base, when its classes and properties are exported, then every exported IRI starts with that base. */
+			comment acceptance2 /* Given a library package with no configured base, when the derivation runs, then it fails and the error names the missing setting. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Derivation",
+					"OntologyExport"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -139,6 +219,15 @@ package WeftRequirements {
 	package <'R3'> Projection {
 		requirement <'R3.1'> {
 			doc /* Weft MUST derive the projection terms that are graph patterns over the normative graph by CONSTRUCT queries kept as `.rq` files, one per term group, and MUST take `proj:verdict` from sysml-toolkit's `verify` result for each satisfy claim; the verdict is not derived by a query (`docs/graph-contract.md`, Projection vocabulary). */
+			comment acceptance1 /* Given the normative graph of the stand-in model, when the projection runs, then every requirement, component, satisfy claim, and verification link in the model appears in the projection. */
+			comment acceptance2 /* Given a satisfy claim that sysml-toolkit's `verify` decides, when the projection runs, then the claim carries that verdict as `proj:verdict`, and a verdict that matches no claim, or that differs from another verdict for the same claim, is attached to none and is reported. */
+			comment acceptance3 /* Given a satisfy claim, when a member is inserted above it in its package, then the claim's IRI in the projection, which is minted from the IRIs of its requirement and its satisfying element, is unchanged (decision 0008). */
+			comment acceptance4 /* Given the normative graph of a model, when the projection runs, then each report term of decision 0016 is emitted in the report graph and in no other graph, and the report graph shares no term with the projection graph but `proj:shortName`. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Projection";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -176,6 +265,21 @@ package WeftRequirements {
 
 		requirement <'R3.2'> {
 			doc /* Every term of Weft's own vocabulary (the projection terms, the profile terms, the adapter terms, and the model holon's terms) MUST take its namespace from one definition in the repository and MUST be labeled draft until the namespace is chosen (decision 0009, decision 0010, OQ15). The namespace is undecided, and this requirement is blocked on zwelz3/weft#15, which records the choice. The namespaces spike 1 used are not part of the contract and are not that choice (`docs/graph-contract.md`, Projection vocabulary). */
+			comment acceptance1 /* Given every vocabulary file Weft ships, when its terms are read, then every term in Weft's own vocabulary carries a draft status annotation. */
+			comment acceptance2 /* Given the one definition of the namespace and every vocabulary, shape, and query file Weft ships, when the namespace test runs, then it fails if a file states a namespace for Weft's own terms that differs from the definition. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'in-progress';
+				constrains = (
+					"Projection",
+					"Profile",
+					"Holons",
+					"DictionaryAdapter",
+					"TestInventoryAdapter",
+					"TestResultAdapter",
+					"IssueAdapter"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:114";
@@ -193,6 +297,12 @@ package WeftRequirements {
 
 		requirement <'R3.3'> {
 			doc /* The projection MUST emit `proj:verifiedBy` from a requirement to each verification case that verifies it (`docs/plans/intent-examples.md`, Candidate intents). The projection types the case `proj:VerificationCase`, a triple that version 0.5.0 of `docs/graph-contract.md` adds to the contract (AGENTS.md rule 3). */
+			comment acceptance1 /* Given a requirement verified inside the objective of a verification case, when the projection runs, then the requirement has a `proj:verifiedBy` link to that case. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Projection";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -207,6 +317,14 @@ package WeftRequirements {
 	package <'R4'> Profile {
 		requirement <'R4.1'> {
 			doc /* Weft MUST ship `src/weft/library/WeftProfile.sysml` defining the Component, Interface, and Process stereotypes (decisions 0005 to 0007) and the trace metadata, and `sysmlv2 check --strict` MUST pass on the profile and on the corpus model in `models/profile-corpus/` (`docs/plans/profile-brief.md`, Acceptance criteria). The Material artifact stereotype is a candidate in that brief and is defined when its row is decided. */
+			comment acceptance1 /* Given the profile package, when `sysmlv2 check --strict` runs on it, then it reports no error. */
+			comment acceptance2 /* Given the corpus model, when `sysmlv2 check --strict` runs on it, then it reports no error. */
+			comment acceptance3 /* Given a dependency annotated with the trace kind as prefix metadata (`#trace dependency a to b;`) and the same dependency with `@Trace;` in its body, when the derivation runs on each, then the two graphs are the same. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Profile";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = (
@@ -224,6 +342,18 @@ package WeftRequirements {
 
 		requirement <'R4.2'> {
 			doc /* The trace metadata MUST hold external keys (an issue key, a commit hash, a test identifier), and the derivation MUST resolve each key to an IRI through the project's key configuration and emit the OSLC property as an object property (decision 0013). */
+			comment acceptance1 /* Given a requirement whose trace metadata names a test identifier, when the derivation runs, then the graph links the requirement to the test's IRI by `oslc_rm:validatedBy`, the requirement holds no literal for the key, and no trace property holds a literal. */
+			comment acceptance2 /* Given a metadata usage of a specialization of the trace metadata, when the derivation runs, then each trace feature's keys are the usage's when the usage gives the feature a value, and otherwise those of the definition that gives it a value and is specialized by no other definition that gives it one. */
+			comment acceptance3 /* Given a metadata usage that gives a trace feature no value, and two of its definitions that give the feature different keys, where neither specializes the other and no other definition that gives the feature a value specializes either, when the derivation runs, then it fails with an error that names the usage, the feature, and both definitions. */
+			comment acceptance4 /* Given the same metadata usage where the two definitions give the feature the same keys, when the derivation runs, then it emits those keys. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Profile",
+					"Derivation"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -254,6 +384,12 @@ package WeftRequirements {
 
 		requirement <'R4.3'> {
 			doc /* Every alignment row the stereotype decisions define MUST have exactly one axiom in `ontology/weft-profile-alignment.ttl`, and every axiom MUST name an existing row. */
+			comment acceptance1 /* Given decisions 0005 to 0008 and the alignment file, when the alignment test runs, then it fails on a row with no axiom and on an axiom with no row. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'not-started';
+				constrains = "Profile";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:60";
@@ -262,6 +398,12 @@ package WeftRequirements {
 
 		requirement <'R4.4'> {
 			doc /* A model in the repository MUST use every stereotype and every trace property, and a test MUST fail if one is unused (AGENTS.md rule 8). */
+			comment acceptance1 /* Given the corpus models, when the coverage test runs, then it fails if any stereotype or trace property appears in none of them. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Profile";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:111";
@@ -271,6 +413,15 @@ package WeftRequirements {
 
 		requirement <'R4.5'> {
 			doc /* Every property a profile or policy shape requires at Violation severity MUST be produced from SysML textual notation by the derivation (AGENTS.md rule 7). */
+			comment acceptance1 /* Given every shape shipped with Weft, when the satisfiability test runs, then each property required at Violation severity appears in the derivation of the corpus models. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Profile",
+					"Derivation"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				validatedBy = "test:src/weft/test/test_profile.py::test_every_violation_shape_targets_the_corpus_and_the_corpus_conforms";
@@ -279,6 +430,17 @@ package WeftRequirements {
 
 		requirement <'R4.6'> {
 			doc /* Weft MUST ship `src/weft/shapes/weft-profile.ttl` holding the SHACL shapes for the profile's rules, with the severity of each (`docs/plans/profile-brief.md`, Deliverables). The file includes the policy shapes that require a requirement the thread links to to have a declared short name, at Violation severity (decision 0008), and every thread requirement (a requirement other than a verification objective, the requirement a `verify` creates, and a requirement owned by another that has no declared short name of its own) to have a declared short name, a verification method, and a verification case that verifies it, each at Warning severity (`docs/plans/profile-brief.md`, Policy shapes). */
+			comment acceptance1 /* Given `src/weft/shapes/weft-profile.ttl`, when its shapes are read, then every shape states a severity. */
+			comment acceptance2 /* Given a derived graph with a requirement that has no verification method, when the shapes validate it, then the report names that requirement. */
+			comment acceptance3 /* Given a derived graph with a requirement that no verification case verifies, when the shapes validate it, then the report names that requirement. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Profile",
+					"Validation"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:111";
@@ -298,6 +460,12 @@ package WeftRequirements {
 	package <'R5'> Adapters {
 		requirement <'R5.1'> {
 			doc /* A dictionary adapter MUST turn the F Prime dictionary into a source holon whose channels, events, and commands are linked to the component that defines them. */
+			comment acceptance1 /* Given the stand-in dictionary, when the adapter runs, then the source holon holds the four drop-count telemetry channels of the component that satisfies SVC-COMQUEUE-013. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "DictionaryAdapter";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:112";
@@ -315,6 +483,12 @@ package WeftRequirements {
 
 		requirement <'R5.2'> {
 			doc /* A test inventory adapter MUST turn the test inventory into a source holon in which each test is linked to the requirement identifiers it is tagged with. */
+			comment acceptance1 /* Given `trace/tests.csv` from the stand-in data, when the adapter runs, then five tests are linked to SVC-COMQUEUE-013. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "TestInventoryAdapter";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:112";
@@ -331,6 +505,12 @@ package WeftRequirements {
 
 		requirement <'R5.3'> {
 			doc /* A test result adapter MUST turn CI test results into a source holon recording each test's latest outcome and the commit it ran at (`docs/plans/intent-examples.md`, Candidate intents). */
+			comment acceptance1 /* Given a test report for the five tests of SVC-COMQUEUE-013, when the adapter runs, then each test's outcome and commit are in the source holon. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "TestResultAdapter";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -350,6 +530,12 @@ package WeftRequirements {
 
 		requirement <'R5.4'> {
 			doc /* An issue adapter SHOULD read issue state from an issue system as a separate step that writes a source holon with its synchronization time, and validation and reports MUST NOT call it (OQ13). */
+			comment acceptance1 /* Given a recorded issue export, when the adapter runs, then each issue's key, status, and resolution are in the source holon with the export's timestamp. */
+			@SpecItem {
+				priority = PriorityKind::SHOULD;
+				implementation = ImplementationKind::'not-started';
+				constrains = "IssueAdapter";
+			}
 			@VerificationMethod { kind = (VerificationMethodKind::test, VerificationMethodKind::inspect); }
 		}
 	}
@@ -357,6 +543,13 @@ package WeftRequirements {
 	package <'R6'> Holons {
 		requirement <'R6.1'> {
 			doc /* Weft MUST mint one version holon per recorded ref, holding that ref's normative graph as an interior graph and its projection in the holon's projection layer (decision 0003), and naming the commit the ref resolved to. The projection layer holds two graphs, the projection and the report graph (decision 0016). */
+			comment acceptance1 /* Given two tags of the stand-in model, when the holons are built, then each tag has its own version holon and each names its commit. */
+			comment acceptance2 /* Given a version holon, when its layers are read, then the normative graph is registered by `cga:hasInterior` and the projection and the report graph by `cga:hasProjection`. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Holons";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -387,6 +580,12 @@ package WeftRequirements {
 
 		requirement <'R6.2'> {
 			doc /* Weft MUST build one model holon per project configuration that reaches each version holon and each source holon through a portal. */
+			comment acceptance1 /* Given a project with two refs and two source holons, when the model holon is built, then a portal query from it reaches all four. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Holons";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -413,6 +612,15 @@ package WeftRequirements {
 
 		requirement <'R6.3'> {
 			doc /* Membrane validation of a version holon MUST apply the project's policy shapes from its boundary to its interior and report each violation with the focus node's IRI. */
+			comment acceptance1 /* Given a model with a requirement that has no verification method, when the version holon is validated, then the report names that requirement. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Holons",
+					"Validation"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -433,6 +641,15 @@ package WeftRequirements {
 
 		requirement <'R6.4'> {
 			doc /* The project configuration MUST record the commit of each baseline tag, and the derivation MUST fail when a baseline tag resolves to another commit (decision 0010, References to versions). */
+			comment acceptance1 /* Given a configuration that records a baseline tag's commit and a checkout in which the tag resolves to another commit, when the derivation runs, then it fails. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Derivation",
+					"Holons"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -454,6 +671,17 @@ package WeftRequirements {
 
 		requirement <'R6.5'> {
 			doc /* Weft MUST NOT traverse a portal typed `cga:SealedPortal`, a portal typed a subclass of `cga:SealedPortal` when one named graph states the whole `rdfs:subClassOf` chain from its type, a portal that has `cga:isTraversable false`, or a portal template that has `cga:isTraversable false`. Weft MUST seal a portal with the exact type `cga:SealedPortal`, MUST write `cga:isTraversable` as an `xsd:boolean`, and MUST suspend a portal template only with `cga:isTraversable false`, never by typing it `cga:SealedPortal` or a subclass of it (decision 0010, Guidance, not enforcement). */
+			comment acceptance1 /* Given a sealed portal and a portal with `cga:isTraversable false`, when Weft is asked to traverse each, then it traverses neither. */
+			comment acceptance2 /* Given a portal template with `cga:isTraversable false`, when holonic's `traverse_template` is called on it, then it raises `SealedPortalError` naming the template and injects nothing. */
+			comment acceptance3 /* Given the model holon of a project whose configuration marks a source-holon input closed, when the registry is validated against holonic's `cga-shapes.ttl`, then no result has Violation severity, and the closed input's template has `cga:isTraversable "false"^^xsd:boolean` and no type but `cga:PortalTemplate`. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Holons",
+					"IntentRunner"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:39";
@@ -469,6 +697,12 @@ package WeftRequirements {
 
 		requirement <'R6.6'> {
 			doc /* The model holon's interior MUST hold the model's description: its project and repository, its recorded refs with the commit each resolved to at the last derivation, which ref is current, and one `cga:Capability` per intent the model offers, whose `cga:producesOutput` is the intent's shape graph and whose `cga:requiresInput` values are the source holons (decision 0010, The model and its holon; Intents). */
+			comment acceptance1 /* Given a project configuration with two recorded refs and two intents, when the model holon is built, then its interior names both refs with their commits, marks one ref current, and holds one `cga:Capability` per intent. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Holons";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -488,6 +722,13 @@ package WeftRequirements {
 	package <'R7'> Intents {
 		requirement <'R7.1'> {
 			doc /* The intent runner MUST run an intent on a recorded ref and a focus element in an ephemeral working holon: it registers a copy of the intent's shape graph as the holon's boundary, traverses the intent's portal template for each input into the holon with an agent IRI minted under the project's base, validates the holon's membrane, and removes the holon after the run, registering no portal (decision 0010, Intents). The run's result MUST carry the provenance record that names the agent and the commit the ref resolved to (`docs/plans/mcp-service.md`, Tools). */
+			comment acceptance1 /* Given an intent and a ref, when the runner runs it, then the provenance record in the result holds a `prov:Activity` associated with the agent and names the commit the ref resolved to. */
+			comment acceptance2 /* Given a completed run, when the store is read, then the working holon is absent and the store holds the same portals and templates as before the run. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "IntentRunner";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:40";
@@ -504,6 +745,13 @@ package WeftRequirements {
 
 		requirement <'R7.2'> {
 			doc /* Weft MUST ship the verification status intent for a requirement, which holds the requirement, its satisfy claims, the verification cases that verify it, and the latest result of each case's tests. */
+			comment acceptance1 /* Given the complete fixture for SVC-COMQUEUE-013, when the intent runs, then the working holon conforms. */
+			comment acceptance2 /* Given the fixture with the test results removed, when the intent runs, then the report has a Violation that names the missing property and no content is returned. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'not-started';
+				constrains = "IntentRunner";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -515,6 +763,13 @@ package WeftRequirements {
 
 		requirement <'R7.3'> {
 			doc /* Weft MUST ship the verification task intent for a requirement, which holds the requirement, its verification method, the satisfying component, the dictionary rows that component defines, and its existing tests. */
+			comment acceptance1 /* Given the stand-in model, dictionary, and test inventory, when the intent runs on SVC-COMQUEUE-013, then the working holon conforms and holds the four drop-count channels. */
+			comment acceptance2 /* Given the dictionary removed, when the intent runs, then the report has a Violation that names the missing property. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "IntentRunner";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:40";
@@ -530,6 +785,12 @@ package WeftRequirements {
 
 		requirement <'R7.4'> {
 			doc /* Every property an intent requires at Violation severity MUST be produced by one of the intent's queries, and intents MUST reuse a shared query rather than restate it. */
+			comment acceptance1 /* Given every intent Weft ships, when the intent test runs, then each required property is produced by one of that intent's queries and the satisfy-claim query exists once. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "IntentRunner";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:40";
@@ -544,6 +805,12 @@ package WeftRequirements {
 
 		requirement <'R7.5'> {
 			doc /* A test MUST run every intent Weft ships against a model in this repository (AGENTS.md rule 8). */
+			comment acceptance1 /* Given the intents directory, when the coverage test runs, then it fails if an intent has no fixture run. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "IntentRunner";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:40";
@@ -553,6 +820,16 @@ package WeftRequirements {
 
 		requirement <'R7.6'> {
 			doc /* The model holon's boundary MUST offer, for each intent, one `cga:PortalTemplate` per source holon the intent names and one per recorded ref whose source is that ref's version holon, each carrying the intent's query for that input and serving the intent's `cga:Capability` through `cga:servesCapability` (decision 0010, Intents). */
+			comment acceptance1 /* Given a project with two recorded refs and an intent that names one source holon, when the model holon is built, then three templates serve the intent's capability, one from each version holon and one from the source holon. */
+			comment acceptance2 /* Given a recorded ref removed from the configuration, when the model holon is rebuilt, then no template's source is that ref's version holon. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Holons",
+					"IntentRunner"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:40";
@@ -567,6 +844,16 @@ package WeftRequirements {
 
 		requirement <'R7.7'> {
 			doc /* The project configuration MUST be able to mark a source-holon input of an intent closed, and the model holon's boundary MUST then still offer that input's template, marked `cga:isTraversable false`. The configuration MUST NOT be able to close the input that reads the selected ref's version holon (decision 0010, Guidance, not enforcement). */
+			comment acceptance1 /* Given a configuration that marks one source-holon input of an intent closed, when the model holon is built, then that input's template still serves the intent's capability and has `cga:isTraversable false`, and no other template of the intent has `cga:isTraversable false`. */
+			comment acceptance2 /* Given a configuration that marks closed the input of an intent that reads the selected ref's version holon, when the configuration is read, then it is refused and the error names the setting. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Holons",
+					"IntentRunner"
+				);
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:40";
@@ -581,6 +868,12 @@ package WeftRequirements {
 
 		requirement <'R7.8'> {
 			doc /* When `traverse_template` raises `SealedPortalError` for an input's template, the intent runner MUST end the run with a denial report that names the template and the input it serves, return no content, and remove the working holon (decision 0010, Guidance, not enforcement). */
+			comment acceptance1 /* Given an intent whose source-holon input the configuration marks closed, when the runner runs it, then the result is a denial report that names that input's template and the source holon the input reads, it carries no content, and the store holds no working holon. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "IntentRunner";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:40";
@@ -597,6 +890,12 @@ package WeftRequirements {
 	package <'R8'> Reports {
 		requirement <'R8.1'> {
 			doc /* Weft MUST render a requirements traceability matrix with one row per requirement, listing its parent, derived requirements, satisfying elements with the verdict of each claim, verification cases, issues, commits, and tests. */
+			comment acceptance1 /* Given the stand-in model and its adapters, when the matrix is rendered, then SVC-COMQUEUE-013's row lists its satisfying component and its five tests. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Reports";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -622,6 +921,12 @@ package WeftRequirements {
 
 		requirement <'R8.2'> {
 			doc /* Weft MUST render a gap analysis listing requirements with no satisfying element, no verification, or no issue; requirements whose verification method includes `test` and that no test traces to, by a `validatedBy` link in the model or by a tag in the paired test inventory; elements stereotyped as components that no requirement concerns; derived requirements with no original; issue keys in the model that resolve to no synchronized issue; and satisfy claims that `verify` reports as violated (`docs/plans/adopter-capabilities.md`, C4). */
+			comment acceptance1 /* Given a model with exactly one gap of each of the eight kinds, when the gap analysis is rendered, then each gap appears under its kind and no other entry appears. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'in-progress';
+				constrains = "Reports";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = (
@@ -644,13 +949,26 @@ package WeftRequirements {
 
 		requirement <'R8.3'> {
 			doc /* Weft SHOULD measure architecture maturity with a registry of query files, each with an identifier, a description, and the element kinds it applies to, and a test MUST run every registered query against the corpus. */
+			comment acceptance1 /* Given the registry, when the maturity report runs, then every registered query reports a value for the corpus model. */
+			@SpecItem {
+				priority = PriorityKind::SHOULD;
+				implementation = ImplementationKind::'not-started';
+				constrains = "Reports";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 		}
 	}
 
-	package <'R9'> McpService {
+	package <'R9'> 'MCP service' {
 		requirement <'R9.1'> {
 			doc /* The service MUST offer `check`, `lint`, `describe_element`, `list_members`, `apply_transformation`, and `render_view` over sysml-toolkit, running as a local process over standard input and output. */
+			comment acceptance1 /* Given a file with a known error, when an MCP client in the same process calls `check`, then the finding carries a source span; given the stand-in model, then there is none. */
+			comment acceptance2 /* Given a `rename` through `apply_transformation`, when the files are compared, then only the renamed element's text and its references changed. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'in-progress';
+				constrains = "McpService";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:42";
@@ -667,6 +985,14 @@ package WeftRequirements {
 
 		requirement <'R9.2'> {
 			doc /* The service MUST offer `validate`, which runs the project's policy shapes over a version holon derived from the working tree or a recorded ref. Its report MUST give each policy node shape, under the node shape's IRI, the number of focus nodes that shape's target selects in the version holon. A property shape, or a member of a node shape's `sh:or` list, MUST NOT be given a count of its own. */
+			comment acceptance1 /* Given a model that passes sysml-toolkit's checks and has a requirement with no verification method, when `validate` runs, then it reports that requirement. */
+			comment acceptance2 /* Given a policy shape whose target matches no node in the version holon, when `validate` runs, then the report gives that shape a count of 0. */
+			comment acceptance3 /* Given a version holon whose model has two thread requirements (R4.6), when `validate` runs, then the report gives `RequirementVerificationMethodShape` in `src/weft/shapes/weft-profile.ttl` a count of 2. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "McpService";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:90";
@@ -696,6 +1022,13 @@ package WeftRequirements {
 
 		requirement <'R9.3'> {
 			doc /* The service MUST offer `list_intents` and `run_intent`, and `run_intent` MUST read recorded refs only and return no content when the working holon's report has a Violation. */
+			comment acceptance1 /* Given the verification status intent with test results removed, when `run_intent` is called, then it returns the Violation and no content. */
+			comment acceptance2 /* Given a successful run, when its provenance is read, then it names the agent and the commit. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::implemented;
+				constrains = "McpService";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:43";
@@ -719,6 +1052,12 @@ package WeftRequirements {
 
 		requirement <'R9.4'> {
 			doc /* The capture tools MUST write only inside the checkout the service was started in, and the service MUST NOT commit, push, or open pull requests. */
+			comment acceptance1 /* Given a transformation whose target path is outside the checkout, when it is called, then it is refused and no file is written. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "McpService";
+			}
 			@VerificationMethod { kind = (VerificationMethodKind::test, VerificationMethodKind::inspect); }
 			@TraceLinks {
 				trackedBy = "issue:42";
@@ -733,9 +1072,16 @@ package WeftRequirements {
 		}
 	}
 
-	package <'R10'> CommandLine {
+	package <'R10'> 'Command line' {
 		requirement <'R10.1'> {
 			doc /* Weft MUST expose the agent's tool surface (check, lint, describe an element, list members, apply a transformation, render a view) as a CLI, and MUST render each report by a command that runs on a git checkout (`docs/plans/adopter-capabilities.md`, C1 and C4). */
+			comment acceptance1 /* Given the stand-in project in a git checkout, when the CLI's check runs on a file with a known error, then it reports the finding with its source span. */
+			comment acceptance2 /* Given the stand-in project in a git checkout with network access disabled, when each report's command runs, then it renders the report. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'in-progress';
+				constrains = "Cli";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:44";
@@ -750,9 +1096,15 @@ package WeftRequirements {
 		}
 	}
 
-	package <'R11'> ToolkitIdentityPatchSeries {
+	package <'R11'> 'Toolkit identity patch series' {
 		requirement <'R11.1'> {
 			doc /* Identity change 1 MUST keep each element's id across the toolkit's own transformations by span correspondence. */
+			comment acceptance1 /* Given a package with three positional `satisfy` usages, when a member is inserted above them through the transformation API, then each usage keeps its id. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'not-started';
+				constrains = "IdentityPatches";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:45";
@@ -761,6 +1113,12 @@ package WeftRequirements {
 
 		requirement <'R11.2'> {
 			doc /* Identity change 2 MUST persist only the ids that diverge from the derived ones in a sidecar, which records, per source name, each divergent element's derived key, identifier, and metaclass (`docs/plans/toolkit-identity-patch.md`, Design). */
+			comment acceptance1 /* Given an edit that moves one element's derived id, when the sidecar is written, then it holds exactly that element's id. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'not-started';
+				constrains = "IdentityPatches";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:45";
@@ -769,6 +1127,12 @@ package WeftRequirements {
 
 		requirement <'R11.3'> {
 			doc /* Identity change 3 MUST rebase ids across an edit made outside the toolkit by diffing the text. */
+			comment acceptance1 /* Given a member added above three `satisfy` usages in an editor, when the rebase runs, then each usage keeps its id. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::'not-started';
+				constrains = "IdentityPatches";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:45";
@@ -777,13 +1141,25 @@ package WeftRequirements {
 
 		requirement <'R11.4'> {
 			doc /* Identity change 4 SHOULD carry explicit ids through elided CBOR in an exception section, and waits on acceptance of its design. */
+			comment acceptance1 /* Given a session holding explicit ids, when it is written as elided CBOR and read back, then every explicit id survives and elision is kept. */
+			@SpecItem {
+				priority = PriorityKind::SHOULD;
+				implementation = ImplementationKind::'not-started';
+				constrains = "IdentityPatches";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 		}
 	}
 
-	package <'R12'> OntologyExportAndDerivedShapes {
+	package <'R12'> 'Ontology export and derived shapes' {
 		requirement <'R12.1'> {
 			doc /* Weft SHOULD export a model's definitions as OWL classes, specialization as `rdfs:subClassOf`, and usages as restrictions on their owner's class, inheriting the profile's alignment (OQ4). */
+			comment acceptance1 /* Given the pump library model, when the export runs, then each definition is an `owl:Class` and each stereotyped definition carries its alignment axiom. */
+			@SpecItem {
+				priority = PriorityKind::SHOULD;
+				implementation = ImplementationKind::'not-started';
+				constrains = "OntologyExport";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:46";
@@ -792,6 +1168,12 @@ package WeftRequirements {
 
 		requirement <'R12.2'> {
 			doc /* Weft SHOULD derive SHACL shapes for instance data from a model's definitions (OQ6). */
+			comment acceptance1 /* Given a part definition with a mandatory attribute, when shapes are derived, then an instance without that attribute fails validation. */
+			@SpecItem {
+				priority = PriorityKind::SHOULD;
+				implementation = ImplementationKind::'not-started';
+				constrains = "DerivedShapes";
+			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:46";
