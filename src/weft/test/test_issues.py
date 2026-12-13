@@ -188,9 +188,12 @@ def test_a_request_sends_the_token_and_reads_the_link_header(monkeypatch):
 
     opener = Opener(lambda request: Response(b"[]"))
     handlers = []
-    monkeypatch.setattr(
-        urllib.request, "build_opener", lambda *given: handlers.append(given) or opener
-    )
+
+    def build_opener(*given):
+        handlers.append(given)
+        return opener
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
     assert issues.request_page(FIRST_URL, "secret") == Page(
         b"[]", '<https://api.github.com/next>; rel="next"'
     )
@@ -570,12 +573,15 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
     dataset = build_holons(configuration, versions, read_sources(top, configuration, versions))
     base = configuration.project_base()
     holon = URIRef(source_holon(base, "issues-main"))
+    info = dataset.get_holon(str(holon))
+    assert info is not None
     context = Graph()
-    for graph in dataset.get_holon(str(holon)).context_graphs:
+    for graph in info.context_graphs:
         context += dataset.backend.get_graph(graph)
     assert set(context.predicates(holon)) == {MODEL.synchronizedAt, MODEL.synchronizedFrom}
     assert context.value(holon, MODEL.synchronizedFrom) == URIRef(configuration.key_base("issue"))
     synchronized = context.value(holon, MODEL.synchronizedAt)
+    assert isinstance(synchronized, Literal)
     assert synchronized.datatype == DATE_TIME
     lines = render_report(report(dataset, base, configuration.current_ref())).splitlines()
     time = synchronized.toPython().strftime("%Y-%m-%dT%H:%M:%SZ")
