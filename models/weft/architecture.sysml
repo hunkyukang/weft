@@ -249,6 +249,7 @@ package WeftArchitecture {
 		@Component { bearer = information; }
 		doc /* `weft.report`, with the SELECT queries of `src/weft/queries/`. */
 		port dataset : ~HolonsOutput;
+		port holonic : ~HolonicApi;
 	}
 
 	part def <'Weft.McpService'> McpService {
@@ -371,6 +372,7 @@ package Weft {
 	interface : HolonicUse connect holonic.api to holons.holonic;
 	interface : HolonicUse connect holonic.api to validation.holonic;
 	interface : HolonicUse connect holonic.api to intentRunner.holonic;
+	interface : HolonicUse connect holonic.api to reports.holonic;
 	interface : NormativeGraphContract connect derivation.normativeGraph to projection.normativeGraph;
 	interface : NormativeGraphContract connect derivation.normativeGraph to holons.normativeGraph;
 	interface : ProjectionContract connect projection.projectionGraphs to holons.projectionGraphs;
