@@ -72,6 +72,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_build_docs_pages.py::test_without_the_bindings_the_index_says_so_and_the_other_pages_build
   - verifiedBy: src/weft/test/test_build_docs_pages.py::test_without_a_standard_library_the_index_names_the_ways_to_get_one
   - verifiedBy: src/weft/test/test_build_docs_pages.py::test_the_pages_of_the_profile_corpus_are_those_of_the_checkouts_head
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_a_recorded_commit_the_history_lacks_is_named_and_the_other_pages_build
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_without_git_the_index_says_so
 
 ## R2 Normative graph
 
@@ -511,13 +513,14 @@ This specification states what Weft builds, as requirements with acceptance crit
   - constrains: Reports
   - acceptance: Given the registry, when the maturity report runs, then every registered query reports a value for the corpus model.
 
-- R8.4 `weft docs REF --output DIR` MUST write the documentation of a recorded ref as Markdown pages: an index; the traceability matrix and the gap analysis as `weft report REF` renders them; one page per package that lists each element the package declares by name with its metaclass, short name, annotating metadata definitions, documentation, and links (a requirement's satisfying elements, verification cases, issues, commits, tests, and decision records; an element's satisfied requirements; an interface's ends); and the PlantUML text of each view sysml-toolkit renders. It MUST read the package pages by SELECT queries over the ref's normative graph, projection, and report graph, MUST read the ref at its commit, MUST NOT render an image or make a network request, and MUST write the same bytes on a second run at the same commit with the same configuration (zwelz3/weft#156).
+- R8.4 `weft docs REF --output DIR` MUST write the documentation of a recorded ref as Markdown pages: an index; the traceability matrix and the gap analysis as `weft report REF` renders them; one page per package that lists each element the package declares by name, and one page for the named elements no package owns, with its metaclass, short name, annotating metadata definitions, documentation, and links (a requirement's satisfying elements, verification cases, issues, commits, tests, and decision records; an element's satisfied requirements; an interface's ends); and the PlantUML text of each of sysml-toolkit's tree, interconnection, state, action, sequence, and case views that the model has content for. It MUST read the package pages by SELECT queries over the ref's normative graph, projection, and report graph, MUST read the ref at its commit, MUST NOT render an image or make a network request, MUST NOT let HTML in a model's text reach a page unescaped, and MUST state no date and no commit hash, so that a second run on an unchanged model with the same configuration writes the same bytes at any commit. It MUST remove a page an earlier run wrote and the run does not write, and no other file (zwelz3/weft#156).
   - priority: MUST
   - implementation: verified
   - constrains: Reports, Cli
   - acceptance: Given the profile corpus, when its pages are rendered, then there is one page per package, the requirement `SYS-001` is listed with its text, its satisfying elements, its verification case, its issue, its commit, its tests, and its decision record, and the interface usage `Skid::supply` with its two ends and the features they connect.
-  - acceptance: Given the stand-in model, when its pages are rendered, then the page of `ComCcsds` lists `ComCcsds.comQueue` with the requirements it satisfies, and the traceability page is the text `weft report` renders.
-  - acceptance: Given a project in a git repository, when `weft docs` runs twice on one ref, then the second run changes no file, and an uncommitted edit to a source changes no page.
+  - acceptance: Given the stand-in model, when its pages are rendered, then the page of `ComCcsds` lists `ComCcsds.comQueue` with the requirements it satisfies, and the traceability page is the text `weft report` renders without the sentence that states the commit.
+  - acceptance: Given a project in a git repository, when `weft docs` runs, its pages are committed, and it runs again, then the second run changes no file, and an uncommitted edit to a source changes no page.
+  - acceptance: Given a model with no package whose documentation holds `<script>`, when its pages are rendered, then its named elements are listed on one page and no page holds `<script>`.
   - verifiedBy: src/weft/test/test_documentation.py::test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package
   - verifiedBy: src/weft/test/test_documentation.py::test_a_package_page_lists_each_named_element_with_its_kind_and_metadata
   - verifiedBy: src/weft/test/test_documentation.py::test_an_interface_is_listed_with_its_ends
@@ -525,14 +528,17 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_documentation.py::test_the_corpus_uses_every_relation_and_both_kinds_of_end
   - verifiedBy: src/weft/test/test_documentation.py::test_the_views_page_holds_the_plantuml_text_of_each_view_with_content
   - verifiedBy: src/weft/test/test_documentation.py::test_the_pages_are_the_same_on_a_second_run
-  - verifiedBy: src/weft/test/test_documentation.py::test_writing_removes_the_page_of_a_package_the_model_no_longer_holds
+  - verifiedBy: src/weft/test/test_documentation.py::test_writing_removes_only_the_pages_an_earlier_run_wrote
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base
+  - verifiedBy: src/weft/test/test_documentation.py::test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escaped
   - verifiedBy: src/weft/test/test_documentation.py::test_page_file_names_are_distinct_without_case
   - verifiedBy: src/weft/test/test_documentation.py::test_every_documentation_query_selects_the_columns_its_header_states
   - verifiedBy: src/weft/test/test_documentation.py::test_the_fprime_model_has_a_page_per_package_and_its_components_links
   - verifiedBy: src/weft/test/test_documentation.py::test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing
   - verifiedBy: src/weft/test/test_documentation.py::test_weft_docs_reads_the_commit_and_not_the_working_tree
   - verifiedBy: src/weft/test/test_documentation.py::test_weft_docs_states_every_problem_that_stops_it_at_once
-  - verifiedBy: src/weft/test/test_documentation.py::test_the_documentation_reads_only_the_documentation_queries
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_model_is_read_by_the_documentation_queries_and_no_other
   - verifiedBy: src/weft/test/test_guide.py::test_the_documentation_of_the_guides_project_lists_its_elements_and_links
 
 ## R9 MCP service
@@ -715,8 +721,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - priority: MUST
   - implementation: verified
   - constrains: Cli
-  - acceptance: Given the guide's pages in the order the site lists them, when each command is run and each model fragment written in a new git repository, then every command succeeds and writes the lines the guide quotes.
-  - acceptance: Given the guide's troubleshooting page, when each section's fragment is written into the finished project and its command run, then the command writes the message the section quotes.
+  - acceptance: Given the guide's pages in the order the site lists them, when each command is run and each model fragment written in a new git repository, then every command writes the lines the guide quotes, and exits with status 0 or with the status the guide states for it.
+  - acceptance: Given the guide's troubleshooting page, when each section's fragment is written into the finished project at its last commit and its commands run, then each command writes the message and exits with the status the section quotes.
   - verifiedBy: src/weft/test/test_guide.py::test_every_command_and_model_of_the_guide_runs_and_writes_what_the_guide_quotes
   - verifiedBy: src/weft/test/test_guide.py::test_the_guides_pages_are_the_pages_the_site_lists
   - verifiedBy: src/weft/test/test_guide.py::test_every_example_file_is_shown_by_the_guide

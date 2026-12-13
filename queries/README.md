@@ -88,7 +88,7 @@ SVC-COMQUEUE-013's row on the captured ref has the method `test`, the satisfying
 
 ## Model documentation
 
-`weft docs REF --output DIR` writes the documentation of a recorded ref as Markdown pages: `index.md`, `traceability.md` with the matrix and the gap analysis as `weft report REF` writes them, `views.md` with the PlantUML text of each view sysml-toolkit renders, and one page per package under `packages/`. `weft.documentation.read_model` reads the package pages with the queries in `src/weft/queries/documentation/`, over the union of the ref's normative graph, its projection, and its report graph. The queries of a report are not run again, and no query names a graph. The command reads graphs and emits no triple, so it is not part of the [graph contract](../docs/graph-contract.md).
+`weft docs REF --output DIR` writes the documentation of a recorded ref as Markdown pages: `index.md`, `traceability.md` with the matrix and the gap analysis as `weft report REF` writes them and without the commit's hash, `views.md` with the PlantUML text of each of sysml-toolkit's tree, interconnection, state, action, sequence, and case views that the model has content for (`weft.toolkit.VIEWS`), one page per package under `packages/`, and `unpackaged.md` for the named elements no package owns. `weft.documentation.read_model` reads the package pages with the queries in `src/weft/queries/documentation/`, over the union of the ref's normative graph, its projection, and its report graph. The queries of a report are not run again, and no query names a graph. The command reads graphs and emits no triple, so it is not part of the [graph contract](../docs/graph-contract.md).
 
 | Query | Rows | Read from |
 |---|---|---|
