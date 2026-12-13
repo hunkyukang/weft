@@ -28,6 +28,9 @@ package WeftArchitecture {
 	item def HolonDataset {
 		doc /* The model holon, the version holons, and the source holons in one holonic dataset (`docs/graph-contract.md`, Holons). */
 	}
+	item def VersionHolonDataset {
+		doc /* One version holon in a holonic dataset of its own, with the policy boundary and no model holon or source holon (`weft.holons.build_version_holon`). */
+	}
 	item def ValidationReport {
 		doc /* The result of membrane validation of one version holon against the project's policy shapes. */
 	}
@@ -106,6 +109,27 @@ package WeftArchitecture {
 	port def <'Weft.HolonsOutput'> HolonsOutput {
 		@Interface;
 		out item dataset : HolonDataset;
+		out item versionHolon : VersionHolonDataset;
+	}
+
+	port def <'Weft.ClaimVerdictsOutput'> ClaimVerdictsOutput {
+		@Interface;
+		out item verdicts : ClaimVerdicts;
+	}
+
+	port def <'Weft.ValidationOutput'> ValidationOutput {
+		@Interface;
+		out item result : ValidationReport;
+	}
+
+	port def <'Weft.IntentResultOutput'> IntentResultOutput {
+		@Interface;
+		out item result : IntentResult;
+	}
+
+	port def <'Weft.ReportOutput'> ReportOutput {
+		@Interface;
+		out item result : ThreadReport;
 	}
 
 	interface def <'Weft.ToolkitUse'> ToolkitUse {
@@ -142,6 +166,30 @@ package WeftArchitecture {
 		@Interface;
 		end producer : HolonsOutput;
 		end consumer : ~HolonsOutput;
+	}
+
+	interface def <'Weft.ClaimVerdictsContract'> ClaimVerdictsContract {
+		@Interface;
+		end producer : ClaimVerdictsOutput;
+		end consumer : ~ClaimVerdictsOutput;
+	}
+
+	interface def <'Weft.ValidationContract'> ValidationContract {
+		@Interface;
+		end producer : ValidationOutput;
+		end consumer : ~ValidationOutput;
+	}
+
+	interface def <'Weft.IntentResultContract'> IntentResultContract {
+		@Interface;
+		end producer : IntentResultOutput;
+		end consumer : ~IntentResultOutput;
+	}
+
+	interface def <'Weft.ReportContract'> ReportContract {
+		@Interface;
+		end producer : ReportOutput;
+		end consumer : ~ReportOutput;
 	}
 
 	part def SysmlToolkit {
@@ -274,27 +322,32 @@ package WeftArchitecture {
 		port configuration : ConfigurationFile;
 		port toolkit : ~ToolkitBindings;
 		port normativeGraph : NormativeGraphOutput;
+		port verdicts : ClaimVerdictsOutput;
 	}
 
 	part def <'Weft.Projection'> Projection {
 		@Component { bearer = information; }
 		doc /* The derivation of the projection and the report graph, with the CONSTRUCT queries of `src/weft/construct/`. */
 		part module : ProjectionModule;
+		port configuration : ConfigurationFile;
 		port normativeGraph : ~NormativeGraphOutput;
+		port verdicts : ~ClaimVerdictsOutput;
 		port projectionGraphs : ProjectionOutput;
 	}
 
 	part def <'Weft.DictionaryAdapter'> DictionaryAdapter {
 		@Component { bearer = information; }
-		doc /* The function `read_dictionary` of the adapters module. */
+		doc /* The function `read_dictionary` of the adapters module, which resolves each record's keys against the normative graph. */
 		ref part module : AdaptersModule;
+		port normativeGraph : ~NormativeGraphOutput;
 		port records : SourceGraphOutput;
 	}
 
 	part def <'Weft.TestInventoryAdapter'> TestInventoryAdapter {
 		@Component { bearer = information; }
-		doc /* The function `read_test_inventory` of the adapters module. */
+		doc /* The function `read_test_inventory` of the adapters module, which resolves each record's keys against the normative graph. */
 		ref part module : AdaptersModule;
+		port normativeGraph : ~NormativeGraphOutput;
 		port records : SourceGraphOutput;
 	}
 
@@ -313,7 +366,7 @@ package WeftArchitecture {
 
 	part def <'Weft.Holons'> Holons {
 		@Component { bearer = information; }
-		doc /* The version holons, the source holons, and the model holon of a project. */
+		doc /* The version holons, the source holons, and the model holon of a project. The versions module is a part of this component because it gives what a version holon holds (`weft.holons.Version`); it calls the modules of Derivation and Projection to derive it. */
 		part refs : RefsModule;
 		part versions : VersionsModule;
 		part sources : SourcesModule;
@@ -330,9 +383,10 @@ package WeftArchitecture {
 
 	part def <'Weft.Validation'> Validation {
 		@Component { bearer = information; }
-		doc /* No module of its own. The service's `validate` and the intent runner call holonic's membrane validation on the policy boundary the holons module registers from the shapes the versions module reads. */
+		doc /* No module of its own. `weft.service.validate` calls holonic's membrane validation on one version holon that `weft.holons.build_version_holon` builds. That holon's boundaries are the policy boundary, which holds the profile's shapes, and the project's policy shapes that `weft.versions.policy_at` reads. `weft.runner.run_intent` validates the membrane of its working holon, whose one boundary is a copy of the intent's shape graph, and applies no policy shape. */
 		port dataset : ~HolonsOutput;
 		port holonic : ~HolonicApi;
+		port result : ValidationOutput;
 	}
 
 	part def <'Weft.IntentRunner'> IntentRunner {
@@ -342,6 +396,7 @@ package WeftArchitecture {
 		part runner : RunnerModule;
 		port dataset : ~HolonsOutput;
 		port holonic : ~HolonicApi;
+		port result : IntentResultOutput;
 	}
 
 	part def <'Weft.Reports'> Reports {
@@ -350,21 +405,30 @@ package WeftArchitecture {
 		part module : ReportModule;
 		port dataset : ~HolonsOutput;
 		port holonic : ~HolonicApi;
+		port result : ReportOutput;
 	}
 
 	part def <'Weft.McpService'> McpService {
 		@Component { bearer = information; }
-		doc /* The local MCP service (decision 0017). */
+		doc /* The local MCP service (decision 0017). Its tools call sysml-toolkit, the derivation, the holons modules, holonic's membrane validation, and the intent runner. */
 		part module : ServiceModule;
 		port tools : McpTools;
+		port configuration : ConfigurationFile;
 		port toolkit : ~ToolkitBindings;
+		port normativeGraph : ~NormativeGraphOutput;
+		port dataset : ~HolonsOutput;
+		port validation : ~ValidationOutput;
+		port intentResult : ~IntentResultOutput;
 	}
 
 	part def <'Weft.Cli'> Cli {
 		@Component { bearer = information; }
-		doc /* The `weft` command. */
+		doc /* The `weft` command. `report` derives the versions, reads the sources, builds the holons, and renders the report. `mcp` starts the MCP service. */
 		part module : CliModule;
 		port commandLine : CommandLine;
+		port configuration : ConfigurationFile;
+		port dataset : ~HolonsOutput;
+		port report : ~ReportOutput;
 	}
 
 	part def <'Weft.OntologyExport'> OntologyExport {
@@ -379,7 +443,7 @@ package WeftArchitecture {
 	}
 
 	#Process action def <'Weft.DeriveThread'> DeriveThread {
-		doc /* What `weft report` and the service's `validate` and `run_intent` run for a recorded ref, in the order `weft.cli.run_report` calls it. */
+		doc /* What `weft report` and the service's `run_intent` run for a recorded ref, in the order `weft.cli.run_report` calls it. The service's `validate` derives one ref and runs `buildVersionHolon` and `validatePolicy`; it reads no source and builds no model holon. */
 		in item sources : ModelSources;
 		in item configuration : ProjectConfiguration;
 
@@ -399,25 +463,34 @@ package WeftArchitecture {
 			doc /* `weft.projection.project` */
 			in item graph : NormativeGraph;
 			in item verdicts : ClaimVerdicts;
+			in item configuration : ProjectConfiguration = DeriveThread::configuration;
 			out item projection : ProjectionGraph;
 			out item reportGraph : ReportGraph;
 		}
 		action readSources {
 			doc /* `weft.sources.read_sources` */
+			in item graph : NormativeGraph;
 			in item configuration : ProjectConfiguration = DeriveThread::configuration;
 			out item graphs : SourceGraph[0..*];
 		}
 		action buildHolons {
 			doc /* `weft.holons.build_holons` */
+			in item configuration : ProjectConfiguration = DeriveThread::configuration;
 			in item graph : NormativeGraph;
 			in item projection : ProjectionGraph;
 			in item reportGraph : ReportGraph;
 			in item sourceGraphs : SourceGraph[0..*];
 			out item dataset : HolonDataset;
 		}
+		action buildVersionHolon {
+			doc /* `weft.holons.build_version_holon`, with the profile's shapes and the project's policy shapes */
+			in item configuration : ProjectConfiguration = DeriveThread::configuration;
+			in item graph : NormativeGraph;
+			out item dataset : VersionHolonDataset;
+		}
 		action validatePolicy {
 			doc /* `weft.service.validate` */
-			in item dataset : HolonDataset;
+			in item dataset : VersionHolonDataset;
 			out item result : ValidationReport;
 		}
 		action runIntent {
@@ -434,11 +507,13 @@ package WeftArchitecture {
 		flow from exportModel.elements to deriveNormativeGraph.elements;
 		flow from exportModel.verdicts to deriveProjection.verdicts;
 		flow from deriveNormativeGraph.graph to deriveProjection.graph;
+		flow from deriveNormativeGraph.graph to readSources.graph;
 		flow from deriveNormativeGraph.graph to buildHolons.graph;
+		flow from deriveNormativeGraph.graph to buildVersionHolon.graph;
 		flow from deriveProjection.projection to buildHolons.projection;
 		flow from deriveProjection.reportGraph to buildHolons.reportGraph;
 		flow from readSources.graphs to buildHolons.sourceGraphs;
-		flow from buildHolons.dataset to validatePolicy.dataset;
+		flow from buildVersionHolon.dataset to validatePolicy.dataset;
 		flow from buildHolons.dataset to runIntent.dataset;
 		flow from buildHolons.dataset to renderReport.dataset;
 	}
@@ -483,6 +558,10 @@ package Weft {
 	interface : HolonicUse connect holonic.api to reports.holonic;
 	interface : NormativeGraphContract connect derivation.normativeGraph to projection.normativeGraph;
 	interface : NormativeGraphContract connect derivation.normativeGraph to holons.normativeGraph;
+	interface : NormativeGraphContract connect derivation.normativeGraph to dictionaryAdapter.normativeGraph;
+	interface : NormativeGraphContract connect derivation.normativeGraph to testInventoryAdapter.normativeGraph;
+	interface : NormativeGraphContract connect derivation.normativeGraph to mcpService.normativeGraph;
+	interface : ClaimVerdictsContract connect derivation.verdicts to projection.verdicts;
 	interface : ProjectionContract connect projection.projectionGraphs to holons.projectionGraphs;
 	interface : SourceGraphContract connect dictionaryAdapter.records to holons.dictionary;
 	interface : SourceGraphContract connect testInventoryAdapter.records to holons.testInventory;
@@ -490,4 +569,9 @@ package Weft {
 	interface : HolonsContract connect holons.dataset to validation.dataset;
 	interface : HolonsContract connect holons.dataset to intentRunner.dataset;
 	interface : HolonsContract connect holons.dataset to reports.dataset;
+	interface : HolonsContract connect holons.dataset to mcpService.dataset;
+	interface : HolonsContract connect holons.dataset to cli.dataset;
+	interface : ValidationContract connect validation.result to mcpService.validation;
+	interface : IntentResultContract connect intentRunner.result to mcpService.intentResult;
+	interface : ReportContract connect reports.result to cli.report;
 }
