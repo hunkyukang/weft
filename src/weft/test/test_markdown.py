@@ -145,6 +145,16 @@ def inline_text(token, allowed=()):
     )
 
 
+def myst_doctree(written, extensions=()):
+    """Return the docutils ``nodes`` module and the document MyST reads of ``written``
+    with ``extensions`` enabled; the test is skipped where MyST is not installed."""
+    nodes = pytest.importorskip("docutils.nodes")
+    core = pytest.importorskip("docutils.core")
+    parser = pytest.importorskip("myst_parser.parsers.docutils_").Parser()
+    settings = {"myst_enable_extensions": list(extensions), "report_level": 5, "halt_level": 5}
+    return nodes, core.publish_doctree(written, parser=parser, settings_overrides=settings)
+
+
 @pytest.fixture(scope="module")
 def commonmark():
     markdown_it = pytest.importorskip("markdown_it")
@@ -214,11 +224,6 @@ def test_a_table_has_one_row_per_record_whatever_a_cell_holds(commonmark):
     ids=["default", "extensions"],
 )
 def test_myst_reads_no_directive_no_role_and_no_html_in_a_value(extensions):
-    pytest.importorskip("myst_parser")
-    from docutils import nodes
-    from docutils.core import publish_doctree
-    from myst_parser.parsers.docutils_ import Parser
-
     found = values()
     paragraphs = [value for value in found if read(value)]
     lines = [markup("# Values"), BLANK]
@@ -226,15 +231,7 @@ def test_myst_reads_no_directive_no_role_and_no_html_in_a_value(extensions):
         lines += [text(value), BLANK]
     lines += table(["Name", "Values"])
     lines += [table_row([value, cell(["x", value])]) for value in found]
-    doctree = publish_doctree(
-        page([*lines, BLANK]),
-        parser=Parser(),
-        settings_overrides={
-            "myst_enable_extensions": list(extensions),
-            "report_level": 5,
-            "halt_level": 5,
-        },
-    )
+    nodes, doctree = myst_doctree(page([*lines, BLANK]), extensions)
     assert all(node.astext() == "<br>" for node in doctree.findall(nodes.raw))
     assert not list(doctree.findall(nodes.system_message))
     for kind in (

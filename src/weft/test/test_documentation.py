@@ -34,6 +34,7 @@ from weft.standard_library import VARIABLE
 from weft.test._fprime import FPRIME_PATTERNS, git
 from weft.test._model import CORPUS, model_sources
 from weft.test.test_cli import INIT, commit, errors, project  # noqa: F401
+from weft.test.test_markdown import myst_doctree
 
 EXPECTED_COLUMNS = re.compile(r"^# Expected columns: (.+)$", re.MULTILINE)
 MAIN = RecordedRef("branch", "main", current=True)
@@ -440,14 +441,7 @@ def assert_no_markup_but_the_writers(text, tables):
         for child in token.children or ():
             assert child.type != "html_inline" or child.content == "<br>"
             assert child.type not in ("image", "em_open", "strong_open", "softbreak")
-    pytest.importorskip("myst_parser")
-    from docutils import nodes
-    from docutils.core import publish_doctree
-    from myst_parser.parsers.docutils_ import Parser
-
-    doctree = publish_doctree(
-        text, parser=Parser(), settings_overrides={"report_level": 5, "halt_level": 5}
-    )
+    nodes, doctree = myst_doctree(text)
     assert all(node.astext() == "<br>" for node in doctree.findall(nodes.raw))
     assert not list(doctree.findall(nodes.literal_block))
     assert len(list(doctree.findall(nodes.table))) == tables
