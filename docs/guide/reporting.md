@@ -9,11 +9,13 @@ Before the first commit the branch `main` names no commit, and the report fails:
 ```console
 $ weft report main
 weft: no commit in <path> is named refs/heads/main or refs/remotes/origin/main
+$ echo $?
+1
 $ git add weft.toml thermostat.sysml requirements.sysml
 $ git commit -m "Add the thermostat model"
 ```
 
-An edit that is not committed does not reach a report. `git add` followed by an edit commits the file as it was when it was added, so the files are added again after the last edit, as above.
+An edit that is not committed does not reach a report. `git commit` needs the identity git is configured with (`user.name` and `user.email`). `git add` followed by an edit commits the file as it was when it was added, so the files are added again after the last edit, as above.
 
 ## The traceability matrix
 
@@ -41,7 +43,7 @@ The report is Markdown. `weft report main --json` writes the same content as JSO
 | Commits | Each `implementedBy` target |
 | Tests | Each `validatedBy` target |
 
-A cell that holds `none` is a link the model does not state. The Components table that follows the matrix lists each part usage stereotyped as a component, and each element a `satisfy` claim names, with the requirements it satisfies.
+A cell that holds `none` is a link the model does not state. The Components table that follows the matrix lists each part usage stereotyped as a component, and each element a `satisfy` claim names, with the requirements it satisfies. Its `Dictionary rows` column lists the entries of a dictionary source that the component defines, and holds `none` in a project with no `[source.<name>]` table.
 
 ## The gap analysis
 
@@ -83,9 +85,10 @@ wrote 6 pages of refs/heads/main to site/model
 
 | Page | Content |
 |---|---|
-| `index.md` | The ref, its commit, the packages, and the count of each gap |
-| `traceability.md` | The traceability matrix and the gap analysis, as `weft report` renders them |
+| `index.md` | The ref, the repository, the packages, and the count of each gap |
+| `traceability.md` | The traceability matrix and the gap analysis, as `weft report` renders them, without the commit's hash |
 | `packages/<name>.md` | One page for each package: each element it declares by name, with its metaclass, short name, metadata, documentation, and links |
-| `views.md` | The PlantUML text of each view sysml-toolkit renders of the model |
+| `views.md` | The PlantUML text of the tree, interconnection, state, action, sequence, and case views of sysml-toolkit, with one section for each view the model has content for |
+| `unpackaged.md` | The named elements no package owns, when the model has any |
 
-The pages hold no date, so a second run on the same commit writes the same files. [Publishing model documentation](publishing-model-documentation.md) describes how a site includes them.
+The pages hold no date and no commit hash, so a second run on an unchanged model writes the same files. `site/` is not tracked by git here. [Publishing model documentation](publishing-model-documentation.md) describes how a site includes the pages, committed or generated when the site is built.

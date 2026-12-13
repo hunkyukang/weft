@@ -24,6 +24,8 @@ Weft reads the files git tracks. A new file is added to the index before `weft c
 ```console
 $ weft check
 weft: no tracked file under <path> in the working tree at <path> matches ['*.sysml']
+$ echo $?
+2
 $ git add weft.toml thermostat.sysml
 $ weft check
 ```
@@ -71,7 +73,7 @@ Warning (2)
 ...
 ```
 
-Each result names its focus element by declared short name, then its message, then the shape that produced it. The two Warnings state what the requirement lacks for the thread, and the next two steps supply it.
+Each result names its focus element by declared short name, then its message, then the shape that produced it. A result that concerns one property of the element has a `path:` line that holds the property, and one that concerns one value a `value:` line that holds the value. An unnamed element, such as a metadata usage, is named by its IRI. The two Warnings state what the requirement lacks for the thread, and the next two steps supply it.
 
 ## A verification method, a satisfy claim, and trace links
 
@@ -98,6 +100,8 @@ A key resolves to an IRI under the base `weft.toml` gives its kind. A key whose 
 ```console
 $ weft validate
 weft: key-kind."issue".base is not set; trace keys of kind 'issue' resolve to no IRI
+$ echo $?
+2
 ```
 
 ```{literalinclude} example/3-traced/key-kinds.toml

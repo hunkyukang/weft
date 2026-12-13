@@ -9,7 +9,7 @@ $ weft docs main --output site/model
 wrote 6 pages of refs/heads/main to site/model
 ```
 
-`weft docs REF --output DIR` takes a recorded ref and the project options `weft report` takes. It writes `index.md`, `traceability.md`, `views.md`, and one page for each package under `packages/`, as [Committing and reporting](reporting.md) lists them. It reads the ref at its commit, so the model is committed first. The pages hold the commit's hash and no date, and every table is sorted, so a run on an unchanged model changes no file. A page under `packages/` that the run does not write is removed, so the page of a deleted package does not stay.
+`weft docs REF --output DIR` takes a recorded ref and the project options `weft report` takes. It writes `index.md`, `traceability.md`, `views.md`, and one page for each package under `packages/`, as [Committing and reporting](reporting.md) lists them. A named element that no package owns is listed on `unpackaged.md`. It reads the ref at its commit, so the model is committed first. The pages hold no date and no commit hash, and every table is sorted, so a run on an unchanged model changes no file, whether or not a commit was made between the runs. The file `.weft-docs` in the output directory lists the pages the run wrote. A page that file lists from an earlier run and this run does not write is removed, so the page of a deleted package does not stay. No other file of the directory is removed.
 
 ## Where the pages go
 
@@ -29,7 +29,7 @@ model/packages/*
 ```
 ````
 
-`views.md` holds PlantUML text in code blocks marked `plantuml`, and no image. Sphinx renders such a block as text once `conf.py` registers the language, as `docs/conf.py` of zwelz3/weft does with `app.add_lexer("plantuml", TextLexer)`. A reader sees a diagram by giving a block's text to PlantUML, and a site shows diagrams when it runs a PlantUML extension over the blocks. Weft runs no renderer and makes no network request.
+`views.md` holds PlantUML text in code blocks marked `plantuml`, and no image. It has one section for each of sysml-toolkit's tree, interconnection, state, action, sequence, and case views that the model has content for, and names the views it has none for. Sphinx renders such a block as text once `conf.py` registers the language, as `docs/conf.py` of zwelz3/weft does with `app.add_lexer("plantuml", TextLexer)`. A reader sees a diagram by giving a block's text to PlantUML, and a site shows diagrams when it runs a PlantUML extension over the blocks. Weft runs no renderer and makes no network request.
 
 ## What the build environment needs
 
@@ -48,7 +48,19 @@ The route that works today is to generate the pages where the bindings are insta
 2. Commit the output directory, or publish it from the CI job.
 3. Build the site from the committed pages. Read the Docs and GitHub Pages then build plain Markdown and need neither Weft nor the bindings.
 
-A CI job that runs `weft docs` and then `git diff --exit-code` on the output directory fails when the committed pages are older than the model.
+Committed pages stay equal to the model, because the pages hold no commit hash:
+
+```console
+$ weft docs main --output docs/model
+wrote 6 pages of refs/heads/main to docs/model
+$ git add docs/model
+$ git commit -m "Add the model documentation"
+$ weft docs main --output docs/model
+wrote 6 pages of refs/heads/main to docs/model
+$ git diff --exit-code docs/model
+```
+
+`git diff --exit-code` writes nothing and exits with status 0 when the committed pages are those of the committed model. A CI job that runs the last two commands fails when a model change was committed without its pages.
 
 ## How this repository publishes its models
 

@@ -2,6 +2,8 @@
 
 Each section gives a message or a symptom a first model meets, a file that produces it in the project of this guide, and the change that removes it. Each file is saved as `valves.sysml` in the finished project.
 
+Each section starts from the finished project of the pages before this one, with every file committed and no other change. After a section, `git reset --hard` followed by `git clean -fd` returns the working tree to the last commit.
+
 ## A stereotype or a metadata name does not resolve
 
 ```{literalinclude} example/troubleshooting/missing-import.sysml
@@ -14,6 +16,8 @@ $ git add valves.sysml
 $ weft check
 valves.sysml:3:4: warning: unresolved reference `Component`
 valves.sysml:3:25: warning: unresolved reference `material`
+$ echo $?
+1
 ```
 
 The package lacks an import. Each package imports the packages whose names it uses:
@@ -25,7 +29,24 @@ The package lacks an import. Each package imports the packages whose names it us
 | `private import ModelingMetadata::*;` | `refinement`, for `#refinement dependency` |
 | `private import RequirementDerivation::*;` | `derivation`, `original`, `derive`, for a derivation connection |
 
-`weft validate` and `weft report` stop on the same finding, with the message `unresolved references:` and the first finding.
+`weft validate` stops on the same findings and exits with status 2:
+
+```console
+$ weft validate
+weft: unresolved references: valves.sysml:3:4: unresolved reference `Component` (and 1 more)
+$ echo $?
+2
+```
+
+`weft report main` still renders the report of the last commit, because it reads the commit and not the working tree. Once the file is committed, it stops on the findings too:
+
+```console
+$ git commit -m "Add the valves"
+$ weft report main
+weft: unresolved references: valves.sysml:3:4: unresolved reference `Component` (and 1 more)
+$ echo $?
+1
+```
 
 ## A name in a nested package does not resolve
 
@@ -38,6 +59,8 @@ The package lacks an import. Each package imports the packages whose names it us
 $ git add valves.sysml
 $ weft check
 valves.sysml:10:15: warning: unresolved reference `Valve`
+$ echo $?
+1
 ```
 
 `import Valves::*;` imports the members of `Valves` and not the members of the packages inside it. `private import Valves::**;` imports the members of `Valves` and of every package nested in it.
@@ -52,6 +75,8 @@ valves.sysml:10:15: warning: unresolved reference `Valve`
 ```console
 $ weft report main
 weft: project.repository is not set
+$ echo $?
+1
 ```
 
 `weft report` and `weft docs` build the model holon, which names the project's repository. `weft init` writes the key from `--repository`. A `weft.toml` written by hand needs `repository` in its `[project]` table. `weft check` and `weft validate` run without it.
@@ -72,6 +97,8 @@ Violation (1)
   <iri>: A Component metadata usage gives no bearer value.
     shape: https://example.org/weft/shapes#ComponentBearerShape
 ...
+$ echo $?
+1
 ```
 
 `weft check` passes, because the notation is well formed. The profile requires a `bearer` on every `@Component` (decision [0005](../decisions/0005-component-stereotype.md)): `@Component { bearer = material; }`, `@Component { bearer = information; }`, or `@Component { bearer = (material, information); }`.
@@ -143,6 +170,8 @@ The part definition and the part usage share the short name `valve`, which is al
 $ git add valves.sysml
 $ weft check
 valves.sysml:3:74: error: expected a name, found `*`
+$ echo $?
+1
 ```
 
 The characters `*/` end a `doc` comment, and the notation has no escape for them, so the text `data/*/index.json` ends the comment early. The finding is at a later token and does not name the cause. The characters `/*` inside a `doc` body are removed from the text without a finding ([zwelz3/weft#159](https://github.com/zwelz3/weft/issues/159)). A `doc` body is written without either sequence.
@@ -158,6 +187,8 @@ The characters `*/` end a `doc` comment, and the notation has no escape for them
 $ git add valves.sysml
 $ weft check
 valves.sysml:3:13: error: expected `;` or `{`, found `entry`
+$ echo $?
+1
 ```
 
 `entry` is a keyword of SysML v2, and a keyword is not a name. The keywords a first model is most likely to use as names are `metadata`, `decide`, `allocation`, `verification`, `entry`, and `exit`. A quoted name is accepted: `attribute 'entry' : ScalarValues::Boolean;`.

@@ -1,5 +1,7 @@
 # Getting started
 
+This guide is read on the built documentation site, where each model file is shown in full and the links to generated pages resolve. On GitHub the pages show `literalinclude` directives in place of the files in `docs/guide/example/`.
+
 This guide starts a Weft project in a new git repository, writes a first model with the profile, checks and validates it, reports its traceability, and connects an agent to it. Every command and every model file the guide shows is run by `src/weft/test/test_guide.py`, which compares the output the guide quotes with the output of the command.
 
 | Page | Content |

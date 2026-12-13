@@ -8,7 +8,9 @@ out in a new git repository:
   appends to it, and ``NAME (as weft init writes it)`` compares the project's
   file with the included one.
 - A ``console`` block runs each line that starts with ``$``: ``weft`` through
-  ``weft.cli.main``, ``git`` as a subprocess, and ``cd``. The lines after a
+  ``weft.cli.main``, ``git`` as a subprocess, and ``cd``. A ``weft`` command
+  exits with status 0 unless the next command is ``echo $?``, whose quoted
+  line is then the status. A ``git`` command exits with status 0. The lines after a
   command are the output the guide quotes. Each must equal a line the command
   wrote, in order; ``<path>``, ``<iri>``, and ``<count>`` stand for a value
   that differs between runs. A line ``...`` stands for lines left out, and
@@ -56,6 +58,7 @@ INCLUDE = re.compile(r"^\{literalinclude\}\s+(\S+)$")
 APPEND = " (append)"
 EXPECT = " (as weft init writes it)"
 ELISION = "..."
+STATUS = "echo $?"
 PLACEHOLDERS = {"<path>": r"\S+", "<iri>": r"\S+", "<count>": r"\d+"}
 UNRUN_LANGUAGES = {"json", "markdown"}
 KEYWORDS = ("metadata", "decide", "allocation", "verification", "entry", "exit")
@@ -129,6 +132,7 @@ class Guide:
         self.monkeypatch = monkeypatch
         self.project = directory / PROJECT
         self.finished = None
+        self.status = 0
         monkeypatch.chdir(directory)
 
     def git(self, *arguments):
@@ -142,9 +146,9 @@ class Guide:
         written = io.StringIO()
         with contextlib.redirect_stdout(written), contextlib.redirect_stderr(written):
             try:
-                main(arguments)
+                self.status = main(arguments)
             except SystemExit as exited:
-                pytest.fail(f"weft {arguments} exited with {exited.code}: {written.getvalue()}")
+                self.status = exited.code if isinstance(exited.code, int) else 1
         return written.getvalue().splitlines()
 
     def run(self, command, where):
@@ -153,6 +157,8 @@ class Guide:
             return self.weft(words[1:])
         if words[0] == "git":
             return self.git(*words[1:])
+        if words == ["echo", "$?"]:
+            return [str(self.status)]
         if words[0] == "cd" and len(words) == 2:
             self.monkeypatch.chdir(words[1])
             return []
@@ -166,9 +172,15 @@ class Guide:
             else:
                 assert commands, f"{where}: output before the first command"
                 commands[-1][1].append(line)
-        for command, quoted in commands:
+        for index, (command, quoted) in enumerate(commands):
             written = self.run(command, where)
             assert_quoted(quoted, written, f"{where}: {command}", command.startswith("weft "))
+            stated = commands[index + 1 : index + 2] == [(STATUS, [str(self.status)])]
+            if command.startswith("weft ") and not stated:
+                assert self.status == 0, (
+                    f"{where}: {command} exits with {self.status}, and the guide does not "
+                    f"follow it with `{STATUS}`: {written}"
+                )
 
     def include(self, source, options, where):
         included = (GUIDE / source).resolve()
@@ -284,8 +296,11 @@ def test_the_documentation_of_the_guides_project_lists_its_elements_and_links(fi
         "traceability.md",
         "views.md",
     ]
-    report = finished.weft(["report", "main"])
-    assert (model / "traceability.md").read_text(encoding="utf-8").splitlines() == report
+    head = finished.git("rev-parse", "HEAD")[0]
+    report = "\n".join(finished.weft(["report", "main"])).replace(f"Commit `{head}`. ", "")
+    assert (model / "traceability.md").read_text(encoding="utf-8").splitlines() == (
+        report.splitlines()
+    )
     requirements = (model / "packages" / "ThermostatRequirements.md").read_text(encoding="utf-8")
     (row,) = [line for line in requirements.splitlines() if line.startswith("| `holdTemperature`")]
     for cell in (
