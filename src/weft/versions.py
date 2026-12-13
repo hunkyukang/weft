@@ -526,6 +526,10 @@ def derive_ref(
     file or its file holds no ``[model]`` table, each replaced by the one
     ``selection`` gives. The version is the one :func:`derive_version` returns
     for those sources and the packaged library packages those settings use.
+    When ``commit`` holds a configuration file with no ``[model]`` table and a
+    setting is taken from the ``[model]`` table of ``configuration``, the
+    version also records the working tree's configuration file as
+    :func:`working_tree_configuration` identifies it.
 
     Args:
         root: The project's root directory, inside a git working tree.
@@ -554,7 +558,7 @@ def derive_ref(
         model = selection.over(
             own.model, f"{commit}:{configuration_path(root, configuration_file)}"
         )
-    return derive_version(
+    version = derive_version(
         root,
         ref,
         commit,
@@ -565,6 +569,15 @@ def derive_ref(
         packaged_sources(model),
         library_configurations(model),
     )
+    reads_working_tree_table = (
+        own is not None
+        and own.model is None
+        and configuration.model is not None
+        and (selection.sources is None or selection.profile is None)
+    )
+    if not reads_working_tree_table:
+        return version
+    return version._replace(working_tree=working_tree_configuration(root, configuration_file))
 
 
 def derive_refs(

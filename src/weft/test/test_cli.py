@@ -3,6 +3,8 @@ docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -10,10 +12,11 @@ import sys
 import pytest
 
 from weft import standard_library
-from weft.cli import main
+from weft.cli import main, parser
 from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
-from weft.test._fprime import git
+from weft.test._checkout import ROOT, needs_checkout
+from weft.test._fprime import FPRIME_CONFIGURATION, clone, git
 
 BASE = "https://example.org/weft/cli-test/"
 REPOSITORY = "https://example.org/cli-test.git"
@@ -162,6 +165,29 @@ def test_init_reports_every_value_it_refuses(project, capsys):
     assert "model.sources must be a /-separated pattern" in found[4]
 
 
+def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys):
+    assert main(["init", "--base", BASE, "--repository", "git@github.com:o/r.git"]) == 1
+    assert errors(capsys) == [
+        "weft: --repository git@github.com:o/r.git is git's short form of an SSH remote and "
+        "not an IRI; give ssh://git@github.com/o/r.git or the https:// form"
+    ]
+    assert not (project / "weft.toml").exists()
+    assert main(["init", "--base", BASE, "--repository", "ssh://git@github.com/o/r.git"]) == 0
+
+
+def test_init_in_a_bare_repository_does_not_name_git_init(tmp_path, monkeypatch, capsys):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    bare = tmp_path / "bare.git"
+    bare.mkdir()
+    git(bare, "init", "-q", "--bare")
+    monkeypatch.chdir(bare)
+    assert main(INIT) == 1
+    (error,) = errors(capsys)
+    assert error.endswith("or a bare repository, which has no working tree")
+    assert not (bare / "weft.toml").exists()
+
+
 def test_init_names_git_init_outside_a_git_working_tree(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
     directory = tmp_path / "plain"
@@ -249,6 +275,19 @@ def test_weft_mcp_states_a_missing_library_and_a_missing_configuration_at_once(p
     assert len(found) == 2
     assert "weft library install" in found[0]
     assert "run weft init" in found[1]
+
+
+def test_weft_mcp_does_not_start_without_a_library(project, monkeypatch, capsys):
+    pytest.importorskip("mcp")
+    from weft import service
+
+    served: list[service.Project] = []
+    monkeypatch.setattr(service, "serve", served.append)
+    assert main(INIT) == 0
+    assert main(["mcp"]) == 1
+    (error,) = errors(capsys)
+    assert "weft library install" in error
+    assert served == []
 
 
 def test_library_path_prints_the_directory_a_command_would_use(
@@ -506,3 +545,100 @@ def test_check_and_validate_run_without_the_mcp_sdk(configured, command):
         check=False,
     )
     assert (completed.returncode, completed.stderr.decode()) == (0, "")
+
+
+def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(
+    project, library, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    (project / "pump.sysml").write_text(
+        "package A {\n\trequirement <'R-A'> mass;\n}\n", encoding="utf-8"
+    )
+    (project / "drafts").mkdir()
+    (project / "drafts" / "b.sysml").write_text(
+        "package Draft {\n\trequirement <'R-DRAFT'> rejected;\n}\n", encoding="utf-8"
+    )
+    stated = (
+        f'[project]\nbase = "{BASE}"\nrepository = "{REPOSITORY}"\n\n'
+        "[branch.main]\ncurrent = true\n"
+    )
+    configuration = project / "weft.toml"
+    configuration.write_text(stated, encoding="utf-8")
+    commit(project)
+    tagged = git(project, "rev-parse", "HEAD")
+    git(project, "tag", "v1")
+    stated += f'\n[tag.v1]\ncommit = "{tagged}"\n'
+    configuration.write_text(stated + '\n[model]\nsources = ["*.sysml"]\n', encoding="utf-8")
+    commit(project, "Record v1 and state the sources")
+    head = git(project, "rev-parse", "HEAD")
+
+    def header(*arguments):
+        assert main(["report", "v1", *arguments]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        return lines[2], any(line.startswith("| R-DRAFT ") for line in lines)
+
+    blob = git(project, "hash-object", "weft.toml")
+    assert header() == (
+        f"Commit `{tagged}`. The `[model]` settings were read from the working tree's "
+        f"`weft.toml`, object id `{blob}`, as `HEAD` (`{head}`) holds it. Source holons: none.",
+        False,
+    )
+    assert header("--compare", "main") == header()
+    assert main(["report", "main"]) == 0
+    assert capsys.readouterr().out.splitlines()[2] == f"Commit `{head}`. Source holons: none."
+    assert header("--sources", "*.sysml", "--no-profile") == (
+        f"Commit `{tagged}`. Source holons: none.",
+        False,
+    )
+    configuration.write_text(
+        stated + '\n[model]\nsources = ["*.sysml", "drafts/*.sysml"]\n', encoding="utf-8"
+    )
+    blob = git(project, "hash-object", "weft.toml")
+    assert header() == (
+        f"Commit `{tagged}`. The `[model]` settings were read from the working tree's "
+        f"`weft.toml`, object id `{blob}`, which `HEAD` (`{head}`) does not hold. "
+        "Source holons: none.",
+        True,
+    )
+
+
+DOCUMENTS = ("README.md", "queries/README.md")
+SHELL_BLOCK = re.compile(r"^```(?:sh|console)\n(.*?)^```", re.MULTILINE | re.DOTALL)
+
+
+def documented_commands():
+    """Return the arguments of each ``weft`` command line in the documents' shell blocks."""
+    commands = []
+    for document in DOCUMENTS:
+        text = (ROOT / document).read_text(encoding="utf-8")
+        for block in SHELL_BLOCK.findall(text):
+            for line in block.replace("\\\n", " ").splitlines():
+                words = shlex.split(line)
+                if words[:1] == ["weft"]:
+                    commands.append(words[1:])
+    return commands
+
+
+@needs_checkout
+def test_the_parser_accepts_each_weft_command_the_documents_give():
+    commands = documented_commands()
+    assert {command[0] for command in commands} >= {"report", "mcp", "init", "library"}
+    for command in commands:
+        parser().parse_args(command)
+
+
+@needs_checkout
+def test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone(
+    library, tmp_path, monkeypatch, capsys
+):
+    commands = [
+        command
+        for command in documented_commands()
+        if command[0] == "report" and FPRIME_CONFIGURATION in command
+    ]
+    assert commands
+    monkeypatch.chdir(clone(tmp_path))
+    monkeypatch.setenv(VARIABLE, str(library))
+    for command in commands:
+        assert main(command) == 0, capsys.readouterr().err
+        assert capsys.readouterr().out.startswith(f"# Traceability of refs/tags/{command[1]}\n")

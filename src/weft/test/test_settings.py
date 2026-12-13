@@ -13,6 +13,7 @@ from weft.configuration import (
     RecordedRef,
     parse_configuration,
 )
+from weft.holons import WorkingTreeConfiguration
 from weft.settings import (
     Selection,
     discover,
@@ -216,6 +217,54 @@ def test_a_commit_without_a_model_table_takes_the_working_trees(two_commits, lib
     assert PLAIN_REQUIREMENT in subjects(versions["main"])
     assert PROFILED_REQUIREMENT not in subjects(versions["main"])
     assert versions["main"].configured_at == git(two_commits, "rev-parse", "HEAD")
+
+
+def test_a_ref_that_takes_the_working_trees_model_table_records_that_file(two_commits, library):
+    configuration = two_commits / "weft.toml"
+    configuration.write_text(PROJECT + REFS, encoding="utf-8")
+    git(two_commits, "commit", "-q", "-am", "Drop the model table")
+    head = git(two_commits, "rev-parse", "HEAD")
+    configuration.write_text(PROJECT + model(["plain.sysml"], False) + REFS, encoding="utf-8")
+    blob = git(two_commits, "hash-object", "weft.toml")
+    versions = derived(two_commits, library)
+    assert versions["main"].configured_at == head
+    assert versions["main"].working_tree == WorkingTreeConfiguration(blob, head, True)
+    assert versions["old"].working_tree is None
+    git(two_commits, "commit", "-q", "-am", "Restore the model table")
+    restored = derived(two_commits, library)["main"]
+    assert (restored.configured_at, restored.working_tree) == (
+        git(two_commits, "rev-parse", "HEAD"),
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("selection", "reads_the_table"),
+    [
+        (Selection(("plain.sysml",), False), False),
+        (Selection(("plain.sysml",)), True),
+        (Selection(profile=False), True),
+    ],
+)
+def test_a_ref_whose_settings_the_options_give_records_no_working_tree_file(
+    two_commits, library, selection, reads_the_table
+):
+    configuration = two_commits / "weft.toml"
+    configuration.write_text(PROJECT + REFS, encoding="utf-8")
+    git(two_commits, "commit", "-q", "-am", "Drop the model table")
+    configuration.write_text(PROJECT + model(["plain.sysml"], False) + REFS, encoding="utf-8")
+    version = derived(two_commits, library, selection)["main"]
+    assert (version.working_tree is not None) == reads_the_table
+
+
+def test_options_on_a_project_without_a_model_table_record_no_working_tree_file(
+    two_commits, library
+):
+    configuration = two_commits / "weft.toml"
+    configuration.write_text(PROJECT + REFS, encoding="utf-8")
+    git(two_commits, "commit", "-q", "-am", "Drop the model table")
+    version = derived(two_commits, library, Selection(("plain.sysml",)))["main"]
+    assert version.working_tree is None
 
 
 def test_a_commit_whose_model_table_names_no_source_is_named(two_commits, library):

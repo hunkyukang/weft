@@ -12,6 +12,7 @@ from rdflib import RDF, Graph, Namespace, URIRef
 from weft import profile, report
 from weft.cli import main, one_line
 from weft.configuration import CONFIGURATION_FILE, RecordedRef, read_configuration
+from weft.holons import WorkingTreeConfiguration
 from weft.normative import derive, element_iris
 from weft.projection import project
 from weft.report import (
@@ -455,6 +456,46 @@ def test_every_report_query_selects_the_columns_its_header_states(fixture_graph)
         assert stated, path.name
         result = fixture_graph.query(text)
         assert [f"?{variable}" for variable in result.vars or []] == stated[1].split(), path.name
+
+
+@pytest.mark.parametrize(
+    ("configuration_commit", "file", "sentence"),
+    [
+        ("a" * 40, None, ""),
+        (
+            None,
+            WorkingTreeConfiguration("c" * 40, "d" * 40, False),
+            f" The configuration was read from the working tree's `weft.toml`, object id "
+            f"`{'c' * 40}`, as `HEAD` (`{'d' * 40}`) holds it.",
+        ),
+        (
+            "a" * 40,
+            WorkingTreeConfiguration("c" * 40, "d" * 40, True),
+            f" The `[model]` settings were read from the working tree's `weft.toml`, object "
+            f"id `{'c' * 40}`, which `HEAD` (`{'d' * 40}`) does not hold.",
+        ),
+        (
+            None,
+            WorkingTreeConfiguration("c" * 40, None, True),
+            f" The configuration was read from the working tree's `weft.toml`, object id "
+            f"`{'c' * 40}`, with no commit at `HEAD`.",
+        ),
+    ],
+)
+def test_the_line_under_a_title_states_what_was_read_from_the_working_tree(
+    configuration_commit, file, sentence
+):
+    derived = Report("refs/tags/v1", "a" * 40, (), (), (), (), configuration_commit, file)
+    assert render_report(derived).splitlines()[2] == (
+        f"Commit `{'a' * 40}`.{sentence} Source holons: none."
+    )
+    other = Report("refs/heads/main", "b" * 40, (), (), (), (), "b" * 40)
+    named = sentence.replace(" was read", " of refs/tags/v1 was read").replace(
+        " were read", " of refs/tags/v1 were read"
+    )
+    assert render_comparison(compare(derived, other)).splitlines()[2] == (
+        f"From commit `{'a' * 40}` to commit `{'b' * 40}`.{named}"
+    )
 
 
 def test_a_report_and_a_comparison_serialize_as_json(fixture_analysis):

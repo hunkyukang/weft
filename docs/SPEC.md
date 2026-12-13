@@ -592,6 +592,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json
   - verifiedBy: src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit
   - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk
+  - verifiedBy: src/weft/test/test_cli.py::test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone
 
 - R10.2 A project's `weft.toml` MUST be able to state, in a `[model]` table, the patterns that select the model's sources and whether the model uses the packaged profile; a command-line option MUST override the table; and each recorded ref MUST be derived with the table of the configuration at its own commit, or with the working tree's table when that commit's configuration holds none (decision 0021).
   - priority: MUST
@@ -606,6 +607,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_settings.py::test_each_ref_is_derived_with_the_model_table_of_its_own_commit
   - verifiedBy: src/weft/test/test_settings.py::test_an_option_applies_to_every_ref
   - verifiedBy: src/weft/test/test_settings.py::test_a_commit_without_a_model_table_takes_the_working_trees
+  - verifiedBy: src/weft/test/test_settings.py::test_a_ref_that_takes_the_working_trees_model_table_records_that_file
   - verifiedBy: src/weft/test/test_cli.py::test_an_option_overrides_the_model_table
   - verifiedBy: src/weft/test/test_service.py::test_a_project_without_options_reads_its_sources_from_the_model_table
   - verifiedBy: src/weft/test/test_service.py::test_validate_reads_a_ref_with_the_model_table_of_its_commit
@@ -633,6 +635,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_standard_library.py::test_a_missing_library_names_the_three_ways_to_give_one
   - verifiedBy: src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit
+  - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory
+  - verifiedBy: src/weft/test/test_standard_library.py::test_install_is_the_one_function_that_reaches_a_remote_and_only_the_cli_calls_it
   - verifiedBy: src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file
   - verifiedBy: src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use
   - verifiedBy: src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it
