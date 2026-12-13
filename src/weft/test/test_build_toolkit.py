@@ -1,4 +1,5 @@
-"""The toolkit build script reports why a failing git step failed."""
+"""The toolkit build script: its git steps, its build path with git, cargo, rustc, and maturin
+replaced at ``subprocess.run``, the notices it places in the wheel, and its installer."""
 
 import base64
 import hashlib
