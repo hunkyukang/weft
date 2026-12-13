@@ -195,8 +195,8 @@ def parser() -> argparse.ArgumentParser:
         description=(
             "Write the documentation of a recorded ref as Markdown pages: an index, the "
             "traceability matrix and the gap analysis, one page per package, and the PlantUML "
-            "text of the model's views. The pages hold no date, so two runs on one commit "
-            "write the same files."
+            "text of the model's views. The pages hold no date and no commit hash, so two runs "
+            "on one model write the same files."
         ),
     )
     documenting.add_argument("ref", help="the recorded ref, by its name or its full name")
@@ -206,8 +206,8 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         metavar="DIR",
         help=(
-            "the directory the pages are written to; a page of its packages directory that "
-            "the run does not write is removed"
+            "the directory the pages are written to; a page an earlier run wrote there and "
+            "this run does not write is removed"
         ),
     )
     add_project_options(documenting)

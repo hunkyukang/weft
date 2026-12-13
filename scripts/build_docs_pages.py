@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from weft import standard_library
@@ -45,6 +46,7 @@ from weft.configuration import (
     ConfigurationError,
     read_configuration,
 )
+from weft.documentation import UNPACKAGED
 from weft.reference import configuration_reference
 from weft.standard_library import LibraryError
 
@@ -168,12 +170,13 @@ def generate(model: Path, configuration: Configuration, checkout: Path, output: 
         sys.exit(f"weft docs failed on {relative}:\n{errors.getvalue().strip()}")
 
 
-def model_index(generated: list[str], notes: list[str]) -> str:
+def model_index(generated: list[str], notes: list[str], unpackaged: Sequence[str] = ()) -> str:
     """Return the index page of ``docs/models/``.
 
     Args:
         generated: The names of the models whose pages were written.
         notes: One sentence per model, or for the whole build, whose pages were not.
+        unpackaged: The names of the generated models that have an ``unpackaged.md`` page.
     """
     lines = [
         "# Models",
@@ -190,7 +193,9 @@ def model_index(generated: list[str], notes: list[str]) -> str:
         lines += ["```{toctree}", ":maxdepth: 1", ""]
         lines += [f"{name} <{name}/index>" for name in generated]
         lines += ["```", "", "```{toctree}", ":hidden:", ":glob:", ""]
-        lines += ["*/traceability", "*/views", "*/packages/*", "```", ""]
+        lines += ["*/traceability", "*/views", "*/packages/*"]
+        lines += [f"{name}/unpackaged" for name in unpackaged]
+        lines += ["```", ""]
     return "\n".join(lines)
 
 
@@ -223,7 +228,8 @@ def build_model_pages() -> list[str]:
     except Absent as absent:
         notes.append(f"The model pages are not generated in this build: {absent}.")
     index = MODEL_PAGES / "index.md"
-    index.write_text(model_index(generated, notes), encoding="utf-8", newline="\n")
+    unpackaged = [name for name in generated if (MODEL_PAGES / name / UNPACKAGED).is_file()]
+    index.write_text(model_index(generated, notes, unpackaged), encoding="utf-8", newline="\n")
     return notes
 
 

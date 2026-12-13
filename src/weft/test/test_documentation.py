@@ -4,19 +4,25 @@ corpus, the F Prime stand-in, and a project of one source."""
 import re
 
 import pytest
+from rdflib import Graph, Literal, URIRef
 
-from weft import documentation, profile
+from weft import profile
 from weft.cli import main
-from weft.configuration import CONFIGURATION_FILE, RecordedRef
+from weft.configuration import CONFIGURATION_FILE, RecordedRef, parse_configuration
 from weft.documentation import (
     EMPTY_DIAGRAM,
+    MANIFEST,
     RELATIONS,
     documentation_queries,
     file_names,
+    key_label,
     pages,
+    read_model,
+    target_text,
     write_pages,
 )
 from weft.holons import Version
+from weft.projection import prepared
 from weft.refs import sources_at
 from weft.report import Report, analyze, render_report, report
 from weft.standard_library import VARIABLE
@@ -73,14 +79,19 @@ def test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package(cor
         "traceability.md",
         "views.md",
     ]
-    assert found["traceability.md"] == render_report(reported)
+    assert f"Commit `{COMMIT}`. Source holons: none." in render_report(reported)
+    assert found["traceability.md"] == render_report(reported).replace(f"Commit `{COMMIT}`. ", "")
+    assert not any(COMMIT in page for page in found.values())
     index = found["index.md"].splitlines()
     assert index[0] == "# Model documentation of refs/heads/main"
-    assert f"Commit `{COMMIT}` of <https://github.com/zwelz3/weft>." in index[2]
+    assert index[2].startswith("Repository: <https://github.com/zwelz3/weft>. Rows of the ")
     assert "- [Traceability matrix and gap analysis](traceability.md)" in index
     assert "- [Views](views.md)" in index
     assert any(line.startswith("| [`Plant`](packages/Plant.md) | ") for line in index)
     assert "| Satisfy claims verify reports as violated | 1 |" in index
+    assert "| Requirements with no satisfying element | 5 |" in index
+    assert "| Components no requirement concerns | 4 |" in index
+    assert not any("unpackaged" in line for line in index)
 
 
 def test_a_package_page_lists_each_named_element_with_its_kind_and_metadata(corpus_pages):
@@ -172,14 +183,58 @@ def test_the_pages_are_the_same_on_a_second_run(corpus_pages, corpus_views, tmp_
     assert all(b"\r" not in data for data in first.values())
 
 
-def test_writing_removes_the_page_of_a_package_the_model_no_longer_holds(corpus_pages, tmp_path):
+def test_writing_removes_only_the_pages_an_earlier_run_wrote(corpus_pages, tmp_path):
     out = tmp_path / "out"
-    (out / "packages").mkdir(parents=True)
-    (out / "packages" / "Removed.md").write_text("stale", encoding="utf-8")
+    found = corpus_pages[2]
+    write_pages({**found, "packages/Removed.md": "stale", "unpackaged.md": "stale"}, out)
+    assert "packages/Removed.md\n" in (out / MANIFEST).read_text(encoding="utf-8")
+    (out / "packages" / "notes.md").write_text("kept", encoding="utf-8")
     (out / "notes.md").write_text("kept", encoding="utf-8")
-    write_pages(corpus_pages[2], out)
+    write_pages(found, out)
     assert not (out / "packages" / "Removed.md").exists()
+    assert not (out / "unpackaged.md").exists()
+    assert (out / "packages" / "notes.md").read_text(encoding="utf-8") == "kept"
     assert (out / "notes.md").read_text(encoding="utf-8") == "kept"
+    assert (out / MANIFEST).read_text(encoding="utf-8").splitlines() == sorted(found)
+
+
+def test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    outside = tmp_path / "outside.md"
+    outside.write_text("kept", encoding="utf-8")
+    (out / "data.txt").write_text("kept", encoding="utf-8")
+    (out / MANIFEST).write_text(
+        f"../outside.md\n{outside.as_posix()}\ndata.txt\nold.md\n", encoding="utf-8"
+    )
+    (out / "old.md").write_text("stale", encoding="utf-8")
+    write_pages({"index.md": "# Index\n"}, out)
+    assert outside.exists() and (out / "data.txt").exists()
+    assert not (out / "old.md").exists()
+
+
+def test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base():
+    configuration = parse_configuration(
+        (
+            "weft.toml",
+            '[project]\nbase = "https://example.org/p/"\n'
+            '[key-kind.a]\nbase = "https://example.org/k/"\n'
+            '[key-kind.zz]\nbase = "https://example.org/k/deep/"\n'
+            '[key-kind.b]\nbase = "https://example.org/"\n',
+        )
+    )
+    assert key_label("https://example.org/k/deep/7%2F8", configuration) == "zz:7/8"
+    assert key_label("https://example.org/k/7", configuration) == "a:7"
+    assert key_label("https://example.org/k/", configuration) == "b:k/"
+    assert key_label("https://example.com/k/7", configuration) is None
+    labels = {"urn:x:element": "CMP<1>"}
+    assert target_text(URIRef("urn:x:element"), labels, configuration) == "CMP\\<1>"
+    assert target_text(Literal("a<b"), labels, configuration) == "a\\<b"
+    assert (
+        target_text(URIRef("https://example.org/k/a%5B1%5D"), labels, configuration)
+        == "[a:a\\[1\\]](<https://example.org/k/a%5B1%5D>)"
+    )
+    assert target_text(URIRef("urn:other"), labels, configuration) == "[urn:other](<urn:other>)"
 
 
 def test_page_file_names_are_distinct_without_case():
@@ -229,7 +284,10 @@ def test_the_fprime_model_has_a_page_per_package_and_its_components_links(
         "packages/Svc.md",
         "packages/WeftProfile.md",
     ]
-    assert found["traceability.md"] == render_report(reported)
+    assert found["traceability.md"] == render_report(reported).replace(
+        f"Commit `{version.commit}`. ", ""
+    )
+    assert version.commit not in "".join(found.values())
     assert "[`Svc::Ccsds`](packages/Svc.Ccsds.md)" in found["index.md"]
     queue = rows(found["packages/ComCcsds.md"])["comQueue"]
     assert queue.startswith("| `comQueue` | PartUsage | `ComCcsds.comQueue` | ")
@@ -262,12 +320,17 @@ def test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing(
         "views.md",
     ]
     head = git(project, "rev-parse", "HEAD")
-    assert f"Commit `{head}` of <https://example.org/cli-test.git>.".encode() in first["index.md"]
+    assert b"Repository: <https://example.org/cli-test.git>. " in first["index.md"]
+    assert not any(head.encode() in page for page in first.values())
     assert main(["report", "main"]) == 0
-    assert first["traceability.md"].decode("utf-8") == capsys.readouterr().out
+    assert first["traceability.md"].decode("utf-8") == capsys.readouterr().out.replace(
+        f"Commit `{head}`. ", ""
+    )
     assert (
         b"| `pump` | PartUsage | `CMP-1` | Component | none | none |" in (first["packages/Pump.md"])
     )
+    commit(project, "Add the pages")
+    assert git(project, "rev-parse", "HEAD") != head
     assert main(["docs", "refs/heads/main", "--output", str(site)]) == 0
     assert first == {
         path.relative_to(site).as_posix(): path.read_bytes() for path in site.rglob("*.md")
@@ -304,5 +367,49 @@ def test_weft_docs_states_every_problem_that_stops_it_at_once(project, capsys): 
     assert not (project / "site").exists()
 
 
-def test_the_documentation_reads_only_the_documentation_queries():
-    assert {path.parent for path in documentation_queries()} == {documentation.QUERIES}
+def test_the_model_is_read_by_the_documentation_queries_and_no_other(corpus_union, monkeypatch):
+    run = []
+    query = Graph.query
+
+    def recording(graph, text, *arguments, **options):
+        run.append(text)
+        return query(graph, text, *arguments, **options)
+
+    monkeypatch.setattr(Graph, "query", recording)
+    read_model(corpus_union)
+    files = [prepared(path) for path in documentation_queries()]
+    assert all(any(text is file for file in files) for text in run)
+    assert all(any(text is file for text in run) for file in files)
+
+
+def test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escaped(
+    project,  # noqa: F811
+    library,
+    monkeypatch,
+    capsys,
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    (project / "pump.sysml").write_text(
+        "part def Buffer { doc /* Holds Array<U32> frames. */ }\n"
+        "requirement <'R-1'> r1 { doc /* The buffer shall hold <script>x</script>. */ }\n",
+        encoding="utf-8",
+    )
+    assert main(INIT) == 0
+    commit(project)
+    capsys.readouterr()
+    assert main(["docs", "main", "--output", "site"]) == 0
+    assert capsys.readouterr().out == "wrote 4 pages of refs/heads/main to site\n"
+    site = project / "site"
+    index = (site / "index.md").read_text(encoding="utf-8")
+    assert "- [Elements outside a package](unpackaged.md): 2" in index
+    assert "The model holds no package." in index
+    unpackaged = rows((site / "unpackaged.md").read_text(encoding="utf-8"))
+    assert unpackaged["Buffer"] == (
+        "| `Buffer` | PartDefinition | none | none | Holds Array\\<U32> frames. | none |"
+    )
+    assert "The buffer shall hold \\<script>x\\</script>." in unpackaged["r1"]
+    text = "".join(
+        path.read_text(encoding="utf-8") for path in site.rglob("*.md") if path.name != "views.md"
+    )
+    assert not re.search(r"(?<!\\)<(script|U32)", text)
+    assert not (site / "packages").exists()

@@ -8,8 +8,10 @@ SELECT queries in ``src/weft/queries/documentation/`` from the union of the
 ref's normative graph, its projection, and its report graph;
 ``queries/README.md`` states each column.
 
-The pages hold no date and no version of Weft, and every list is sorted, so
-two runs on one commit with one configuration write the same bytes.
+The pages hold no date, no commit hash, and no version of Weft, and every list
+is sorted, so two runs on one model with one configuration write the same
+bytes, at one commit or at two. Pages committed to the repository they
+document therefore do not change when they are generated again.
 """
 
 from __future__ import annotations
@@ -37,6 +39,10 @@ TRACEABILITY = "traceability.md"
 VIEWS = "views.md"
 PACKAGES = "packages"
 """The directory of the package pages, below the output directory."""
+UNPACKAGED = "unpackaged.md"
+"""The page of the named elements no package owns."""
+MANIFEST = ".weft-docs"
+"""The file that lists the pages a run wrote, one ``/``-separated relative path per line."""
 
 EMPTY_DIAGRAM = "@startuml\n@enduml"
 """The text sysml-toolkit renders for a view the model has no content for."""
@@ -79,8 +85,8 @@ class Element(NamedTuple):
     """The element's qualified name."""
     short_name: str | None
     """The element's declared short name."""
-    package: str
-    """The IRI of the nearest package among the element's owners."""
+    package: str | None
+    """The IRI of the nearest package among the element's owners, if any."""
 
 
 class End(NamedTuple):
@@ -100,7 +106,8 @@ class Model(NamedTuple):
     packages: Mapping[str, str]
     """The qualified name of each package, by its IRI."""
     elements: tuple[Element, ...]
-    """The named elements, by qualified name and then IRI."""
+    """The named elements other than the packages no package owns, by qualified name
+    and then IRI."""
     documentation: Mapping[str, tuple[str, ...]]
     """Each element's documentation texts, whitespace collapsed, by its IRI."""
     metadata: Mapping[str, tuple[str, ...]]
@@ -165,17 +172,18 @@ def read_model(graph: Graph) -> Model:
     for solution in select(graph, "elements.rq"):
         iri = str(solution["element"])
         package = nearest_package(iri, owners, packages)
-        if package is not None:
-            short_name = solution.get("shortName")
-            elements.append(
-                Element(
-                    iri,
-                    str(solution["kind"]).rsplit("/", 1)[-1],
-                    str(solution["qualifiedName"]),
-                    None if short_name is None else str(short_name),
-                    package,
-                )
+        if package is None and iri in packages:
+            continue
+        short_name = solution.get("shortName")
+        elements.append(
+            Element(
+                iri,
+                str(solution["kind"]).rsplit("/", 1)[-1],
+                str(solution["qualifiedName"]),
+                None if short_name is None else str(short_name),
+                package,
             )
+        )
     documentation: dict[str, set[str]] = defaultdict(set)
     for solution in select(graph, "documentation.rq"):
         documentation[str(solution["element"])].add(collapsed(str(solution["text"])))
@@ -212,6 +220,16 @@ def read_model(graph: Graph) -> Model:
     )
 
 
+def plain(text: str) -> str:
+    """Return ``text`` with each ``<`` escaped, so that Markdown reads no HTML in it."""
+    return text.replace("<", "\\<")
+
+
+def link_cell(values: Sequence[str]) -> str:
+    """Return Markdown values, which may hold links, as one table cell, one value per line."""
+    return "<br>".join(value.replace("|", "\\|") for value in values) or "none"
+
+
 def code(text: str) -> str:
     """Return ``text`` as a Markdown code span."""
     fence = "``" if "`" in text else "`"
@@ -238,10 +256,10 @@ def target_text(target: Node, labels: Mapping[str, str], configuration: Configur
     other IRI is a link to itself.
     """
     if not isinstance(target, URIRef):
-        return str(target)
+        return plain(str(target))
     iri = str(target)
     if iri in labels:
-        return labels[iri]
+        return plain(labels[iri])
     text = (key_label(iri, configuration) or iri).replace("[", "\\[").replace("]", "\\]")
     return f"[{text}](<{iri}>)"
 
@@ -253,7 +271,7 @@ def end_text(end: End) -> str:
         text += f": {end.type}"
     if end.connected is not None:
         text += f", connected to {end.connected}"
-    return text
+    return plain(text)
 
 
 def file_names(packages: Mapping[str, str]) -> dict[str, str]:
@@ -282,18 +300,17 @@ def relative_name(element: Element, package_name: str) -> str:
     return element.qualified_name
 
 
-def package_page(
-    package: str, model: Model, labels: Mapping[str, str], configuration: Configuration
-) -> str:
-    """Return the page of the package with the IRI ``package``."""
-    name = model.packages[package]
-    lines = [f"# Package {code(name)}", ""]
-    for text in model.documentation.get(package, ()):
-        lines += [text, ""]
-    members = [element for element in model.elements if element.package == package]
-    if not members:
-        return "\n".join([*lines, "The package declares no element by name.", ""])
-    lines += table(["Element", "Kind", "Short name", "Metadata", "Documentation", "Links"])
+def element_table(
+    members: Sequence[Element],
+    owner: str | None,
+    model: Model,
+    labels: Mapping[str, str],
+    configuration: Configuration,
+) -> list[str]:
+    """Return the lines of the table that lists ``members``, each named relative to the
+    qualified name ``owner`` when one is given.
+    """
+    lines = table(["Element", "Kind", "Short name", "Metadata", "Documentation", "Links"])
     for element in members:
         found = model.links.get(element.iri, {})
         links = [
@@ -305,16 +322,50 @@ def package_page(
             if relation in found
         ]
         links += [end_text(end) for end in model.ends.get(element.iri, ())]
+        name = element.qualified_name if owner is None else relative_name(element, owner)
         cells = [
-            [code(relative_name(element, name))],
-            [element.kind],
-            [] if element.short_name is None else [code(element.short_name)],
-            model.metadata.get(element.iri, ()),
-            model.documentation.get(element.iri, ()),
-            links,
+            code(name),
+            element.kind,
+            "none" if element.short_name is None else code(element.short_name),
+            markdown_cell(model.metadata.get(element.iri, ())),
+            markdown_cell(model.documentation.get(element.iri, ())),
+            link_cell(links),
         ]
-        lines.append("| " + " | ".join(markdown_cell(cell) for cell in cells) + " |")
-    return "\n".join([*lines, ""])
+        lines.append("| " + " | ".join(cells) + " |")
+    return lines
+
+
+def package_page(
+    package: str, model: Model, labels: Mapping[str, str], configuration: Configuration
+) -> str:
+    """Return the page of the package with the IRI ``package``."""
+    name = model.packages[package]
+    lines = [f"# Package {code(name)}", ""]
+    for text in model.documentation.get(package, ()):
+        lines += [plain(text), ""]
+    members = [element for element in model.elements if element.package == package]
+    if not members:
+        return "\n".join([*lines, "The package declares no element by name.", ""])
+    return "\n".join([*lines, *element_table(members, name, model, labels, configuration), ""])
+
+
+def unpackaged_page(
+    members: Sequence[Element],
+    model: Model,
+    labels: Mapping[str, str],
+    configuration: Configuration,
+) -> str:
+    """Return the page of the named elements no package owns."""
+    return "\n".join(
+        [
+            "# Elements outside a package",
+            "",
+            "No package is among the owners of these elements.",
+            "",
+            *element_table(members, None, model, labels, configuration),
+            "",
+        ]
+    )
 
 
 def views_page(ref: str, views: Mapping[str, str]) -> str:
@@ -354,15 +405,15 @@ def index_page(
 ) -> str:
     """Return the index page, which links to every other page."""
     repository = version.configuration.repository
-    origin = "" if repository is None else f" of <{repository}>"
+    origin = "" if repository is None else f"Repository: <{repository}>. "
+    unpackaged = sum(1 for element in model.elements if element.package is None)
     counts = {kind.name: 0 for kind in GAP_KINDS}
     for gap in report.gaps:
         counts[gap.kind] += 1
     lines = [
         f"# Model documentation of {report.ref}",
         "",
-        f"Commit `{report.commit}`{origin}. "
-        f"Rows of the traceability matrix: {len(report.rows)}. "
+        f"{origin}Rows of the traceability matrix: {len(report.rows)}. "
         f"Component sections: {len(report.components)}. "
         f"Gaps: {len(report.gaps)}.",
         "",
@@ -370,7 +421,13 @@ def index_page(
     ]
     if views:
         lines.append(f"- [Views]({VIEWS})")
-    lines += ["", "## Packages", "", *table(["Package", "Named elements", "Documentation"])]
+    if unpackaged:
+        lines.append(f"- [Elements outside a package]({UNPACKAGED}): {unpackaged}")
+    lines += ["", "## Packages", ""]
+    if model.packages:
+        lines += table(["Package", "Named elements", "Documentation"])
+    else:
+        lines.append("The model holds no package.")
     for iri, name in sorted(model.packages.items(), key=lambda item: (item[1], item[0])):
         count = sum(1 for element in model.elements if element.package == iri)
         link = f"[{code(name)}]({PACKAGES}/{names[iri]})"
@@ -391,8 +448,11 @@ def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[st
 
     Returns:
         The Markdown text of each page by its ``/``-separated path relative to
-        the output directory: ``index.md``, ``traceability.md``, ``views.md``,
-        and ``packages/<name>.md`` for each package (:func:`file_names`).
+        the output directory: ``index.md``; ``traceability.md``, which is
+        ``weft.report.render_report`` without the sentence that states the
+        commit; ``views.md``; ``packages/<name>.md`` for each package
+        (:func:`file_names`); and ``unpackaged.md`` when a named element has
+        no package among its owners.
     """
     graph = version.normative + version.projection.graph + version.projection.report
     model = read_model(graph)
@@ -402,31 +462,52 @@ def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[st
     names = file_names(model.packages)
     found = {
         INDEX: index_page(report, version, model, names, bool(views)),
-        TRACEABILITY: render_report(report),
+        TRACEABILITY: render_report(report).replace(f"Commit `{report.commit}`. ", "", 1),
     }
     if views:
         found[VIEWS] = views_page(report.ref, views)
     for iri in model.packages:
         found[f"{PACKAGES}/{names[iri]}"] = package_page(iri, model, labels, version.configuration)
+    unpackaged = [element for element in model.elements if element.package is None]
+    if unpackaged:
+        found[UNPACKAGED] = unpackaged_page(unpackaged, model, labels, version.configuration)
     return dict(sorted(found.items()))
+
+
+def listed_pages(directory: Path) -> set[str]:
+    """Return the pages the manifest of ``directory`` lists: those an earlier run wrote.
+
+    A line that is not a relative path of a ``.md`` file below the directory is not returned.
+    """
+    manifest = directory / MANIFEST
+    if not manifest.is_file():
+        return set()
+    return {
+        line
+        for line in manifest.read_text(encoding="utf-8").splitlines()
+        if line.endswith(".md")
+        and not line.startswith("/")
+        and ".." not in line.split("/")
+        and "\\" not in line
+        and ":" not in line
+    }
 
 
 def write_pages(found: Mapping[str, str], directory: Path) -> Sequence[Path]:
     """Write the pages :func:`pages` returns below ``directory``, and return their paths.
 
-    The directory and ``packages`` below it are created when absent. A
-    ``.md`` file of ``packages`` that is not among the pages is removed, so
-    the page of a package the model no longer holds does not stay. Each file
-    is UTF-8 with LF line ends.
+    The directory is created when absent. The file :data:`MANIFEST` in it
+    lists the pages written. A page the manifest of an earlier run lists and
+    this run does not write is removed, so the page of a package the model no
+    longer holds does not stay. No other file is removed. Each file is UTF-8
+    with LF line ends.
 
     Raises:
         OSError: A directory cannot be created, or a file cannot be written or removed.
     """
-    kept = {directory / path for path in found}
-    (directory / PACKAGES).mkdir(parents=True, exist_ok=True)
-    for stale in sorted((directory / PACKAGES).glob("*.md")):
-        if stale not in kept:
-            stale.unlink()
+    directory.mkdir(parents=True, exist_ok=True)
+    for stale in sorted(listed_pages(directory) - set(found)):
+        (directory / stale).unlink(missing_ok=True)
     written = []
     for path, text in found.items():
         target = directory / path
@@ -434,4 +515,6 @@ def write_pages(found: Mapping[str, str], directory: Path) -> Sequence[Path]:
         with target.open("w", encoding="utf-8", newline="\n") as file:
             file.write(text)
         written.append(target)
+    with (directory / MANIFEST).open("w", encoding="utf-8", newline="\n") as file:
+        file.write("".join(f"{path}\n" for path in sorted(found)))
     return written

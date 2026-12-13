@@ -636,8 +636,10 @@ def compare(base: Report, other: Report) -> Comparison:
 
 
 def markdown_cell(values: Iterable[str]) -> str:
-    """Return values as one Markdown table cell, one value per line."""
-    joined = "<br>".join(value.replace("|", "\\|") for value in values)
+    """Return values as one Markdown table cell, one value per line, with each ``<``
+    escaped so that Markdown reads no HTML in a value.
+    """
+    joined = "<br>".join(value.replace("|", "\\|").replace("<", "\\<") for value in values)
     return joined or "none"
 
 
