@@ -2,7 +2,9 @@
 
 Decision 0002 pins sysml-toolkit and the standard library, and docs/VERSIONS.md
 records both. ``toolkit/pins.toml`` is the file CI and
-``scripts/build_toolkit.py`` read the toolkit pins from. The packaged metaclass
+``scripts/build_toolkit.py`` read the toolkit pins from, and
+``src/weft/data/pins.toml`` is the copy the package ships, which
+``weft library install`` reads (decision 0021). The packaged metaclass
 table records the toolkit commit it was generated at. Weft installs holonic
 from a PyPI release (decision 0003): docs/VERSIONS.md records the release,
 ``pyproject.toml`` and ``pixi.toml`` require it with the same rdflib range, and
@@ -14,6 +16,7 @@ reads only the checkout (AGENTS.md rule 9).
 import re
 import tomllib
 
+from weft import standard_library
 from weft.metamodel import load_metamodel
 from weft.test._checkout import ROOT, needs_checkout
 
@@ -68,6 +71,19 @@ def test_toolkit_and_library_pins_agree():
     pinned, reviewed = versions_row_hashes("sysml-toolkit")
     assert pinned == [toolkit, library]
     assert {toolkit, library} <= set(reviewed)
+
+
+def test_the_packaged_pins_are_the_pin_file():
+    pins = tomllib.loads(read("toolkit/pins.toml"))
+    assert standard_library.PINS == ROOT / "src" / "weft" / "data" / "pins.toml"
+    assert tomllib.loads(standard_library.PINS.read_text(encoding="utf-8")) == pins
+    assert standard_library.pinned_commit() == pins["library"]
+
+
+def test_the_build_script_and_the_package_check_out_the_library_from_one_repository():
+    script = read("scripts/build_toolkit.py")
+    assert f'LIBRARY_REPOSITORY = "{standard_library.REPOSITORY}"' in script
+    assert f'LIBRARY_DIRECTORY = "{standard_library.DIRECTORY}"' in script
 
 
 def test_the_metaclass_table_was_generated_at_the_toolkit_pin():
