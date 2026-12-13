@@ -240,12 +240,9 @@ def limited(remaining, reset):
     return headers
 
 
-class TruncatedBody:
-    def read(self):
+class TruncatedBody(io.BytesIO):
+    def read(self, size=-1):
         raise http.client.IncompleteRead(b"{")
-
-    def close(self):
-        pass
 
 
 def raising(error):
