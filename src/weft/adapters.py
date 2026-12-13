@@ -478,7 +478,8 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
     if not origin.startswith(SYNCHRONIZED_FROM) or not synchronized_from:
         raise AdapterError(
             f"{snapshot.name}:2 is not {SYNCHRONIZED_FROM!r} followed by the base of the IRIs "
-            "of the issue system's issues, such as https://github.com/{owner}/{name}/issues/"
+            "of the issue system's issues, such as https://github.com/{owner}/{name}/issues/; "
+            "weft sync issues writes the line"
         )
     base = configuration.key_base(ISSUE_KIND)
     if synchronized_from != base:

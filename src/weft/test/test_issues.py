@@ -130,6 +130,9 @@ def test_a_synchronization_pages_through_every_issue_and_pull_request():
         "https://user:secret@github.com/example/pump/issues/",
         "https://github.com:8443/example/pump/issues/",
         "https://github.com/example/pump/issues/?state=open",
+        "https://github.com/example/pump.git/issues/",
+        "https://github.com/example/../issues/",
+        "https://github.com/example/./issues/",
     ],
 )
 def test_an_issue_base_that_names_no_repository_on_github_is_refused(base):
@@ -142,6 +145,14 @@ def test_an_issue_base_that_names_no_repository_on_github_is_refused(base):
     with pytest.raises(SyncError, match=message):
         issues.read_issues(base, None, responses(PAGES, requests))
     assert requests == []
+
+
+def test_an_issue_base_names_its_repository_as_written():
+    base = "https://github.com/Example_emu/.Pump-2.git.io/issues/"
+    assert issues.repository(base) == (
+        "https://github.com/Example_emu/.Pump-2.git.io",
+        "Example_emu/.Pump-2.git.io",
+    )
 
 
 @pytest.mark.parametrize(
@@ -219,6 +230,13 @@ def test_a_redirect_is_followed_only_under_githubs_rest_api():
             issues.ApiRedirects().redirect_request(request, None, 302, "Found", {}, elsewhere)
 
 
+def limited(remaining, reset):
+    headers = Message()
+    headers["X-RateLimit-Remaining"] = remaining
+    headers["X-RateLimit-Reset"] = reset
+    return headers
+
+
 def raising(error):
     def answer(request):
         raise error(request) if callable(error) else error
@@ -242,6 +260,36 @@ def raising(error):
             ),
             "secret",
             r"GitHub answered 404 Not Found for \S+$",
+        ),
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url,
+                403,
+                "rate limit exceeded",
+                limited("0", "1797152400"),
+                io.BytesIO(b'{"message": "API rate limit exceeded for user ID 1."}'),
+            ),
+            "secret",
+            r"GitHub answered 403 rate limit exceeded for \S+: API rate limit exceeded for "
+            r"user ID 1\.; the rate limit resets at 2026-12-13T09:00:00Z$",
+        ),
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url,
+                403,
+                "Forbidden",
+                limited("12", "1797152400"),
+                io.BytesIO(json.dumps({"message": "long " * 60}).encode()),
+            ),
+            "secret",
+            r"GitHub answered 403 Forbidden for \S+$",
+        ),
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url, 429, "Too Many Requests", limited("0", "soon"), io.BytesIO(b"<")
+            ),
+            "secret",
+            r"GitHub answered 429 Too Many Requests for \S+$",
         ),
         (urllib.error.URLError("no route"), None, "cannot be read: no route"),
         (TimeoutError("timed out"), None, "cannot be read: timed out"),
@@ -323,7 +371,11 @@ def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
         (snapshot(first="# synchronized-at: 2026-02-30T08:30:00Z"), r"issues\.csv:1 is not"),
         (snapshot(first="# synchronized-at: 2026-12-13T08:30:60Z"), r"issues\.csv:1 is not"),
         (Document("0123:issues.csv", b"\xff\n"), r"issues\.csv is not UTF-8"),
-        (snapshot(second="number,state"), r"^0123:issues\.csv:2 is not '# synchronized-from: '"),
+        (
+            snapshot(second="number,state"),
+            r"^0123:issues\.csv:2 is not '# synchronized-from: ' .*; "
+            r"weft sync issues writes the line$",
+        ),
         (snapshot(second="# synchronized-from: "), r"issues\.csv:2 is not"),
         (snapshot(header="number"), "the header has no column state"),
         (snapshot("x1,open,,T,,false,"), r"issues\.csv:4 has the number 'x1'"),
@@ -446,6 +498,56 @@ def test_a_snapshot_that_cannot_be_written_whole_keeps_its_earlier_content(
     assert target.read_text(encoding="utf-8") == "earlier"
 
 
+def test_a_snapshot_is_replaced_and_its_file_is_never_written_in_place(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES)
+    target = top / "data" / "issues.csv"
+    target.parent.mkdir()
+    target.write_text("earlier", encoding="utf-8")
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, []))
+    write_text = Path.write_text
+
+    def elsewhere(path, text, **keywords):
+        assert path != target
+        return write_text(path, text, **keywords)
+
+    monkeypatch.setattr(Path, "write_text", elsewhere)
+    opened = []
+    open_file = Path.open
+
+    def recorded_open(path, mode="r", *arguments, **keywords):
+        opened.append((path, mode))
+        return open_file(path, mode, *arguments, **keywords)
+
+    monkeypatch.setattr(Path, "open", recorded_open)
+    assert main(sync_arguments(project)) == 0, capsys.readouterr().err
+    assert not [mode for path, mode in opened if path == target and set(mode) & set("wax+")]
+    assert target.read_text(encoding="utf-8").splitlines()[1] == f"# synchronized-from: {BASE}"
+    assert [path.name for path in target.parent.iterdir()] == ["issues.csv"]
+
+
+def test_weft_sync_issues_refuses_two_snapshots_of_one_ref_before_any_request(
+    tmp_path, monkeypatch, capsys
+):
+    tables = (
+        '\n[source.issues-main]\nadapter = "issues"\npath = "data/issues.csv"\nref = "main"\n'
+        '\n[source.issues-older]\nadapter = "issues"\npath = "data/older.csv"\n'
+        'ref = "refs/heads/main"\n'
+    )
+    top, project = repository_with(tmp_path, tables)
+    requests: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, requests))
+    assert main(sync_arguments(project)) == 1
+    assert capsys.readouterr().err == (
+        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots paired with "
+        "refs/heads/main; a ref pairs with one issue snapshot, so that a report shows one "
+        "state of an issue\n"
+    )
+    assert requests == []
+    assert not (top / "data").exists()
+
+
 def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_an_issue_base_on_github(
     tmp_path, monkeypatch, capsys
 ):
@@ -555,6 +657,13 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
 ):
     if shutil.which("git") is None:
         pytest.skip("git is not on the path")
+    inside = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", "HEAD^{commit}"],
+        capture_output=True,
+        check=False,
+    )
+    if inside.returncode:
+        pytest.skip(f"{ROOT} is not a git checkout with a commit")
     top = tmp_path / "clone"
     subprocess.run(
         ["git", "clone", "-q", "--no-checkout", "--shared", str(ROOT), str(top)],

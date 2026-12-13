@@ -10,7 +10,7 @@ triples it writes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import NamedTuple
 
 from holonic import HolonicDataset
@@ -276,6 +276,29 @@ def add_layer(
     return dataset.register_layer(holon, graph_iri, layer)
 
 
+def refuse_two_issue_snapshots(paired: Iterable[tuple[ConfiguredSource, RecordedRef]]) -> None:
+    """Refuse two issue snapshots paired with one ref.
+
+    Args:
+        paired: Source holons, each with the recorded ref it pairs with.
+
+    Raises:
+        weft.configuration.ConfigurationError: Two sources whose adapter is
+            ``issues`` pair with one ref.
+    """
+    snapshots: dict[RecordedRef, str] = {}
+    for source, ref in sorted(paired, key=lambda pair: pair[0].name):
+        if source.adapter != ISSUES_ADAPTER:
+            continue
+        earlier = snapshots.setdefault(ref, source.name)
+        if earlier != source.name:
+            raise ConfigurationError(
+                f"the sources {earlier!r} and {source.name!r} are issue snapshots paired with "
+                f"{ref.full_name}; a ref pairs with one issue snapshot, so that a report shows "
+                "one state of an issue"
+            )
+
+
 def configured_sources(
     configuration: Configuration, versions: Sequence[Version]
 ) -> list[tuple[ConfiguredSource, Version | None]]:
@@ -322,18 +345,9 @@ def configured_sources(
                     f"{paired} with different settings; a source holon's name is unique "
                     "in the model"
                 )
-    snapshots: dict[RecordedRef, str] = {}
-    for name in sorted(found):
-        source, paired_version = found[name]
-        if source.adapter != ISSUES_ADAPTER or paired_version is None:
-            continue
-        earlier_name = snapshots.setdefault(paired_version.ref, name)
-        if earlier_name != name:
-            raise ConfigurationError(
-                f"the sources {earlier_name!r} and {name!r} are issue snapshots paired with "
-                f"{paired_version.ref.full_name}; a ref pairs with one issue snapshot, so that "
-                "a report shows one state of an issue"
-            )
+    refuse_two_issue_snapshots(
+        (source, version.ref) for source, version in found.values() if version is not None
+    )
     return [found[name] for name in sorted(found)]
 
 

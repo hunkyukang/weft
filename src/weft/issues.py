@@ -30,15 +30,19 @@ from weft.adapters import (
     utc_time,
 )
 
-ISSUE_BASE = re.compile(r"(https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+))/issues/")
+ISSUE_BASE = re.compile(
+    r"(https://github\.com/([A-Za-z0-9_-]+/(?!\.{1,2}/)(?![^/]*\.git/)[A-Za-z0-9._-]+))/issues/"
+)
 """The base of the issue IRIs of a repository on github.com, the repository's URL, and
-its ``{owner}/{name}``."""
+its ``{owner}/{name}``. A name is not ``.`` or ``..`` and does not end with ``.git``."""
 
 API = "https://api.github.com/"
 """The base of GitHub's REST API, under which every request of a synchronization is made."""
 
 PAGE_SIZE = 100
 TIMEOUT_SECONDS = 30
+MESSAGE_LENGTH = 200
+EPOCH_DIGITS = 11
 """How long one request waits for GitHub before it fails."""
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;[^,]*\brel="next"')
 TOKEN_VARIABLES = ("GITHUB_TOKEN", "GH_TOKEN")
@@ -117,6 +121,36 @@ class ApiRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def snapshot_time(moment: datetime) -> str:
+    """Return ``moment`` in UTC to the second, as ``weft.adapters.utc_time`` reads it."""
+    return moment.astimezone(UTC).strftime(UTC_TIME_FORMAT)
+
+
+def refusal(error: urllib.error.HTTPError) -> str:
+    """Return what GitHub says of a request it refused, to follow the status in an error.
+
+    The text holds the ``message`` of the response's JSON body when it is one
+    line of at most :data:`MESSAGE_LENGTH` characters, and the time the rate
+    limit resets when the response says that no request remains.
+    """
+    try:
+        answer = json.loads(error.read())
+    except (ValueError, OSError):
+        answer = None
+    message = answer.get("message") if isinstance(answer, dict) else None
+    stated = ""
+    if isinstance(message, str) and message.strip():
+        text = message.strip()
+        if len(text) <= MESSAGE_LENGTH and "\n" not in text:
+            stated = f": {text}"
+    reset = error.headers.get("X-RateLimit-Reset") or ""
+    exhausted = error.headers.get("X-RateLimit-Remaining") == "0"
+    if exhausted and reset.isascii() and reset.isdigit() and len(reset) <= EPOCH_DIGITS:
+        moment = datetime.fromtimestamp(int(reset), UTC)
+        stated += f"; the rate limit resets at {snapshot_time(moment)}"
+    return stated
+
+
 def request_page(url: str, token: str | None) -> Page:
     """Request ``url`` from GitHub's REST API.
 
@@ -147,7 +181,9 @@ def request_page(url: str, token: str | None) -> Page:
             if not token
             else ""
         )
-        raise SyncError(f"GitHub answered {error.code} {error.reason} for {url}{hint}") from error
+        raise SyncError(
+            f"GitHub answered {error.code} {error.reason} for {url}{refusal(error)}{hint}"
+        ) from error
     except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         raise SyncError(f"{url} cannot be read: {getattr(error, 'reason', error)}") from error
 
@@ -229,11 +265,6 @@ def read_issues(
         if url in requested:
             raise SyncError(f"GitHub named the next page {url}, which was already read")
     return tuple(found[number] for number in sorted(found))
-
-
-def snapshot_time(moment: datetime) -> str:
-    """Return ``moment`` in UTC to the second, as ``weft.adapters.utc_time`` reads it."""
-    return moment.astimezone(UTC).strftime(UTC_TIME_FORMAT)
 
 
 def labels_cell(names: Sequence[str]) -> str:
