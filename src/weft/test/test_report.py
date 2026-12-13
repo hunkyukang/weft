@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from rdflib import RDF, Graph, Namespace, URIRef
+from rdflib import RDF, Graph, Literal, Namespace, URIRef
 
 from weft import profile, report
 from weft.cli import main, one_line
@@ -29,7 +29,7 @@ from weft.report import (
 from weft.test._checkout import needs_checkout
 from weft.test._fprime import DROP_COUNT_CHANNELS, TAGGED_TESTS, git
 from weft.test._model import model_sources
-from weft.vocabulary import TOOLKIT_PROPERTY
+from weft.vocabulary import OSLC_RM, PROJECTION, TOOLKIT_PROPERTY
 
 DATA = Path(__file__).parent / "data"
 GAPS = DATA / "gaps"
@@ -37,6 +37,7 @@ CASES = DATA / "report-cases"
 EXPECTED_COLUMNS = re.compile(r"^# Expected columns: (.+)$", re.MULTILINE)
 SYSML = Namespace("https://www.omg.org/spec/SysML/20250201/")
 TRACKED_BY = URIRef("http://open-services.net/ns/rm#trackedBy")
+NUMBERED = Namespace("https://example.org/numbered/")
 SVC_COMQUEUE_013 = "SVC-COMQUEUE-013"
 COM_QUEUE = "ComCcsds.comQueue"
 FIXTURE_GAPS = {
@@ -661,3 +662,33 @@ def test_two_violated_claims_on_one_requirement_are_two_gaps_across_refs():
     comparison = compare(base, other)
     assert [gap.element for gap in comparison.opened] == [second]
     assert [gap.element for gap in comparison.closed] == [first]
+
+
+def numbered_graph(*identifiers):
+    """A graph of one thread requirement per identifier, each with that short name."""
+    graph = Graph()
+    for identifier in identifiers:
+        requirement = NUMBERED[f"requirement/{identifier}"]
+        graph.add((requirement, RDF.type, PROJECTION.ThreadRequirement))
+        graph.add((requirement, PROJECTION.shortName, Literal(identifier)))
+    return graph
+
+
+def test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers():
+    graph = numbered_graph("R10.1", "R9.10", "R9.2", "R2.1")
+    for derived in ("R9.10", "R9.2"):
+        derivation = NUMBERED[f"derivation/{derived}"]
+        graph.add((derivation, RDF.type, PROJECTION.Derivation))
+        graph.add((derivation, PROJECTION.originalRequirement, NUMBERED["requirement/R2.1"]))
+        graph.add((derivation, PROJECTION.derivedRequirement, NUMBERED[f"requirement/{derived}"]))
+    for part in ("part10", "part9"):
+        graph.add((NUMBERED[part], RDF.type, PROJECTION.StereotypedPart))
+        graph.add((NUMBERED[part], PROJECTION.shortName, Literal(part)))
+    analysis = analyze(graph)
+    expected = ["R2.1", "R9.2", "R9.10", "R10.1"]
+    assert [row.requirement.label for row in analysis.rows] == expected
+    assert [derived.label for derived in analysis.rows[0].derived] == ["R9.2", "R9.10"]
+    assert [component.component.label for component in analysis.components] == ["part9", "part10"]
+    assert [gap.subject.label for gap in analysis.gaps if gap.kind == "unsatisfied"] == expected
+    data = as_data(fixture_report(analysis))
+    assert [row["requirement"]["label"] for row in data["rows"]] == expected

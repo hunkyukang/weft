@@ -20,6 +20,7 @@ between two refs is reported as one removed and one added.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -121,7 +122,7 @@ class Entry(NamedTuple):
 
 
 class Row(NamedTuple):
-    """One row of the traceability matrix, each column sorted."""
+    """One row of the traceability matrix, each column sorted (:func:`sort_key`)."""
 
     requirement: Labeled
     """The requirement, labeled by its short name, then its qualified name, then
@@ -197,11 +198,11 @@ class Analysis(NamedTuple):
     """The traceability matrix, the component sections, and the gap analysis of a graph."""
 
     rows: tuple[Row, ...]
-    """One row per requirement, by label."""
+    """One row per requirement, by label in :func:`natural` order."""
     components: tuple[Component, ...]
-    """One section per component, by label."""
+    """One section per component, by label in :func:`natural` order."""
     gaps: tuple[Gap, ...]
-    """The gaps, by kind in ``GAP_KINDS`` order and then by label."""
+    """The gaps, by kind in ``GAP_KINDS`` order and then by label in :func:`natural` order."""
 
 
 class Report(NamedTuple):
@@ -335,9 +336,24 @@ def cell_value(value: Any) -> str:
     return str(value)
 
 
-def sort_key(value: Any) -> tuple[str, ...]:
-    """Return the key values are sorted by: their rendered text, then their IRIs."""
-    return (cell_value(value), *iris(value))
+DIGITS = re.compile(r"(\d+)")
+
+
+def natural(text: str) -> tuple[tuple[int, int | str], ...]:
+    """Return a key that orders ``text`` with each run of digits compared as a number.
+
+    ``R9.2`` precedes ``R9.10``, and ``R2.1`` precedes ``R10.1``.
+    """
+    return tuple(
+        (0, int(part)) if index % 2 else (1, part)
+        for index, part in enumerate(DIGITS.split(text))
+    )
+
+
+def sort_key(value: Any) -> tuple[Any, ...]:
+    """Return the key values are sorted by: their rendered text in :func:`natural`
+    order, then their IRIs."""
+    return (natural(cell_value(value)), *iris(value))
 
 
 def ordered(values: Iterable[Any]) -> tuple[Any, ...]:
@@ -433,7 +449,7 @@ def analyze(graph: Graph) -> Analysis:
                 )
                 for iri, requirement in requirements.items()
             ),
-            key=lambda row: (row.requirement.label, row.requirement.iri),
+            key=lambda row: sort_key(row.requirement),
         )
     )
     stereotyped = {str(solution["component"]) for solution in select(graph, "components.rq")}
@@ -455,7 +471,7 @@ def analyze(graph: Graph) -> Analysis:
                 )
                 for iri in stereotyped | set(satisfies)
             ),
-            key=lambda component: (component.component.label, component.component.iri),
+            key=lambda component: sort_key(component.component),
         )
     )
     by_kind: dict[str, set[Gap]] = defaultdict(set)
