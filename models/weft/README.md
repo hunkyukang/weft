@@ -123,6 +123,9 @@ The enumeration `Command` lists the subcommands of `weft.cli.COMMANDS`, and `Mcp
 - `docs/SPEC.md` holds a line the model has no place for, an item under another section's heading, or an identifier twice.
 - A package of `WeftRequirements` or `WeftSpecification`, or an item in one, owns an element that `docs/SPEC.md` does not give: a requirement, a use case, an item, a part definition, documentation, a comment, or metadata, named or not.
 - A requirement or a use case that is not an item of `docs/SPEC.md` is anywhere in the model outside a verification case.
+- A persona, an agent, or a design consideration that is not an item of `docs/SPEC.md` is anywhere in the model.
+- A comment, documentation, or metadata outside `WeftRequirements` and `WeftSpecification` annotates an element in them.
+- A requirement's `@TraceLinks` binds a feature other than `validatedBy`, `trackedBy`, and `decidedBy`.
 - `PriorityKind` or `ImplementationKind` holds other values than the notation's.
 - `models/weft/` holds a `.sysml` or `.kerml` file outside the ones the tests and the commands below read.
 - A requirement does not have exactly one `satisfy` claim or one allocation, as its `implementation:` selects, for each component its `constrains:` names.
@@ -136,6 +139,9 @@ The tests do not check the following, which are checked by review.
 
 - The `trackedBy` keys. The test of the gap analysis takes the requirements with no issue from the analysis it asserts on.
 - The verification methods.
+- The order of the requirements in a section's package, and the order of the items in a section of `docs/SPEC.md`.
+- A requirement inside a verification case that has no short name, such as an unnamed requirement with documentation in a case's objective.
+- An alias, and a second part usage of a module definition in the component or package that owns the first.
 - Whether the ports, interfaces, connections, flows, and documentation of `architecture.sysml` match the code.
 - The files of code outside `src/weft/` and `scripts/`: `.claude/hooks/handoff.py`, which the documentation of `HandoffHook` names, and `docs/conf.py`.
 - That `IssueAdapter`, `IdentityPatches`, and `DerivedShapes` are not built.

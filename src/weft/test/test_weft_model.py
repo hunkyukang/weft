@@ -74,6 +74,8 @@ FRONT_MATTER = {
     "status": "status",
     "authors": "authors",
 }
+TRACE_KEYS = {"validatedBy", "trackedBy", "decidedBy"}
+"""The features of ``TraceLinks`` a requirement binds."""
 SATISFYING = ("implemented", "verified")
 """The implementation statuses whose requirements the constrained components satisfy; a
 requirement of any other status is allocated to them."""
@@ -532,6 +534,59 @@ def test_every_requirement_and_use_case_of_the_model_is_an_item_of_the_spec(mode
     )
 
 
+def test_every_persona_agent_and_design_consideration_of_the_model_is_an_item_of_the_spec(
+    model, spec
+):
+    def name(reference):
+        return model.index.get(reference["@id"], {}).get("declaredName")
+
+    found: Counter[tuple[str, str | None]] = Counter()
+    for element in model.elements:
+        kinds = [
+            *(
+                name(model.get(subclassification)["superclassifier"])
+                for subclassification in element.get("ownedSubclassification", [])
+                if element["@type"] == "PartDefinition"
+            ),
+            *(
+                name(definition)
+                for definition in element.get("itemDefinition", [])
+                if element["@type"] == "ItemUsage"
+            ),
+        ]
+        for kind in kinds:
+            if kind in ("Persona", "Agent", "DesignConsideration"):
+                found[(kind, element.get("declaredShortName"))] += 1
+    assert found == Counter(
+        [("Persona", item.identifier) for item in spec.items["Personas"]]
+        + [("Agent", item.identifier) for item in spec.items["Agents"]]
+        + [("DesignConsideration", item.identifier) for item in spec.items["Design Considerations"]]
+    )
+
+
+def test_no_element_outside_the_specification_annotates_an_element_in_it(model):
+    inside = {
+        model.named(qualified_name)["@id"]
+        for qualified_name in ("WeftRequirements", "WeftSpecification")
+    }
+    grown = True
+    while grown:
+        owned = {
+            element["@id"]
+            for element in model.elements
+            if element.get("owner") and element["owner"]["@id"] in inside
+        }
+        grown = not owned <= inside
+        inside |= owned
+    outside = [
+        element["@id"]
+        for element in model.elements
+        if element["@id"] not in inside
+        and any(annotated["@id"] in inside for annotated in element.get("annotatedElement", []))
+    ]
+    assert outside == [], "an annotation outside the packages of the specification"
+
+
 @pytest.mark.parametrize("enumeration", sorted(ENUMERATIONS))
 def test_an_enumeration_of_the_specification_concepts_holds_the_values_of_the_notation(
     model, enumeration
@@ -586,6 +641,11 @@ def test_the_requirements_are_the_items_of_the_spec_with_their_text_and_annotati
             f"the acceptance texts of {identifier} in {REQUIREMENTS_FILE} differ from the item's"
         )
         assert len(model.texts(requirement)) == len(item.values("acceptance")), identifier
+        if "TraceLinks" in model.metadata_names(requirement):
+            assert set(model.metadata(requirement, "TraceLinks")) <= TRACE_KEYS, (
+                f"@TraceLinks of {identifier} in {REQUIREMENTS_FILE} binds another feature than "
+                f"{sorted(TRACE_KEYS)}"
+            )
 
 
 def test_a_text_that_holds_a_comment_delimiter_is_carried_unchanged(model, spec):
