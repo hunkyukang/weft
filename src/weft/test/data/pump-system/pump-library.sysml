@@ -8,10 +8,10 @@ library package PumpLibrary {
 	private import ScalarValues::*;
 	private import WeftProfile::*;
 
-	#Interface port def PowerPort;
-	#Interface interface def DataLink;
+	#Interface port def <'IF-PWR'> PowerPort;
+	#Interface interface def <'IF-DATA'> DataLink;
 
-	#Process action def MonitorPressure {
+	#Process action def <'PRC-MON'> MonitorPressure {
 		in pressureReading : Real;
 		out alarm : Boolean;
 	}
@@ -22,7 +22,7 @@ library package PumpLibrary {
 	// profile's.
 	attribute thirdPartyBinary : BearerKind;
 
-	part def PumpSystem {
+	part def <'DEF-SYS'> PumpSystem {
 		@Component { bearer = material; }
 
 		part <'CMP-PUMP'> pump : Pump;
@@ -36,34 +36,34 @@ library package PumpLibrary {
 		perform action monitor : MonitorPressure;
 	}
 
-	part def Pump {
+	part def <'DEF-PUMP'> Pump {
 		@Component { bearer = material; }
 		port powerPort : PowerPort;
 	}
 
-	part def Controller {
+	part def <'DEF-CTRL'> Controller {
 		@Component { bearer = information; }
 		interface dataPort : DataLink;
 	}
 
-	part def PressureSensor {
+	part def <'DEF-SENS'> PressureSensor {
 		@Component { bearer = material; }
 	}
 
-	part def Enclosure {
+	part def <'DEF-ENCL'> Enclosure {
 		@Component { bearer = material; }
 	}
 
 	// A two-valued bearer (decision 0005: "an element with more than one
 	// value gets the alignment axioms of each value; firmware shipped on a
 	// chip is one element with bearer = (material, information)").
-	part def EmbeddedController {
+	part def <'DEF-EMBD'> EmbeddedController {
 		@Component { bearer = (material, information); }
 	}
 
 	// A component whose bearer is the project-declared value above, not
 	// one of the profile's two.
-	part def ThirdPartyModule {
+	part def <'DEF-3RD'> ThirdPartyModule {
 		@Component { bearer = thirdPartyBinary; }
 	}
 
@@ -72,7 +72,7 @@ library package PumpLibrary {
 	// DataLink specification. `individual` selects the realized-connection
 	// reading; the specialization (`:>`) is the object-property link the
 	// derivation emits to the specification class (AGENTS.md rule 5).
-	#Interface individual interface def ControllerSensorLink :> DataLink;
+	#Interface individual interface def <'IF-CSL'> ControllerSensorLink :> DataLink;
 
 	requirement def MaxPressureDef {
 		doc /* The system shall limit sustained pressure to 10 bar. */

@@ -197,17 +197,18 @@ def run_report(arguments: argparse.Namespace) -> str:
                 )
     dataset = build_holons(configuration, versions, sources)
     base = configuration.project_base()
-    rendered = report(dataset, base, ref)
+    keys = configuration.key_bases
+    rendered = report(dataset, base, ref, keys)
     if base_ref is None:
         if arguments.json:
             return json.dumps({"report": as_data(rendered)}, indent=2)
-        return render_report(rendered)
-    comparison = compare(report(dataset, base, base_ref), rendered)
+        return render_report(rendered, keys)
+    comparison = compare(report(dataset, base, base_ref, keys), rendered)
     if arguments.json:
         return json.dumps(
             {"report": as_data(rendered), "comparison": as_data(comparison)}, indent=2
         )
-    return render_report(rendered) + "\n" + render_comparison(comparison)
+    return render_report(rendered, keys) + "\n" + render_comparison(comparison)
 
 
 def one_line(message: str) -> str:
@@ -264,14 +265,16 @@ def run_sync(arguments: argparse.Namespace) -> str:
     Raises:
         CommandError: ``--root`` is not in a git working tree, or no such
             table names a path.
-        weft.configuration.ConfigurationError: The configuration is invalid or
-            sets no ``issue`` key-kind base.
+        weft.configuration.ConfigurationError: The configuration is invalid,
+            sets no ``issue`` key-kind base, or pairs two issue snapshots with
+            one ref, which ``weft.holons.configured_sources`` refuses.
         weft.issues.SyncError: The ``issue`` key-kind base names no repository
             on github.com, or GitHub cannot be read.
         OSError: A configuration file cannot be read, or a snapshot cannot be written.
     """
     from weft import issues
     from weft.adapters import ISSUE_KIND
+    from weft.holons import refuse_two_issue_snapshots
     from weft.refs import RefError, top_level
 
     libraries = [profile.CONFIGURATION] if arguments.profile else []
@@ -288,6 +291,11 @@ def run_sync(arguments: argparse.Namespace) -> str:
             f"{arguments.configuration} names no snapshot to write: no [source.<name>] table "
             f'has adapter = "{ISSUES_ADAPTER}" and no "at"'
         )
+    refuse_two_issue_snapshots(
+        (source, ref)
+        for source in configuration.sources
+        if (ref := configuration.recorded_ref(source)) is not None
+    )
     try:
         top = top_level(arguments.root)
     except RefError as error:
