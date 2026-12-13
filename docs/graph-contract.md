@@ -1,6 +1,6 @@
 # Graph contract
 
-Status: draft. Every section describes the `weft` package (`weft.configuration`, `weft.toolkit`, `weft.normative`, `weft.ontology`, `weft.profile`, `weft.projection`, `weft.adapters`, `weft.refs`, `weft.versions`, `weft.sources`, `weft.holons`, `weft.intent`, `weft.runner`). The section on holon access declarations states how the package writes a sealed portal and a suspended template; no holon the package builds carries a sealed portal yet.
+Status: draft. Every section describes the `weft` package (`weft.configuration`, `weft.toolkit`, `weft.normative`, `weft.ontology`, `weft.profile`, `weft.projection`, `weft.adapters`, `weft.refs`, `weft.versions`, `weft.settings`, `weft.sources`, `weft.holons`, `weft.intent`, `weft.runner`). The section on holon access declarations states how the package writes a sealed portal and a suspended template; no holon the package builds carries a sealed portal yet.
 
 This document states what Weft emits from a model: the IRIs it mints, the triples it derives, and the range of each property. Every change to it is a data migration for every user (AGENTS.md rule 3).
 
@@ -57,6 +57,14 @@ A project's file can also name the intents the model offers (decision 0010, Inte
 ```toml
 [intent.verification-task]
 closed = ["dictionary-fa2fe56"]
+```
+
+A project's file can also state which files hold the model and whether the model uses the profile (decision 0021). The `[model]` table's `sources` key is a list of patterns that select the model's source files, each relative to the project's root directory and refused as a `shapes` pattern is. Its `profile` key is a boolean, `false` when absent, and `true` derives the model with `WeftProfile` and reads the base in `weft.profile.CONFIGURATION`. Both keys are optional. The table belongs in the file that holds the `[project]` table. A command-line option overrides a key (`weft.settings.Selection`), and `weft.versions.derive_refs` derives each recorded ref with the table of the `weft.toml` at the ref's commit, or with the working tree's table when that commit holds no `weft.toml` or its file holds no `[model]` table.
+
+```toml
+[model]
+sources = ["*.sysml", "parts/*.sysml"]
+profile = true
 ```
 
 A base is an absolute IRI that ends in `/` or `#`. A one-letter scheme is refused as a Windows drive letter, and an `http` or `https` base needs a host. Weft has no default base (decision 0009, AGENTS.md rule 4). A derivation that needs a base the configuration does not set fails, and its error names the setting (`project.base`, `library-package."PumpLibrary".base`, or `key-kind."issue".base`). A file is refused when it holds a table or key outside this format, sets the project's base a second time, or gives one library package or one key kind two different bases. A file is also refused when its repository is not an absolute IRI, a tag has no `commit` or one that is not a full lowercase hash of 40 or 64 hexadecimal digits, a `current` value is not a boolean, a ref's name is not one git creates, refs are recorded or source holons or intents named in a file without a `[project]` table, or refs are recorded and not exactly one is marked current; the error names the setting (`tag."baseline-1".commit`, `branch."main~1"`). A file is refused, and the error names the setting (`source."results".at`), when a source table holds a key outside this format or names another adapter; when a path is empty, begins with `/`, holds a backslash, or has an empty, `.`, or `..` segment; when a shape pattern holds `**`; when a dictionary or test inventory names no ref, a ref whose name git does not create, or a `tested-commit`; when a test report names a ref or lacks `at` or `tested-commit`; or when an `at` or `tested-commit` is not a full lowercase hash. A file is refused, and the error names the setting (`intent."verification-task".closed`), when an intent table holds a key other than `closed`, or when `closed` is not a list of names or names a recorded ref or a name no source table of the file names. `weft.holons.build_holons` refuses an intent Weft does not ship and a `closed` entry that names a source holon whose adapter the intent does not read. Spike 1's `spike/namespace.toml` held several projects in one file and carried the minting patterns as keys; neither is part of this format, and the patterns are fixed by the next section.
@@ -349,7 +357,14 @@ The run's provenance record is the working holon's context graph, as holonic wri
 
 ## Versioning of the contract
 
-The contract carries its own version, and a change to emitted triples increments it regardless of the package version (AGENTS.md rule 3). After 0.12.0, a change that is not additive increments the minor version, and an additive change increments the patch version; decision 0020 defines additive. Each "Changes from" entry states which kind the increment is. Earlier versions incremented the minor version for every change. Version: **0.13.1**. Version 0.2.0 was the first version the package implements. The contract covers the configuration format, the IRI minting rules, the toolkit-JSON-to-RDF mapping, the trace links, the ordered-property representation, the library package export, the projection vocabulary, the adapters, the holons, and the intents. Shape derivation (`spike/shapes/`) is not yet covered.
+The contract carries its own version, and a change to emitted triples increments it regardless of the package version (AGENTS.md rule 3). After 0.12.0, a change that is not additive increments the minor version, and an additive change increments the patch version; decision 0020 defines additive. Each "Changes from" entry states which kind the increment is. Earlier versions incremented the minor version for every change. Version: **0.13.2**. Version 0.2.0 was the first version the package implements. The contract covers the configuration format, the IRI minting rules, the toolkit-JSON-to-RDF mapping, the trace links, the ordered-property representation, the library package export, the projection vocabulary, the adapters, the holons, and the intents. Shape derivation (`spike/shapes/`) is not yet covered.
+
+Changes from 0.13.1 (additive):
+
+- The configuration format gains the `[model]` table, with the keys `sources` and `profile` (Configuration; decision 0021).
+- The increment is additive (decision 0020): a file without the table is read as before, and no IRI and no emitted triple changes. `weft.versions.derive_version` and `weft.versions.derive_versions` take the source patterns and the packaged library packages from their caller as before, and the new `weft.versions.derive_ref` and `weft.versions.derive_refs` settle them from the table. For a configuration without the table and the same patterns and profile use on the command line, `derive_refs` gives the versions `derive_versions` gave.
+- A Weft that implements 0.13.1 or earlier refuses a file that holds the table (`unknown tables ['model']`).
+- `weft.configuration.parse_configuration` reports every problem of a file in one `ConfigurationError`, one per line of its message. A file with one problem gives the message it gave before.
 
 Changes from 0.13.0 (additive):
 
