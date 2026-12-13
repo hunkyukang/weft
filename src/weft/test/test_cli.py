@@ -286,6 +286,61 @@ def test_library_install_fills_the_per_user_directory_and_prints_it(project, mon
     assert capsys.readouterr().out == f"{installed}\n"
 
 
+def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(
+    project, library, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    (project / "pump.sysml").write_text(
+        "package A {\n\trequirement <'R-A'> mass;\n}\n", encoding="utf-8"
+    )
+    (project / "drafts").mkdir()
+    (project / "drafts" / "b.sysml").write_text(
+        "package Draft {\n\trequirement <'R-DRAFT'> rejected;\n}\n", encoding="utf-8"
+    )
+    stated = (
+        f'[project]\nbase = "{BASE}"\nrepository = "{REPOSITORY}"\n\n'
+        "[branch.main]\ncurrent = true\n"
+    )
+    configuration = project / "weft.toml"
+    configuration.write_text(stated, encoding="utf-8")
+    commit(project)
+    tagged = git(project, "rev-parse", "HEAD")
+    git(project, "tag", "v1")
+    stated += f'\n[tag.v1]\ncommit = "{tagged}"\n'
+    configuration.write_text(stated + '\n[model]\nsources = ["*.sysml"]\n', encoding="utf-8")
+    commit(project, "Record v1 and state the sources")
+    head = git(project, "rev-parse", "HEAD")
+
+    def header(*arguments):
+        assert main(["report", "v1", *arguments]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        return lines[2], any(line.startswith("| R-DRAFT ") for line in lines)
+
+    blob = git(project, "hash-object", "weft.toml")
+    assert header() == (
+        f"Commit `{tagged}`. The `[model]` settings were read from the working tree's "
+        f"`weft.toml`, object id `{blob}`, as `HEAD` (`{head}`) holds it. Source holons: none.",
+        False,
+    )
+    assert header("--compare", "main") == header()
+    assert main(["report", "main"]) == 0
+    assert capsys.readouterr().out.splitlines()[2] == f"Commit `{head}`. Source holons: none."
+    assert header("--sources", "*.sysml", "--no-profile") == (
+        f"Commit `{tagged}`. Source holons: none.",
+        False,
+    )
+    configuration.write_text(
+        stated + '\n[model]\nsources = ["*.sysml", "drafts/*.sysml"]\n', encoding="utf-8"
+    )
+    blob = git(project, "hash-object", "weft.toml")
+    assert header() == (
+        f"Commit `{tagged}`. The `[model]` settings were read from the working tree's "
+        f"`weft.toml`, object id `{blob}`, which `HEAD` (`{head}`) does not hold. "
+        "Source holons: none.",
+        True,
+    )
+
+
 DOCUMENTS = ("README.md", "queries/README.md")
 SHELL_BLOCK = re.compile(r"^```(?:sh|console)\n(.*?)^```", re.MULTILINE | re.DOTALL)
 

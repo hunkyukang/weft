@@ -599,6 +599,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_settings.py::test_each_ref_is_derived_with_the_model_table_of_its_own_commit
   - verifiedBy: src/weft/test/test_settings.py::test_an_option_applies_to_every_ref
   - verifiedBy: src/weft/test/test_settings.py::test_a_commit_without_a_model_table_takes_the_working_trees
+  - verifiedBy: src/weft/test/test_settings.py::test_a_ref_that_takes_the_working_trees_model_table_records_that_file
   - verifiedBy: src/weft/test/test_cli.py::test_an_option_overrides_the_model_table
   - verifiedBy: src/weft/test/test_service.py::test_a_project_without_options_reads_its_sources_from_the_model_table
   - verifiedBy: src/weft/test/test_service.py::test_validate_reads_a_ref_with_the_model_table_of_its_commit
