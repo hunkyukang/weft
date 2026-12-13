@@ -1,5 +1,6 @@
 """The issue synchronization and the issue adapter (docs/SPEC.md R5.4)."""
 
+import http.client
 import io
 import json
 import re
@@ -7,6 +8,7 @@ import shutil
 import urllib.error
 import urllib.request
 from email.message import Message
+from pathlib import Path
 
 import pytest
 from rdflib import OWL, RDF, RDFS, Literal, URIRef
@@ -141,6 +143,7 @@ def test_an_issue_base_that_names_no_repository_on_github_is_refused(base):
     ("page", "message"),
     [
         (Page(b"[]", '<https://example.org/next>; rel="next"'), "which is not under https://api"),
+        (Page(b"[]", f'<{FIRST_URL}>; rel="next"'), "which was already read"),
         (Page(b"<html>", None), "did not answer with JSON"),
         (Page(b'{"message": "Not Found"}', None), "did not answer with a list of issues"),
         (Page(b'["text"]', None), "in place of an issue"),
@@ -163,43 +166,83 @@ def test_the_token_is_github_token_then_gh_token():
     assert issues.token({}) is None
 
 
-def test_a_request_sends_the_token_and_reads_the_link_header(monkeypatch):
-    sent = []
+class Opener:
+    def __init__(self, answer):
+        self.answer = answer
+        self.sent = []
 
+    def open(self, request, timeout):
+        self.sent.append((request, timeout))
+        return self.answer(request)
+
+
+def test_a_request_sends_the_token_and_reads_the_link_header(monkeypatch):
     class Response(io.BytesIO):
         headers = {"Link": '<https://api.github.com/next>; rel="next"'}
 
-    def urlopen(request):
-        sent.append(request)
-        return Response(b"[]")
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    opener = Opener(lambda request: Response(b"[]"))
+    handlers = []
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda *given: handlers.append(given) or opener
+    )
     assert issues.request_page(FIRST_URL, "secret") == Page(
         b"[]", '<https://api.github.com/next>; rel="next"'
     )
     assert issues.request_page(FIRST_URL, None).body == b"[]"
-    assert sent[0].full_url == FIRST_URL
-    assert sent[0].get_header("Authorization") == "Bearer secret"
-    assert sent[1].get_header("Authorization") is None
-    assert sent[1].get_header("Accept") == "application/vnd.github+json"
+    assert handlers == [(issues.ApiRedirects,)] * 2
+    (first, timeout), (second, _) = opener.sent
+    assert timeout == issues.TIMEOUT_SECONDS
+    assert first.full_url == FIRST_URL
+    assert first.get_header("Authorization") == "Bearer secret"
+    assert second.get_header("Authorization") is None
+    assert second.get_header("Accept") == "application/vnd.github+json"
 
 
-def test_a_request_github_refuses_or_that_cannot_be_made_fails(monkeypatch):
-    def refused(request):
-        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
+def test_a_redirect_is_followed_only_under_githubs_rest_api():
+    request = urllib.request.Request(FIRST_URL, headers={"Authorization": "Bearer secret"})
+    moved = "https://api.github.com/repositories/1/issues?state=all&per_page=100"
+    followed = issues.ApiRedirects().redirect_request(request, None, 301, "Moved", {}, moved)
+    assert followed is not None
+    assert followed.full_url == moved
+    for elsewhere in ("http://evil.example/x", "https://api.github.com.evil.example/x"):
+        with pytest.raises(SyncError, match=rf"redirected {re.escape(FIRST_URL)} to {elsewhere}"):
+            issues.ApiRedirects().redirect_request(request, None, 302, "Found", {}, elsewhere)
 
-    monkeypatch.setattr(urllib.request, "urlopen", refused)
-    with pytest.raises(SyncError, match="GitHub answered 404 Not Found for .*; set GITHUB_TOKEN"):
-        issues.request_page(FIRST_URL, None)
-    with pytest.raises(SyncError, match=r"GitHub answered 404 Not Found for \S+$"):
-        issues.request_page(FIRST_URL, "secret")
 
-    def unreachable(request):
-        raise urllib.error.URLError("no route")
+def raising(error):
+    def answer(request):
+        raise error(request) if callable(error) else error
 
-    monkeypatch.setattr(urllib.request, "urlopen", unreachable)
-    with pytest.raises(SyncError, match="cannot be read: no route"):
-        issues.request_page(FIRST_URL, None)
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("error", "token", "message"),
+    [
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url, 404, "Not Found", Message(), None
+            ),
+            None,
+            "GitHub answered 404 Not Found for .*; set GITHUB_TOKEN",
+        ),
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url, 404, "Not Found", Message(), None
+            ),
+            "secret",
+            r"GitHub answered 404 Not Found for \S+$",
+        ),
+        (urllib.error.URLError("no route"), None, "cannot be read: no route"),
+        (TimeoutError("timed out"), None, "cannot be read: timed out"),
+        (http.client.IncompleteRead(b"["), None, r"cannot be read: IncompleteRead\(1 bytes read\)"),
+        (http.client.InvalidURL("nonnumeric port"), None, "cannot be read: nonnumeric port"),
+    ],
+)
+def test_a_request_github_refuses_or_that_cannot_be_made_fails(monkeypatch, error, token, message):
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *given: Opener(raising(error)))
+    with pytest.raises(SyncError, match=message):
+        issues.request_page(FIRST_URL, token)
 
 
 def test_an_issue_is_minted_as_the_target_of_its_key_with_its_state():
@@ -352,6 +395,27 @@ def test_weft_sync_issues_writes_the_snapshot_the_configuration_names(
     read = read_issues(top / "data" / "issues.csv", read_configuration(project / "weft.toml"))
     assert (read.synchronized_at, read.synchronized_from) == (time, BASE)
     assert len(set(read.graph.subjects(RDF.type, ISSUE.Issue))) == 3
+
+
+def test_a_snapshot_that_cannot_be_written_whole_keeps_its_earlier_content(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES)
+    target = top / "data" / "issues.csv"
+    target.parent.mkdir()
+    target.write_text("earlier", encoding="utf-8")
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, []))
+    write_text = Path.write_text
+
+    def interrupted(path, text, **keywords):
+        write_text(path, text[:20], **keywords)
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", interrupted)
+    assert main(sync_arguments(project)) == 1
+    assert "No space left on device" in capsys.readouterr().err
+    assert [path.name for path in target.parent.iterdir()] == ["issues.csv"]
+    assert target.read_text(encoding="utf-8") == "earlier"
 
 
 def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_an_issue_base_on_github(

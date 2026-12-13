@@ -10,6 +10,7 @@ read the snapshot, never call this module, and make no network request.
 from __future__ import annotations
 
 import csv
+import http.client
 import io
 import json
 import re
@@ -36,6 +37,8 @@ API = "https://api.github.com/"
 """The base of GitHub's REST API, under which every request of a synchronization is made."""
 
 PAGE_SIZE = 100
+TIMEOUT_SECONDS = 30
+"""How long one request waits for GitHub before it fails."""
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;[^,]*\brel="next"')
 TOKEN_VARIABLES = ("GITHUB_TOKEN", "GH_TOKEN")
 """The environment variables that hold a GitHub token, in order of preference."""
@@ -97,6 +100,24 @@ def repository(issue_base: str) -> tuple[str, str]:
     return named[1], named[2]
 
 
+class ApiRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect to a URL under :data:`API` and refuses any other."""
+
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        """Return the request ``urllib`` makes of ``newurl``.
+
+        Raises:
+            SyncError: ``newurl`` is not under :data:`API`.
+        """
+        if not newurl.startswith(API):
+            raise SyncError(
+                f"GitHub redirected {req.full_url} to {newurl}, which is not under {API}"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def request_page(url: str, token: str | None) -> Page:
     """Request ``url`` from GitHub's REST API.
 
@@ -104,7 +125,9 @@ def request_page(url: str, token: str | None) -> Page:
     against the system's certificate authorities, as ``urllib`` does by default.
 
     Raises:
-        SyncError: The request fails, or the response's status is not 200.
+        SyncError: The request fails or gets no answer within
+            :data:`TIMEOUT_SECONDS`, the response's status is not 200, or the
+            response redirects to a URL outside GitHub's REST API.
     """
     headers = {
         "Accept": "application/vnd.github+json",
@@ -113,8 +136,11 @@ def request_page(url: str, token: str | None) -> Page:
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    opener = urllib.request.build_opener(ApiRedirects)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as response:
+        with opener.open(
+            urllib.request.Request(url, headers=headers), timeout=TIMEOUT_SECONDS
+        ) as response:
             return Page(response.read(), response.headers.get("Link"))
     except urllib.error.HTTPError as error:
         hint = (
@@ -123,7 +149,7 @@ def request_page(url: str, token: str | None) -> Page:
             else ""
         )
         raise SyncError(f"GitHub answered {error.code} {error.reason} for {url}{hint}") from error
-    except (urllib.error.URLError, OSError) as error:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         raise SyncError(f"{url} cannot be read: {getattr(error, 'reason', error)}") from error
 
 
@@ -185,12 +211,14 @@ def read_issues(
     Raises:
         SyncError: ``issue_base`` names no repository on github.com, a request fails, a
             response is not a JSON list of issues, or a response names a next
-            page outside GitHub's REST API.
+            page outside GitHub's REST API or one already read.
     """
     _, path = repository(issue_base)
     url: str | None = f"{API}repos/{path}/issues?state=all&per_page={PAGE_SIZE}"
     found: dict[int, Issue] = {}
+    requested: set[str] = set()
     while url is not None:
+        requested.add(url)
         page = (fetch or request_page)(url, token)
         try:
             records = json.loads(page.body)
@@ -205,6 +233,8 @@ def read_issues(
         url = None if following is None else following[1]
         if url is not None and not url.startswith(API):
             raise SyncError(f"GitHub named the next page {url}, which is not under {API}")
+        if url in requested:
+            raise SyncError(f"GitHub named the next page {url}, which was already read")
     return tuple(found[number] for number in sorted(found))
 
 

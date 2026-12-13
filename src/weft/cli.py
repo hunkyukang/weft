@@ -258,7 +258,8 @@ def run_sync(arguments: argparse.Namespace) -> str:
 
     The snapshot goes to the path, from the top level of the repository, of
     each ``[source.<name>]`` table of the file ``--configuration`` names whose
-    adapter is ``issues`` and that names no ``at`` commit.
+    adapter is ``issues`` and that names no ``at`` commit. A file that cannot
+    be written whole keeps its earlier content.
 
     Raises:
         CommandError: ``--root`` is not in a git working tree, or no such
@@ -299,7 +300,12 @@ def run_sync(arguments: argparse.Namespace) -> str:
     for path in paths:
         target = top.joinpath(*path.split("/"))
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(snapshot, encoding="utf-8", newline="")
+        partial = target.with_name(f".{target.name}.partial")
+        try:
+            partial.write_text(snapshot, encoding="utf-8", newline="")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
     return (
         f"Wrote the state of {len(found)} issues of {repository} at {synchronized_at} "
         f"to {', '.join(paths)}"
