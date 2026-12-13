@@ -6,8 +6,9 @@ source holon the model holon pairs with that ref by ``mdl:resolvedAgainst``,
 and runs the SELECT queries in ``src/weft/queries/`` over the union of those
 graphs (R8.1, R8.2, DN7). It reads no normative graph. A source holon with no
 pairing, such as a test report, is not read. A report reads graphs and emits
-no triple. ``queries/README.md`` states each column, each component column,
-and each gap kind.
+no triple. ``COLUMNS``, ``COMPONENT_COLUMNS``, and ``GAP_KINDS`` name each
+column, each component column, and each gap kind, and the header of each
+query file states what the query selects.
 
 The gaps about requirements and components are computed from the rows and
 the component sections, so a gap and the row or section it is about agree.
