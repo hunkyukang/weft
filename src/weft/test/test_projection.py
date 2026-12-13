@@ -39,6 +39,7 @@ WEFT_NAMESPACES = (
     str(vocabulary.SHAPES),
     str(vocabulary.DICTIONARY),
     str(vocabulary.TEST),
+    str(vocabulary.ISSUE),
     str(vocabulary.MODEL),
     vocabulary.PROFILE_BASE,
 )
