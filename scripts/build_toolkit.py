@@ -145,7 +145,7 @@ def permitted(expression: str) -> bool:
     ]
     try:
         return bool(terms) and bool(eval(" ".join(terms), {"__builtins__": {}}))
-    except SyntaxError:
+    except (SyntaxError, TypeError):
         return False
 
 

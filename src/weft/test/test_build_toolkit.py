@@ -416,6 +416,8 @@ def test_a_label_that_is_not_a_local_version_label_is_refused(build):
         ("(MIT OR Apache-2.0) AND MPL-2.0", False),
         ("Apache-2.0 WITH Classpath-exception-2.0", False),
         ("MIT OR", False),
+        ("(MIT)(GPL-3.0-only)", False),
+        ("MIT (GPL-3.0-only)", False),
         ("", False),
     ],
 )
