@@ -709,6 +709,23 @@ def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
     assert {gap["kind"] for gap in data["gaps"]} == {*FIXTURE_GAPS, *FIXTURE_ISSUE_GAPS}
 
 
+def test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration(
+    library, tmp_path, capsys
+):
+    directory = gap_repository(tmp_path)
+    write_inventory(directory)
+    git(directory, "add", "tests.csv")
+    git(directory, "commit", "-q", "-m", "Add a test inventory")
+    paired_inventory(directory)
+    assert main(report_arguments(directory, library)) == 0
+    assert "Source holons: none." in capsys.readouterr().out
+    git(directory, "rm", "-q", "--cached", CONFIGURATION_FILE)
+    git(directory, "commit", "-q", "-m", "Untrack the configuration")
+    git(directory, "add", CONFIGURATION_FILE)
+    assert main(report_arguments(directory, library)) == 0
+    assert "Source holons: inventory." in capsys.readouterr().out
+
+
 def test_an_issue_snapshot_is_minted_with_the_bases_of_its_refs_configuration(
     library, tmp_path, capsys
 ):
@@ -751,23 +768,6 @@ def test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref(library, tm
         "refs/heads/main; a ref pairs with one issue snapshot, so that a report shows one "
         "state of an issue\n"
     )
-
-
-def test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration(
-    library, tmp_path, capsys
-):
-    directory = gap_repository(tmp_path)
-    write_inventory(directory)
-    git(directory, "add", "tests.csv")
-    git(directory, "commit", "-q", "-m", "Add a test inventory")
-    paired_inventory(directory)
-    assert main(report_arguments(directory, library)) == 0
-    assert "Source holons: none." in capsys.readouterr().out
-    git(directory, "rm", "-q", "--cached", CONFIGURATION_FILE)
-    git(directory, "commit", "-q", "-m", "Untrack the configuration")
-    git(directory, "add", CONFIGURATION_FILE)
-    assert main(report_arguments(directory, library)) == 0
-    assert "Source holons: inventory." in capsys.readouterr().out
 
 
 def test_weft_report_fails_on_a_source_file_it_cannot_read(library, tmp_path, capsys):

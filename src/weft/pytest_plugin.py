@@ -89,12 +89,14 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     """Write the inventory of the collected tests, by identifier.
 
     Nothing is written when a file failed to collect or pytest stopped the
-    collection, as it does for an argument that names no file.
+    collection, as it does for an argument that names no file. A
+    ``requirement`` marker takes its identifiers as positional arguments, and
+    one with a keyword argument is a usage error as well.
 
     Raises:
-        pytest.UsageError: A ``requirement`` marker has a keyword argument, an
-            argument that is not a string, or one that holds ``;``, which
-            separates the identifiers of a row.
+        pytest.UsageError: A ``requirement`` marker has an argument that is
+            not a string, or one that holds ``;``, which separates the
+            identifiers of a row.
     """
     target = session.config.getoption("weft_inventory")
     if not target or hasattr(session.config, "workerinput"):
