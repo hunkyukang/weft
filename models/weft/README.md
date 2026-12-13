@@ -36,7 +36,7 @@ Every file is maintained by hand. A script outside the repository wrote the firs
 | `implementation:` | 52 | `implementation` of `@SpecItem`, an `ImplementationKind`; it also selects `satisfy` or `allocate` | Normative graph; the report through the claim |
 | `constrains:` | 52 annotations, 69 names | `constrains` of `@SpecItem`, the names as written; one `satisfy` claim or allocation for each name | Report (Satisfied by, Components) for `satisfy` |
 | `acceptance:` on a requirement | 81 | `comment acceptance1`, `acceptance2`, ... in the requirement; a `String` attribute of the same name when the text holds `*/` or `/*` | Normative graph only |
-| `verifiedBy:` | 240 | `validatedBy` of `@TraceLinks`, one key `test:<pytest node id>` for each | Report (Tests) |
+| `verifiedBy:` | 251 | `validatedBy` of `@TraceLinks`, one key `test:<pytest node id>` for each | Report (Tests) |
 | Design considerations: identifier and text | 9 | `item <'DN1'> : DesignConsideration` with the text as `doc` | Normative graph only |
 | User stories: identifier, text, `role:`, `benefit:`, `acceptance:` | 3 | `use case <'US1'>` with the text as `doc`, `actor role` typed by the persona, `comment benefit`, `comment acceptance1` | Normative graph only |
 | Personas: identifier, text, `prefLabel:`, `altLabel:` | 3 | `part def <'P1'> :> Persona` with the text as `doc` and `@Labels` | Normative graph only |
@@ -133,6 +133,7 @@ The enumeration `Command` lists the subcommands of `weft.cli.COMMANDS`, and `Mcp
 - A component's `bearer` is not `information`.
 - A module has no part definition and is not excluded with a reason, a part usage typed by a module definition is owned by another component than the table above names, or `src/weft/__init__.py` holds anything other than its docstring, imports, and names bound to literal values.
 - Two elements declare one short name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)).
+- The report's matrix has no row that starts with a requirement's identifier and text, or a test of the requirement is not a link from its key in that row.
 - The gap analysis lists anything other than the requirements that are not built, those with no test, those with no issue, and the components that satisfy nothing.
 
 The tests do not check the following, which are checked by review.

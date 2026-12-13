@@ -23,7 +23,7 @@ from weft.cli import COMMANDS
 from weft.configuration import CONFIGURATION_FILE, read_configuration
 from weft.normative import derive, element_iris, resolve_key, string_values, value_expression
 from weft.projection import project
-from weft.report import GAP_KINDS, Report, analyze, render_report
+from weft.report import GAP_KINDS, MARKUP, Report, analyze, markdown_cell, render_report
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._model import WEFT, model_sources
 from weft.vocabulary import OSLC_QM, OSLC_RM, PROFILE_PROPERTY
@@ -352,7 +352,7 @@ def analysis(exported, graph, configuration):
         element_iris(exported.elements, configuration),
         configuration.project_base(),
     )
-    return analyze(projection.graph + projection.report)
+    return analyze(projection.graph + projection.report, configuration.key_bases)
 
 
 def requirement_iri(configuration, identifier):
@@ -884,11 +884,19 @@ def test_each_components_verification_case_verifies_its_tested_requirements_with
     )
 
 
-def test_the_report_renders_a_row_for_each_of_the_52_requirements(analysis, spec):
+def test_the_report_renders_a_row_for_each_of_the_52_requirements(analysis, configuration, spec):
     assert len(analysis.rows) == 52
-    rendered = render_report(Report("refs/heads/main", "", (), *analysis))
+    rendered = render_report(
+        Report("refs/heads/main", "", (), *analysis), configuration.key_bases
+    ).split("\n")
     for identifier, item in spec.requirements().items():
-        assert f"| {identifier} | none | {' '.join(item.text.split())} |" in rendered, identifier
+        text = " ".join(item.text.split())
+        start = f"| {markdown_cell([identifier])} | {markdown_cell([text])} |"
+        (row,) = [line for line in rendered if line.startswith(start)]
+        for test in item.values("verifiedBy"):
+            (iri,) = key_iris(configuration, "test", [test])
+            key = MARKUP.sub(r"\\\g<0>", f"test:{test}")
+            assert f"[{key}]({iri})" in row, f"the test {test} of {identifier} is not a link"
 
 
 def test_the_gaps_follow_each_requirements_implementation_status_tests_and_issues(analysis, spec):
