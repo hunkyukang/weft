@@ -14,6 +14,7 @@ import http.client
 import io
 import json
 import re
+import unicodedata
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
@@ -132,9 +133,9 @@ def snapshot_time(moment: datetime) -> str:
 def refusal(error: urllib.error.HTTPError) -> str:
     """Return what GitHub says of a request it refused, to follow the status in an error.
 
-    The text holds the ``message`` of the response's JSON body when it is one
-    line of at most :data:`MESSAGE_LENGTH` characters, and the time the rate
-    limit resets when the response says that no request remains.
+    The text holds the ``message`` of the response's JSON body when it is at
+    most :data:`MESSAGE_LENGTH` characters and holds no control character, and the
+    time the rate limit resets when the response says that no request remains.
     """
     try:
         answer = json.loads(error.read())
@@ -144,7 +145,7 @@ def refusal(error: urllib.error.HTTPError) -> str:
     stated = ""
     if isinstance(message, str) and message.strip():
         text = message.strip()
-        if len(text) <= MESSAGE_LENGTH and "\n" not in text:
+        if len(text) <= MESSAGE_LENGTH and not any(unicodedata.category(c) == "Cc" for c in text):
             stated = f": {text}"
     reset = error.headers.get("X-RateLimit-Reset") or ""
     exhausted = error.headers.get("X-RateLimit-Remaining") == "0"

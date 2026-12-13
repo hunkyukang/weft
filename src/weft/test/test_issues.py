@@ -296,6 +296,17 @@ def raising(error):
         ),
         (
             lambda request: urllib.error.HTTPError(
+                request.full_url,
+                403,
+                "Forbidden",
+                Message(),
+                io.BytesIO(json.dumps({"message": "Bad\rcredentials\x1b[0m"}).encode()),
+            ),
+            "secret",
+            r"GitHub answered 403 Forbidden for \S+$",
+        ),
+        (
+            lambda request: urllib.error.HTTPError(
                 request.full_url, 429, "Too Many Requests", limited("0", "soon"), io.BytesIO(b"<")
             ),
             "secret",
