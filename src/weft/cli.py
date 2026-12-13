@@ -10,7 +10,7 @@ the MCP service on a project's checkout over standard input and output (decision
 0017); it needs the extra ``weft[mcp]``. Neither makes a network request.
 ``weft sync issues`` reads the state of the project's issues from GitHub and
 writes it as a snapshot file into the checkout (R5.4); it is a command that
-makes network requests.
+makes network requests, and validation and reports make none.
 """
 
 from __future__ import annotations
