@@ -105,6 +105,9 @@ PATCHES = {
     "0001-first.patch": ["crates/parser/tests/check.rs"],
 }
 DIST_INFO = "sysmlv2-0.13.0.dist-info"
+MIT_TEXT = b"Permission is hereby granted, free of charge,\nto any person"
+BSD_TEXT = b"Redistribution and use in source and binary forms, with or without modification"
+APACHE_TEXT = b"                              Apache License\n                        Version 2.0"
 
 
 class Build:
@@ -118,7 +121,7 @@ class Build:
         self.out = root / "wheelhouse"
         self.commands = []
         self.library = LIBRARY_PIN
-        self.crates = {("leftpad", "1.2.0"): ("MIT", {"LICENSE-MIT": b"MIT text"})}
+        self.crates = {("leftpad", "1.2.0"): ("MIT", {"LICENSE-MIT": MIT_TEXT})}
         self.sbom = True
         (root / "toolkit" / "patches").mkdir(parents=True)
         (root / "toolkit" / "pins.toml").write_text(
@@ -313,12 +316,12 @@ def test_the_built_wheel_carries_the_license_and_names_the_commit_and_each_patch
 def test_the_built_wheel_carries_each_crates_license_files(build):
     build.crates["sha1", "1.2.0"] = (
         "BSD-3-Clause",
-        {"LICENSE": b"BSD text", "README.md": b"readme"},
+        {"LICENSE": BSD_TEXT, "README.md": b"readme"},
     )
     assert build.main() == 0
     licenses = build.licenses()
-    assert licenses["third-party/leftpad-1.2.0/LICENSE-MIT"] == b"MIT text"
-    assert licenses["third-party/sha1-1.2.0/LICENSE"] == b"BSD text"
+    assert licenses["third-party/leftpad-1.2.0/LICENSE-MIT"] == MIT_TEXT
+    assert licenses["third-party/sha1-1.2.0/LICENSE"] == BSD_TEXT
     assert not any("README" in name or "sysmlv2-model" in name for name in licenses)
     index = licenses["THIRD-PARTY.txt"].decode("utf-8")
     assert "leftpad 1.2.0: MIT\n" in index
@@ -375,6 +378,39 @@ def test_a_crate_without_a_license_file_stops_the_build(build):
     with pytest.raises(SystemExit) as exit_info:
         build.main()
     assert "bare 1.2.0 has no license file" in str(exit_info.value.code)
+
+
+@pytest.mark.parametrize(
+    ("declared", "files"),
+    [
+        ("MIT", {"LICENSE-APACHE": APACHE_TEXT}),
+        ("MIT AND BSD-3-Clause", {"LICENSE": MIT_TEXT}),
+        ("MIT OR Apache-2.0", {"LICENSE": b"All rights reserved."}),
+    ],
+)
+def test_a_crate_whose_license_files_do_not_satisfy_its_declaration_stops_the_build(
+    build, declared, files
+):
+    build.crates["mismatch", "1.2.0"] = (declared, files)
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    assert "mismatch 1.2.0 declares the license" in str(exit_info.value.code)
+    assert "no permitted license that satisfies it" in str(exit_info.value.code)
+
+
+@pytest.mark.parametrize(
+    ("declared", "files"),
+    [
+        ("MIT OR Apache-2.0", {"LICENSE-APACHE": APACHE_TEXT}),
+        ("MIT AND BSD-3-Clause", {"LICENSE": MIT_TEXT + b"\n-----\n" + BSD_TEXT}),
+    ],
+)
+def test_a_crate_whose_license_files_satisfy_its_declaration_is_carried(build, declared, files):
+    build.crates["matching", "1.2.0"] = (declared, files)
+    assert build.main() == 0
+    assert set(files) == {
+        name.rpartition("/")[2] for name in build.licenses() if "matching-1.2.0" in name
+    }
 
 
 def test_a_wheel_without_an_sbom_stops_the_build(build):

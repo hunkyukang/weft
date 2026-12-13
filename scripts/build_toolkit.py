@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -55,16 +56,16 @@ REPOSITORY = "https://github.com/Open-MBEE/sysml-toolkit"
 LIBRARY_SUBMODULE = "spec-refs/SysML-v2-Release"
 LIBRARY_REPOSITORY = "https://github.com/Systems-Modeling/SysML-v2-Release"
 LIBRARY_DIRECTORY = "sysml.library"
-PERMITTED_LICENSES = frozenset(
-    {
-        "Apache-2.0",
-        "Apache-2.0 WITH LLVM-exception",
-        "BSD-3-Clause",
-        "MIT",
-        "Unicode-3.0",
-        "Unlicense",
-    }
-)
+LICENSE_TEXT = {
+    "Apache-2.0": "Apache License",
+    "Apache-2.0 WITH LLVM-exception": "LLVM Exceptions to the Apache 2.0 License",
+    "BSD-3-Clause": "Redistribution and use in source and binary forms",
+    "MIT": "Permission is hereby granted, free of charge",
+    "Unicode-3.0": "UNICODE LICENSE V3",
+    "Unlicense": "This is free and unencumbered software released into the public domain",
+}
+"""Each permitted license (AGENTS.md rule 13) with a phrase that identifies its text in a file."""
+PERMITTED_LICENSES = frozenset(LICENSE_TEXT)
 LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice|unlicense|copyright)", re.IGNORECASE)
 # r-efi is compiled only for UEFI targets, and its package holds no license file.
 WITHOUT_LICENSE_FILE = frozenset({"r-efi"})
@@ -136,15 +137,14 @@ def apply_patches(source: Path) -> list[Path]:
     return patches
 
 
-def permitted(expression: str) -> bool:
-    """Return whether an SPDX license expression is satisfied by ``PERMITTED_LICENSES`` alone."""
+def permitted(expression: str, licenses: frozenset[str] = PERMITTED_LICENSES) -> bool:
+    """Return whether an SPDX license expression is satisfied by ``licenses`` alone."""
     words = {"(": "(", ")": ")", "AND": "and", "OR": "or"}
-    terms = [
-        words.get(term, str(term in PERMITTED_LICENSES))
-        for term in LICENSE_TERM.findall(expression)
-    ]
+    terms = [words.get(term, str(term in licenses)) for term in LICENSE_TERM.findall(expression)]
     try:
-        return bool(terms) and bool(eval(" ".join(terms), {"__builtins__": {}}))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            return bool(terms) and bool(eval(" ".join(terms), {"__builtins__": {}}))
     except (SyntaxError, TypeError):
         return False
 
@@ -195,7 +195,8 @@ def third_party_notices(
 
     Raises:
         SystemExit: A crate's declared license is not permitted, cargo does not
-            know the crate, or its package holds no license file.
+            know the crate, or its package holds no license file with the text of
+            a permitted license that satisfies the declaration.
     """
     index = [
         "The extension module in this wheel is compiled from the crates listed below, which",
@@ -222,8 +223,22 @@ def third_party_notices(
         found = sorted(
             path for path in directory.iterdir() if path.is_file() and LICENSE_FILE.match(path.name)
         )
-        if not found and name not in WITHOUT_LICENSE_FILE:
-            sys.exit(f"{name} {version} has no license file in {directory}")
+        if name not in WITHOUT_LICENSE_FILE:
+            if not found:
+                sys.exit(f"{name} {version} has no license file in {directory}")
+            text = " ".join(
+                b" ".join(path.read_bytes() for path in found).decode("utf-8", "replace").split()
+            )
+            carried = frozenset(
+                license
+                for license, phrase in LICENSE_TEXT.items()
+                if phrase.lower() in text.lower()
+            )
+            if not permitted(declared, carried):
+                sys.exit(
+                    f"{name} {version} declares the license {declared!r}, and the license files "
+                    f"in {directory} hold the text of no permitted license that satisfies it"
+                )
         index.append(f"{name} {version}: {declared}" + ("" if found else " (no license file)"))
         for path in found:
             files[f"third-party/{name}-{version}/{path.name}"] = path.read_bytes()
