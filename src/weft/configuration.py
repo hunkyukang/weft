@@ -252,7 +252,10 @@ SCHEMA = (
                 required="yes",
             ),
         ),
-        entry="the prefix a trace key of the kind carries in the model",
+        entry=(
+            "the prefix a trace key of the kind carries in the model, which matches "
+            f"`{KEY_KIND.pattern}`"
+        ),
     ),
     Table(
         LIBRARY_TABLE,
@@ -288,8 +291,11 @@ SCHEMA = (
                 "name or full name of a recorded ref",
                 "The ref whose normative graph the file's keys are resolved against.",
                 required=(
-                    f"for `{DICTIONARY_ADAPTER}` and `{TEST_INVENTORY_ADAPTER}`; "
-                    f"refused for `{TEST_RESULTS_ADAPTER}`"
+                    "for " + " and ".join(f"`{adapter}`" for adapter in PAIRED_ADAPTERS) + "; "
+                    "refused for "
+                    + " and ".join(
+                        f"`{adapter}`" for adapter in ADAPTERS if adapter not in PAIRED_ADAPTERS
+                    )
                 ),
             ),
             Key(
