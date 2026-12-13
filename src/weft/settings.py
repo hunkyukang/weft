@@ -7,6 +7,7 @@ A command line option overrides the ``[model]`` table of ``weft.toml``.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -134,9 +135,17 @@ def discover(start: Path) -> Path:
     )
 
 
+BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+
+
 def toml_string(value: str) -> str:
     """Return ``value`` as a TOML basic string."""
     return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def toml_key(value: str) -> str:
+    """Return ``value`` as a TOML key, bare when TOML allows it."""
+    return value if BARE_KEY.fullmatch(value) else toml_string(value)
 
 
 def initial_configuration(
@@ -168,7 +177,7 @@ def initial_configuration(
         f"\n[{MODEL_TABLE}]\n"
         f"{SOURCES_KEY} = [{patterns}]\n"
         f"{PROFILE_KEY} = {'true' if profile else 'false'}\n"
-        f"\n[{BRANCH_TABLE}.{toml_string(branch)}]\n"
+        f"\n[{BRANCH_TABLE}.{toml_key(branch)}]\n"
         f"{CURRENT_KEY} = true\n"
     )
     parse_configuration((named, text))

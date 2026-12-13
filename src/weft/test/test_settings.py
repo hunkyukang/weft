@@ -135,6 +135,8 @@ def test_the_first_configuration_holds_the_project_the_model_and_the_current_bra
     assert configuration.refs == (RecordedRef("branch", "feature/x", current=True),)
     assert configuration.library_bases == configuration.key_bases == {}
     assert text.splitlines()[0] == "[project]"
+    assert '[branch."feature/x"]' in text
+    assert "[branch.main]" in initial_configuration(BASE, BASE, patterns, False, "main", "w")
 
 
 def test_the_first_configuration_refuses_every_invalid_value_in_one_error():

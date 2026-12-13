@@ -1,0 +1,283 @@
+"""The ``weft`` command on a project that states its own settings (decision 0021;
+docs/SPEC.md R10.3 to R10.6)."""
+
+import shutil
+
+import pytest
+
+from weft import standard_library
+from weft.cli import main
+from weft.configuration import ModelSettings, RecordedRef, read_configuration
+from weft.standard_library import VARIABLE
+from weft.test._fprime import git
+
+BASE = "https://example.org/weft/cli-test/"
+REPOSITORY = "https://example.org/cli-test.git"
+MODEL = (
+    "package Pump {\n"
+    "\tprivate import WeftProfile::*;\n"
+    "\tpart <'CMP-1'> pump {\n"
+    "\t\t@Component { bearer = material; }\n"
+    "\t}\n"
+    "\trequirement <'R-1'> mass {\n"
+    "\t\tdoc /* The pump shall have a mass of no more than 40 kg. */\n"
+    "\t}\n"
+    "}\n"
+)
+INIT = ["init", "--base", BASE, "--repository", REPOSITORY]
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A new git repository on the unborn branch ``main``, holding one source that uses the
+    profile, as the working directory."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    directory = tmp_path.resolve() / "project"
+    directory.mkdir()
+    git(directory, "init", "-q")
+    git(directory, "symbolic-ref", "HEAD", "refs/heads/main")
+    (directory / "pump.sysml").write_text(MODEL, encoding="utf-8")
+    monkeypatch.chdir(directory)
+    monkeypatch.delenv(VARIABLE, raising=False)
+    monkeypatch.setattr(standard_library, "data_directory", lambda: tmp_path / "user-data")
+    return directory
+
+
+def commit(directory, message="Add the model"):
+    git(directory, "add", "-A")
+    git(directory, "commit", "-q", "-m", message)
+
+
+def errors(capsys):
+    return capsys.readouterr().err.splitlines()
+
+
+def test_init_then_report_needs_no_other_option(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == f"wrote {project / 'weft.toml'}"
+    commit(project)
+    assert main(["report", "main"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "# Traceability of refs/heads/main"
+    assert any(line.startswith("| R-1 ") for line in lines)
+    assert any("CMP-1" in line for line in lines)
+
+
+def test_report_finds_the_configuration_from_a_directory_below_it(
+    project, library, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    (project / "notes").mkdir()
+    (project / "notes" / "pump.sysml").write_text("package Unselected {\n", encoding="utf-8")
+    commit(project)
+    monkeypatch.chdir(project / "notes")
+    capsys.readouterr()
+    assert main(["report", "main"]) == 0
+    assert capsys.readouterr().out.startswith("# Traceability of refs/heads/main\n")
+
+
+def test_an_option_overrides_the_model_table(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    (project / "plain.sysml").write_text(
+        "package Plain {\n\trequirement <'R-2'> plain;\n}\n", encoding="utf-8"
+    )
+    commit(project)
+    capsys.readouterr()
+    assert main(["report", "main", "--sources", "plain.sysml", "--no-profile"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("| R-2 ") for line in lines)
+    assert not any(line.startswith("| R-1 ") for line in lines)
+    assert main(["report", "main", "--no-profile"]) == 1
+    assert errors(capsys)[0].startswith("weft: unresolved references: pump.sysml:")
+
+
+def test_init_writes_the_project_the_model_and_the_current_branch(project, capsys):
+    git(project, "symbolic-ref", "HEAD", "refs/heads/feature/pump")
+    assert main([*INIT, "--sources", "*.sysml", "--sources", "parts/*.sysml"]) == 0
+    configuration = read_configuration(project / "weft.toml")
+    assert configuration.base == BASE
+    assert configuration.repository == REPOSITORY
+    assert configuration.model == ModelSettings(("*.sysml", "parts/*.sysml"), False)
+    assert configuration.refs == (RecordedRef("branch", "feature/pump", current=True),)
+    assert sorted(path.name for path in project.iterdir() if path.name != ".git") == [
+        "pump.sysml",
+        "weft.toml",
+    ]
+    printed = capsys.readouterr().out
+    assert "git add" in printed and "weft report feature/pump" in printed
+
+
+def test_init_selects_the_sources_of_the_working_directory_by_default(project):
+    assert main(INIT) == 0
+    assert read_configuration(project / "weft.toml").model == ModelSettings(("*.sysml",), False)
+
+
+def test_init_does_not_write_over_a_configuration(project, capsys):
+    (project / "weft.toml").write_text("kept", encoding="utf-8")
+    assert main(INIT) == 1
+    assert errors(capsys) == [
+        f"weft: {project / 'weft.toml'} exists; weft init does not write over it"
+    ]
+    assert (project / "weft.toml").read_text(encoding="utf-8") == "kept"
+
+
+def test_init_invents_no_base(project, capsys):
+    with pytest.raises(SystemExit) as exited:
+        main(["init", "--repository", REPOSITORY])
+    assert exited.value.code == 2
+    assert "--base" in capsys.readouterr().err
+    assert not (project / "weft.toml").exists()
+
+
+@pytest.mark.parametrize("base", ["https://example.org/no-separator", "relative/", "x:/"])
+def test_init_refuses_a_base_that_is_not_an_absolute_iri_ending_in_a_separator(
+    project, capsys, base
+):
+    assert main(["init", "--base", base, "--repository", REPOSITORY]) == 1
+    (error,) = errors(capsys)
+    assert "project.base must be an absolute IRI ending in '/' or '#'" in error
+    assert not (project / "weft.toml").exists()
+
+
+def test_init_reports_every_value_it_refuses(project, capsys):
+    (project / "weft.toml").write_text("kept", encoding="utf-8")
+    git(project, "commit", "-q", "--allow-empty", "-m", "Empty")
+    git(project, "checkout", "-q", "--detach")
+    arguments = ["init", "--base", "relative/", "--repository", "none", "--sources", "/a.sysml"]
+    assert main(arguments) == 1
+    found = errors(capsys)
+    assert len(found) == 5
+    assert "exists; weft init does not write over it" in found[0]
+    assert "HEAD names no branch" in found[1]
+    assert "project.base must be" in found[2]
+    assert "project.repository must be an absolute IRI" in found[3]
+    assert "model.sources must be a /-separated pattern" in found[4]
+
+
+def test_init_names_git_init_outside_a_git_working_tree(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
+    directory = tmp_path / "plain"
+    directory.mkdir()
+    monkeypatch.chdir(directory)
+    assert main(INIT) == 1
+    (error,) = errors(capsys)
+    assert error.endswith("is not in a git working tree; run git init first")
+    assert not (directory / "weft.toml").exists()
+
+
+def test_a_command_without_a_configuration_names_weft_init(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main(["report", "main"]) == 1
+    (error,) = errors(capsys)
+    assert error.startswith(f"weft: no weft.toml in {project} ")
+    assert "run weft init" in error and "--configuration" in error
+
+
+def test_report_states_every_problem_that_stops_it_at_once(project, capsys):
+    (project / "weft.toml").write_text(
+        f'[project]\nbase = "{BASE}"\n\n[branch.main]\ncurrent = true\n', encoding="utf-8"
+    )
+    assert main(["report", "trunk", "--compare", "v1"]) == 1
+    found = errors(capsys)
+    assert len(found) == 5
+    for way in ("--library", VARIABLE, "weft library install"):
+        assert way in found[0]
+    assert found[1] == (
+        f"weft: {project / 'weft.toml'}: model.sources is not set, and no --sources is given"
+    )
+    assert found[2] == "weft: project.repository is not set"
+    assert found[3].startswith("weft: 'trunk' is not a recorded ref")
+    assert found[4].startswith("weft: 'v1' is not a recorded ref")
+
+
+def test_report_states_every_problem_of_the_configuration_at_once(
+    project, library, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    (project / "weft.toml").write_text(
+        '[project]\nbase = "relative/"\n\n[model]\nsources = "*.sysml"\n\n[branch."a..b"]\n',
+        encoding="utf-8",
+    )
+    assert main(["report", "main"]) == 1
+    found = errors(capsys)
+    assert len(found) == 3
+    assert all(error.startswith(f"weft: {project / 'weft.toml'}: ") for error in found)
+
+
+def test_the_root_is_the_directory_of_the_configuration(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    commit(project)
+    (project / "empty").mkdir()
+    monkeypatch.chdir(project / "empty")
+    capsys.readouterr()
+    assert main(["report", "main", "--configuration", "../weft.toml"]) == 0
+    assert any(line.startswith("| R-1 ") for line in capsys.readouterr().out.splitlines())
+    assert main(["report", "main", "--configuration", "../weft.toml", "--root", "."]) == 1
+    assert errors(capsys)[0].endswith("under . matches ['*.sysml']")
+
+
+def test_weft_mcp_leaves_the_settings_it_is_not_given_to_the_configuration(
+    project, library, monkeypatch
+):
+    pytest.importorskip("mcp")
+    from weft import service
+
+    served: list[service.Project] = []
+    monkeypatch.setattr(service, "serve", served.append)
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main(INIT) == 0
+    assert main(["mcp"]) == 0
+    assert main(["mcp", "--sources", "a.sysml", "--profile", "--root", "."]) == 0
+    assert served[0] == service.Project(project, project / "weft.toml", None, library, None)
+    assert served[1].patterns == ("a.sysml",) and served[1].profile is True
+    assert str(served[1].root) == "."
+
+
+def test_weft_mcp_states_a_missing_library_and_a_missing_configuration_at_once(project, capsys):
+    pytest.importorskip("mcp")
+    assert main(["mcp"]) == 1
+    found = errors(capsys)
+    assert len(found) == 2
+    assert "weft library install" in found[0]
+    assert "run weft init" in found[1]
+
+
+def test_library_path_prints_the_directory_a_command_would_use(
+    project, tmp_path, monkeypatch, capsys
+):
+    assert main(["library", "path"]) == 1
+    (error,) = errors(capsys)
+    for way in ("--library", VARIABLE, "weft library install"):
+        assert way in error
+    installed = standard_library.installed_directory()
+    installed.mkdir(parents=True)
+    assert main(["library", "path"]) == 0
+    assert capsys.readouterr().out == f"{installed}\n"
+    named = tmp_path / "named"
+    named.mkdir()
+    monkeypatch.setenv(VARIABLE, str(named))
+    assert main(["library", "path"]) == 0
+    assert capsys.readouterr().out == f"{named}\n"
+
+
+def test_library_install_fills_the_per_user_directory_and_prints_it(project, monkeypatch, capsys):
+    fetched = []
+
+    def checkout(root, *arguments):
+        fetched.append(arguments)
+        if arguments[0] == "checkout":
+            (root / standard_library.DIRECTORY).mkdir()
+        return b""
+
+    monkeypatch.setattr(standard_library, "git", checkout)
+    assert main(["library", "install"]) == 0
+    installed = standard_library.installed_directory()
+    assert capsys.readouterr().out == f"{installed}\n"
+    assert standard_library.pinned_commit() in fetched[-2]
+    assert main(["library", "path"]) == 0
+    assert capsys.readouterr().out == f"{installed}\n"

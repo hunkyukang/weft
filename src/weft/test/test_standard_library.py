@@ -111,8 +111,11 @@ def test_install_checks_out_only_the_library_at_the_pinned_commit(user_data, mon
 def test_install_fetches_again_into_a_directory_it_filled(user_data, monkeypatch):
     directory(installed_directory().parent / ".git")
     commands = []
-    monkeypatch.setattr(
-        standard_library, "git", lambda root, *arguments: commands.append(arguments[0]) or b""
-    )
+
+    def record(root, *arguments):
+        commands.append(arguments[0])
+        return b""
+
+    monkeypatch.setattr(standard_library, "git", record)
     install()
     assert commands == ["fetch", "checkout"]
