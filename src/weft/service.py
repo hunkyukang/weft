@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, TypeVar, cast
 
 import sysmlv2
 from holonic import ShapeTargetError
@@ -35,7 +35,6 @@ from rdflib import BNode, Graph, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import PROV, SH
 from rdflib.term import Node
-from typing_extensions import TypedDict
 
 from weft import __version__, profile, runner
 from weft.configuration import (
@@ -67,6 +66,14 @@ from weft.vocabulary import DICTIONARY, MODEL, OSLC_QM, PROJECTION, TEST, TOOLKI
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver import Context, MCPServer
+    from typing_extensions import TypedDict
+else:
+    # pydantic, which the MCP SDK brings together with typing_extensions, refuses
+    # typing.TypedDict on Python 3.11. Without the extra weft[mcp], neither is installed.
+    try:
+        from typing_extensions import TypedDict
+    except ImportError:
+        from typing import TypedDict
 
 CACHE_DIRECTORY_VARIABLE = "SYSMLV2_CACHE_DIR"
 """The variable that names the directory of the toolkit's library cache."""
@@ -1233,33 +1240,19 @@ def severity_order(result: ShapeResult) -> tuple[int, str, str, str, str, str]:
     )
 
 
-def validate(project: Project, ref: str | None = None) -> ValidationOutput:
-    """Run the project's policy shapes over the version holon of a recorded ref, or
-    of the working tree when no ref is given.
+class Validation(NamedTuple):
+    """What ``validate`` returns, and the graph it validated."""
 
-    ``ref`` names a recorded ref by its name or its full name, and only that
-    ref is derived. Without it, the working tree's sources are derived with
-    the working tree's configuration and the policy shapes
-    :func:`working_tree_policy` returns. ``passed`` is true when no result and
-    no untargeted node is at Violation; ``conforms`` is pyshacl's verdict,
-    which a Warning result makes false. ``holon``,
-    ``commit``, and ``configured_at`` are ``null`` for the working tree, and
-    ``untracked`` is empty for a recorded ref. A result's ``path`` that is a
-    blank node is ``null``, and its ``shape`` is the IRI :func:`owning_shape`
-    gives. ``focus_node_counts`` gives no count to a member of an ``sh:or`` list.
+    output: ValidationOutput
+    """The output of ``validate``."""
+    normative: Graph
+    """The normative graph of the version holon the shapes ran over."""
 
-    Raises:
-        ServiceError: ``ref`` is not a recorded ref; a shape's targets cannot
-            be evaluated, and the message names the shape; or applying the
-            shapes raises another exception, whose type and text the message
-            gives and whose traceback is logged at warning level.
-        weft.refs.RefError: The ref, the sources, the configuration, or the
-            policy shapes cannot be read.
-        weft.configuration.ConfigurationError: A configuration is invalid, or
-            a base the derivation needs is not set.
-        weft.toolkit.ToolkitError: The toolkit cannot export the sources.
-        DerivationError: The derivation fails.
-        OSError: The configuration cannot be read.
+
+def validation(project: Project, ref: str | None = None) -> Validation:
+    """Return the output of :func:`validate` with the normative graph it validated.
+
+    The arguments and the errors are those of :func:`validate`.
     """
     model = working_model(project)
     configuration = read_configuration(project.configuration_file, *library_configurations(model))
@@ -1334,7 +1327,38 @@ def validate(project: Project, ref: str | None = None) -> ValidationOutput:
         },
         "untracked": untracked,
     }
-    return output
+    return Validation(output, normative)
+
+
+def validate(project: Project, ref: str | None = None) -> ValidationOutput:
+    """Run the project's policy shapes over the version holon of a recorded ref, or
+    of the working tree when no ref is given.
+
+    ``ref`` names a recorded ref by its name or its full name, and only that
+    ref is derived. Without it, the working tree's sources are derived with
+    the working tree's configuration and the policy shapes
+    :func:`working_tree_policy` returns. ``passed`` is true when no result and
+    no untargeted node is at Violation; ``conforms`` is pyshacl's verdict,
+    which a Warning result makes false. ``holon``,
+    ``commit``, and ``configured_at`` are ``null`` for the working tree, and
+    ``untracked`` is empty for a recorded ref. A result's ``path`` that is a
+    blank node is ``null``, and its ``shape`` is the IRI :func:`owning_shape`
+    gives. ``focus_node_counts`` gives no count to a member of an ``sh:or`` list.
+
+    Raises:
+        ServiceError: ``ref`` is not a recorded ref; a shape's targets cannot
+            be evaluated, and the message names the shape; or applying the
+            shapes raises another exception, whose type and text the message
+            gives and whose traceback is logged at warning level.
+        weft.refs.RefError: The ref, the sources, the configuration, or the
+            policy shapes cannot be read.
+        weft.configuration.ConfigurationError: A configuration is invalid, or
+            a base the derivation needs is not set.
+        weft.toolkit.ToolkitError: The toolkit cannot export the sources.
+        DerivationError: The derivation fails.
+        OSError: The configuration cannot be read.
+    """
+    return validation(project, ref).output
 
 
 def offered_definitions(configuration: Configuration) -> dict[str, IntentDefinition]:
@@ -1537,6 +1561,20 @@ def focus_element(version: Version, focus: str) -> str:
         f"{focus!r} is not the declared short name or qualified name of an element of "
         f"{version.ref.full_name}, nor the IRI of one"
     )
+
+
+def element_label(normative: Graph, iri: str) -> str:
+    """Return the name a person reads for the element ``iri`` of ``normative``.
+
+    Returns:
+        The element's declared short name, else its qualified name, else
+        ``iri``; the first in code point order when the element has several.
+    """
+    for named_by in (TOOLKIT_PROPERTY.declaredShortName, TOOLKIT_PROPERTY.qualifiedName):
+        names = sorted(str(name) for name in normative.objects(URIRef(iri), named_by))
+        if names:
+            return names[0]
+    return iri
 
 
 def turtle(graph: Graph) -> str:
