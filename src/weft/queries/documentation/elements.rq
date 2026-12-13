@@ -1,0 +1,26 @@
+# Question: which elements does the model declare by name, and what is each
+# one's metaclass and owning namespace? (Model documentation, the rows of a
+# package's page.)
+# Expected columns: ?element ?kind ?owner ?qualifiedName ?name ?shortName
+#   ?kind is the IRI of the element's SysML metaclass. ?name and ?shortName
+#   are unbound when the element declares none; an element that declares
+#   neither has no solution. A conjugated port definition, which every port
+#   definition owns without the model declaring it, has none either.
+#
+# Normative graph: rdf:type, tk:owningNamespace, tk:qualifiedName,
+# tk:declaredName, tk:declaredShortName.
+
+PREFIX sysml: <https://www.omg.org/spec/SysML/20250201/>
+PREFIX tk: <https://example.org/weft/toolkit-vocab#>
+
+SELECT DISTINCT ?element ?kind ?owner ?qualifiedName ?name ?shortName
+WHERE {
+  ?element tk:qualifiedName ?qualifiedName ;
+      tk:owningNamespace ?owner ;
+      a ?kind .
+  FILTER (STRSTARTS(STR(?kind), STR(sysml:)) && ?kind != sysml:ConjugatedPortDefinition)
+  OPTIONAL { ?element tk:declaredName ?name }
+  OPTIONAL { ?element tk:declaredShortName ?shortName }
+  FILTER (BOUND(?name) || BOUND(?shortName))
+}
+ORDER BY ?qualifiedName ?element

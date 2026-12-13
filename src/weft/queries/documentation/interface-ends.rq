@@ -1,0 +1,34 @@
+# Question: which ends does each interface have, what is each end's type, and
+# which feature does an interface usage connect it to? (Model documentation,
+# the ends of an interface's row.)
+# Expected columns: ?interface ?end ?name ?type ?connected
+#   ?type is the qualified name of the end's type and ?connected the
+#   qualified name of the feature the end references, the last feature of a
+#   feature chain. Each is unbound when the model states none or the element
+#   it names is outside the normative graph.
+#
+# Normative graph: sysml:InterfaceDefinition, sysml:InterfaceUsage,
+# tk:ownedEndFeature, tk:name, tk:type, tk:ownedReferenceSubsetting,
+# tk:referencedFeature, tk:featureTarget, tk:qualifiedName.
+
+PREFIX sysml: <https://www.omg.org/spec/SysML/20250201/>
+PREFIX tk: <https://example.org/weft/toolkit-vocab#>
+
+SELECT DISTINCT ?interface ?end ?name ?type ?connected
+WHERE {
+  VALUES ?kind { sysml:InterfaceDefinition sysml:InterfaceUsage }
+  ?interface a ?kind ;
+      tk:ownedEndFeature ?end .
+  OPTIONAL { ?end tk:name ?name }
+  OPTIONAL {
+    ?end tk:type ?typed .
+    ?typed tk:qualifiedName ?type .
+  }
+  OPTIONAL {
+    ?end tk:ownedReferenceSubsetting ?subsetting .
+    ?subsetting tk:referencedFeature ?referenced .
+    ?referenced tk:featureTarget ?feature .
+    ?feature tk:qualifiedName ?connected .
+  }
+}
+ORDER BY ?interface ?name ?end

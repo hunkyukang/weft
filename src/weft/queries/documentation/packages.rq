@@ -1,0 +1,16 @@
+# Question: which packages does the model hold? (Model documentation, one page
+# per package.)
+# Expected columns: ?package ?qualifiedName
+#
+# Normative graph: sysml:Package, sysml:LibraryPackage, tk:qualifiedName.
+
+PREFIX sysml: <https://www.omg.org/spec/SysML/20250201/>
+PREFIX tk: <https://example.org/weft/toolkit-vocab#>
+
+SELECT DISTINCT ?package ?qualifiedName
+WHERE {
+  VALUES ?kind { sysml:Package sysml:LibraryPackage }
+  ?package a ?kind ;
+      tk:qualifiedName ?qualifiedName .
+}
+ORDER BY ?qualifiedName ?package

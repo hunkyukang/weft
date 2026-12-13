@@ -85,3 +85,19 @@ weft report fprime-capture --compare fprime-base \
 ```
 
 SVC-COMQUEUE-013's row on the captured ref has the method `test`, the satisfying component `ComCcsds.comQueue`, and no test, and the `untested` kind lists it. The comparison lists SVC-COMQUEUE-013 as new, its `unverified`, `untested`, and `untracked` entries as new gaps, and `ComCcsds.comQueue` as a changed component that gains SVC-COMQUEUE-013 and the four drop-count channels. `main`'s `weft.toml` pairs the test inventory at `433db6e` with `main`, so the report of `main` lists the five tests tagged with SVC-COMQUEUE-013 in that row.
+
+## Model documentation
+
+`weft docs REF --output DIR` writes the documentation of a recorded ref as Markdown pages: `index.md`, `traceability.md` with the matrix and the gap analysis as `weft report REF` writes them, `views.md` with the PlantUML text of each view sysml-toolkit renders, and one page per package under `packages/`. `weft.documentation.read_model` reads the package pages with the queries in `src/weft/queries/documentation/`, over the union of the ref's normative graph, its projection, and its report graph. The queries of a report are not run again, and no query names a graph. The command reads graphs and emits no triple, so it is not part of the [graph contract](../docs/graph-contract.md).
+
+| Query | Rows | Read from |
+|---|---|---|
+| `packages.rq` | Each `sysml:Package` and `sysml:LibraryPackage` with its qualified name | Normative graph |
+| `elements.rq` | Each element that declares a name or a short name, with its metaclass, its owning namespace, and its qualified name | Normative graph |
+| `owners.rq` | The owning namespace of each element, from which the page of an element is the nearest package among its owners | Normative graph |
+| `documentation.rq` | The body of each documentation comment and the element it documents | Normative graph |
+| `metadata.rq` | Each metadata usage's definition and the element it annotates, for the definitions the model or a library package declares | Normative graph |
+| `links.rq` | The satisfy claims in both directions, the objectives of verification cases in both directions, the verification methods, and the trace links to issues, commits, tests, test scripts, and decision records | Projection and report graph |
+| `interface-ends.rq` | The ends of each interface definition and usage, with each end's type and the feature a usage connects it to | Normative graph |
+
+A package page lists an element by its name relative to the package, with its metaclass, its short name, the metadata definitions that annotate it, its documentation, and its links. A link to another element is written with the element's short name, or its qualified name when it declares none. A trace link is written with its key and the IRI the configuration's key kind gives it. `src/weft/test/test_documentation.py` compares each query's columns with its header, the pages of the profile corpus and the F Prime model with the rows it records, and asserts that the corpus has a row for every relation `links.rq` returns.

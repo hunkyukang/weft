@@ -1,5 +1,6 @@
 [project]
 base = "https://example.org/weft/profile-corpus/"
+repository = "https://github.com/zwelz3/weft"
 
 [model]
 sources = ["*.sysml"]
@@ -16,3 +17,6 @@ base = "https://example.org/weft/profile-corpus/test/"
 
 [key-kind.decision]
 base = "https://example.org/weft/decision/"
+
+[branch.main]
+current = true

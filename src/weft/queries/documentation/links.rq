@@ -1,0 +1,58 @@
+# Question: which elements, issues, commits, tests, and decision records does
+# each element link to? (Model documentation, the links of each row.)
+# Expected columns: ?element ?relation ?target
+#   ?relation is "satisfied by" or "satisfies" for a satisfy claim, "verified
+#   by" or "verifies" for a verification case's objective, "issue", "commit",
+#   "test", "decision", or "test script" for a trace link, and "method" for a
+#   requirement's verification method, whose ?target is the method's name.
+#
+# Projection (docs/graph-contract.md, Projection vocabulary):
+# proj:SatisfyClaim, proj:requirement, proj:satisfiedBy. Report graph:
+# proj:verifies, proj:verificationMethod, and the trace links
+# oslc_rm:trackedBy, oslc_rm:implementedBy, oslc_rm:validatedBy,
+# wp:decidedBy, oslc_qm:usesTestScript.
+
+PREFIX oslc_rm: <http://open-services.net/ns/rm#>
+PREFIX oslc_qm: <http://open-services.net/ns/qm#>
+PREFIX wp: <https://example.org/weft/profile-vocab#>
+PREFIX proj: <https://example.org/weft/projection-vocab#>
+
+SELECT DISTINCT ?element ?relation ?target
+WHERE {
+  {
+    ?claim a proj:SatisfyClaim ;
+        proj:requirement ?element ;
+        proj:satisfiedBy ?target .
+    BIND ("satisfied by" AS ?relation)
+  } UNION {
+    ?claim a proj:SatisfyClaim ;
+        proj:requirement ?target ;
+        proj:satisfiedBy ?element .
+    BIND ("satisfies" AS ?relation)
+  } UNION {
+    ?target proj:verifies ?element .
+    BIND ("verified by" AS ?relation)
+  } UNION {
+    ?element proj:verifies ?target .
+    BIND ("verifies" AS ?relation)
+  } UNION {
+    VALUES (?link ?relation) {
+      (oslc_rm:trackedBy "issue")
+      (oslc_rm:implementedBy "commit")
+      (oslc_rm:validatedBy "test")
+      (wp:decidedBy "decision")
+      (oslc_qm:usesTestScript "test script")
+    }
+    ?element ?link ?target .
+  } UNION {
+    VALUES (?individual ?target) {
+      (proj:inspect "inspect")
+      (proj:analyze "analyze")
+      (proj:demo "demo")
+      (proj:test "test")
+    }
+    ?element proj:verificationMethod ?individual .
+    BIND ("method" AS ?relation)
+  }
+}
+ORDER BY ?element ?relation ?target

@@ -1,0 +1,308 @@
+"""The model documentation ``weft docs`` writes (docs/SPEC.md R8.4), on the profile
+corpus, the F Prime stand-in, and a project of one source."""
+
+import re
+
+import pytest
+
+from weft import documentation, profile
+from weft.cli import main
+from weft.configuration import CONFIGURATION_FILE, RecordedRef
+from weft.documentation import (
+    EMPTY_DIAGRAM,
+    RELATIONS,
+    documentation_queries,
+    file_names,
+    pages,
+    write_pages,
+)
+from weft.holons import Version
+from weft.refs import sources_at
+from weft.report import Report, analyze, render_report, report
+from weft.standard_library import VARIABLE
+from weft.test._fprime import FPRIME_PATTERNS, git
+from weft.test._model import CORPUS, model_sources
+from weft.test.test_cli import INIT, commit, errors, project  # noqa: F401
+
+EXPECTED_COLUMNS = re.compile(r"^# Expected columns: (.+)$", re.MULTILINE)
+MAIN = RecordedRef("branch", "main", current=True)
+COMMIT = "c" * 40
+ISSUE_21 = "[issue:21](<https://github.com/zwelz3/weft/issues/21>)"
+
+
+def rows(page):
+    """Return the table rows of a package page, by the element's relative name."""
+    return {
+        line.split(" | ")[0].removeprefix("| ").strip("`"): line
+        for line in page.splitlines()
+        if line.startswith("| `")
+    }
+
+
+@pytest.fixture(scope="module")
+def corpus_views(library):
+    from weft.toolkit import plantuml_views, source_name
+
+    sources = [
+        (source_name(CORPUS, path), path.read_text(encoding="utf-8"))
+        for path in model_sources(CORPUS)
+    ]
+    return plantuml_views(sources, library, [profile.source()])
+
+
+@pytest.fixture(scope="module")
+def corpus_union(corpus_graph, corpus_projection):
+    return corpus_graph + corpus_projection.graph + corpus_projection.report
+
+
+@pytest.fixture(scope="module")
+def corpus_pages(corpus_graph, corpus_projection, corpus_configuration, corpus_views):
+    version = Version(MAIN, COMMIT, corpus_graph, corpus_projection, corpus_configuration, COMMIT)
+    analysis = analyze(corpus_projection.graph + corpus_projection.report)
+    reported = Report(MAIN.full_name, COMMIT, (), *analysis)
+    return reported, version, pages(reported, version, corpus_views)
+
+
+def test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package(corpus_pages):
+    reported, _, found = corpus_pages
+    assert list(found) == [
+        "index.md",
+        "packages/Plant.md",
+        "packages/PlantRequirements.md",
+        "packages/WeftProfile.md",
+        "traceability.md",
+        "views.md",
+    ]
+    assert found["traceability.md"] == render_report(reported)
+    index = found["index.md"].splitlines()
+    assert index[0] == "# Model documentation of refs/heads/main"
+    assert f"Commit `{COMMIT}` of <https://github.com/zwelz3/weft>." in index[2]
+    assert "- [Traceability matrix and gap analysis](traceability.md)" in index
+    assert "- [Views](views.md)" in index
+    assert any(line.startswith("| [`Plant`](packages/Plant.md) | ") for line in index)
+    assert "| Satisfy claims verify reports as violated | 1 |" in index
+
+
+def test_a_package_page_lists_each_named_element_with_its_kind_and_metadata(corpus_pages):
+    plant = rows(corpus_pages[2]["packages/Plant.md"])
+    assert list(plant) == sorted(plant)
+    assert plant["Pump"].startswith("| `Pump` | PartDefinition | `CMP-001` | Component | ")
+    assert plant["Skid::chassis"].startswith(
+        "| `Skid::chassis` | PartUsage | `CMP-008` | Component | "
+    )
+    assert plant["FluidPort"].startswith("| `FluidPort` | PortDefinition | `IF-001` | Interface |")
+    assert plant["TransferFluid"].startswith(
+        "| `TransferFluid` | ActionDefinition | `PRC-001` | Process | "
+    )
+    assert plant["Pump::mass"].startswith("| `Pump::mass` | AttributeUsage | none | none | ")
+    assert not any("~" in name for name in plant)
+    profile_page = corpus_pages[2]["packages/WeftProfile.md"]
+    assert "Draft. The stereotypes and trace metadata of docs/profile.md." in profile_page
+    assert (
+        "A constituent of the system under design (decision 0005)."
+        in (rows(profile_page)["Component"])
+    )
+
+
+def test_an_interface_is_listed_with_its_ends(corpus_pages):
+    plant = rows(corpus_pages[2]["packages/Plant.md"])
+    assert "end inlet: Plant::FluidPort<br>end outlet: Plant::FluidPort" in plant["FluidLink"]
+    assert (
+        "end inlet: Plant::FluidPort, connected to Plant::Pump::outlet<br>"
+        "end outlet: Plant::FluidPort, connected to Plant::Tank::inlet"
+    ) in plant["Skid::supply"]
+
+
+def test_a_requirement_is_listed_with_its_text_and_its_links(corpus_pages):
+    requirements = rows(corpus_pages[2]["packages/PlantRequirements.md"])
+    mass = requirements["pumpMass"]
+    assert mass.startswith(
+        "| `pumpMass` | RequirementUsage | `SYS-001` | TraceLinks | "
+        "The pump shall have a mass of no more than 40 kg. | method: test<br>"
+    )
+    for link in (
+        "satisfied by: PlantRequirements::pump1, PlantRequirements::pump2",
+        "verified by: VER-002",
+        f"issue: {ISSUE_21}",
+        "commit: [commit:fee09d3824ce3b779af326e49a16b442bea487ba](<https://github.com/",
+        "test: [test:pump/test_mass.py::test_dry_mass](<https://example.org/weft/"
+        "profile-corpus/test/pump%2Ftest_mass%2Epy%3A%3Atest_dry_mass>), "
+        "[test:pump/test_mass.py::test_wet_mass](",
+        "decision: [decision:0008](<https://example.org/weft/decision/0008>)",
+    ):
+        assert link in mass
+    assert "| satisfies: SYS-001 |" in requirements["pump1"]
+    case = requirements["TransferTest"]
+    assert "verifies: SYS-003, SYS-004" in case
+    assert "test script: [test:skid/test_transfer.py::test_transfer_rate](" in case
+
+
+def test_the_corpus_uses_every_relation_and_both_kinds_of_end(corpus_pages):
+    text = "".join(page for path, page in corpus_pages[2].items() if path.startswith("packages/"))
+    for relation in RELATIONS:
+        assert re.search(rf"(\| |<br>){relation}: ", text), relation
+    assert re.search(r"end \w+: [\w:]+(<br>| \|)", text)
+    assert re.search(r"end \w+: [\w:]+, connected to ", text)
+
+
+def test_the_views_page_holds_the_plantuml_text_of_each_view_with_content(
+    corpus_pages, corpus_views
+):
+    views = corpus_pages[2]["views.md"]
+    assert list(corpus_views) == ["tree", "interconnection", "state", "action", "sequence", "case"]
+    for view, text in corpus_views.items():
+        block = f"## {view.capitalize()} view"
+        if text.strip() == EMPTY_DIAGRAM:
+            assert block not in views
+        else:
+            assert f"```plantuml\n{text.rstrip()}\n```" in views
+    empty = [view for view, text in corpus_views.items() if text.strip() == EMPTY_DIAGRAM]
+    assert empty
+    assert f"The model has no content for these views: {', '.join(empty)}." in views
+    assert "![" not in views and "http" not in views.split("## ", 1)[0]
+
+
+def test_the_pages_are_the_same_on_a_second_run(corpus_pages, corpus_views, tmp_path):
+    reported, version, found = corpus_pages
+    assert pages(reported, version, corpus_views) == found
+    written = write_pages(found, tmp_path / "out")
+    first = {path: path.read_bytes() for path in written}
+    assert write_pages(pages(reported, version, corpus_views), tmp_path / "out") == written
+    assert {path: path.read_bytes() for path in written} == first
+    assert all(b"\r" not in data for data in first.values())
+
+
+def test_writing_removes_the_page_of_a_package_the_model_no_longer_holds(corpus_pages, tmp_path):
+    out = tmp_path / "out"
+    (out / "packages").mkdir(parents=True)
+    (out / "packages" / "Removed.md").write_text("stale", encoding="utf-8")
+    (out / "notes.md").write_text("kept", encoding="utf-8")
+    write_pages(corpus_pages[2], out)
+    assert not (out / "packages" / "Removed.md").exists()
+    assert (out / "notes.md").read_text(encoding="utf-8") == "kept"
+
+
+def test_page_file_names_are_distinct_without_case():
+    names = file_names(
+        {"urn:a": "Svc::Ccsds", "urn:b": "Svc.Ccsds", "urn:c": "svc::ccsds", "urn:d": "'a b'"}
+    )
+    assert names == {
+        "urn:d": "_a_b_.md",
+        "urn:b": "Svc.Ccsds.md",
+        "urn:a": "Svc.Ccsds-2.md",
+        "urn:c": "svc.ccsds-3.md",
+    }
+
+
+def test_every_documentation_query_selects_the_columns_its_header_states(corpus_union):
+    queries = documentation_queries()
+    assert len(queries) == 7
+    for path in queries:
+        text = path.read_text(encoding="utf-8")
+        stated = EXPECTED_COLUMNS.search(text)
+        assert stated, path.name
+        result = corpus_union.query(text)
+        assert [f"?{variable}" for variable in result.vars or []] == stated[1].split(), path.name
+        assert len(result) > 0, path.name
+
+
+def test_the_fprime_model_has_a_page_per_package_and_its_components_links(
+    fprime_holons, fprime_clone, library
+):
+    from weft.toolkit import plantuml_views
+
+    configuration, versions, dataset, _ = fprime_holons
+    (version,) = [version for version in versions if version.ref.name == "main"]
+    reported = report(dataset, configuration.project_base(), version.ref)
+    views = plantuml_views(
+        sources_at(fprime_clone, version.commit, FPRIME_PATTERNS), library, [profile.source()]
+    )
+    found = pages(reported, version, views)
+    assert [path for path in found if path.startswith("packages/")] == [
+        "packages/ComCcsds.Topologies.md",
+        "packages/ComCcsds.md",
+        "packages/ComQueueRequirements.md",
+        "packages/ComQueueVerification.md",
+        "packages/FprimeDictionary.md",
+        "packages/Fw.md",
+        "packages/Svc.Ccsds.md",
+        "packages/Svc.md",
+        "packages/WeftProfile.md",
+    ]
+    assert found["traceability.md"] == render_report(reported)
+    assert "[`Svc::Ccsds`](packages/Svc.Ccsds.md)" in found["index.md"]
+    queue = rows(found["packages/ComCcsds.md"])["comQueue"]
+    assert queue.startswith("| `comQueue` | PartUsage | `ComCcsds.comQueue` | ")
+    assert "SVC-COMQUEUE-013" in queue.split(" | ")[-1]
+    requirement = rows(found["packages/ComQueueRequirements.md"])
+    (row,) = [line for line in requirement.values() if "`SVC-COMQUEUE-013`" in line]
+    assert "satisfied by: ComCcsds.comQueue" in row
+    assert "## Tree view" in found["views.md"] and "## Interconnection view" in found["views.md"]
+
+
+def test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing(
+    project,  # noqa: F811
+    library,
+    monkeypatch,
+    capsys,
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    commit(project)
+    capsys.readouterr()
+    assert main(["docs", "main", "--output", "site"]) == 0
+    assert capsys.readouterr().out == "wrote 5 pages of refs/heads/main to site\n"
+    site = project / "site"
+    first = {path.relative_to(site).as_posix(): path.read_bytes() for path in site.rglob("*.md")}
+    assert sorted(first) == [
+        "index.md",
+        "packages/Pump.md",
+        "packages/WeftProfile.md",
+        "traceability.md",
+        "views.md",
+    ]
+    head = git(project, "rev-parse", "HEAD")
+    assert f"Commit `{head}` of <https://example.org/cli-test.git>.".encode() in first["index.md"]
+    assert main(["report", "main"]) == 0
+    assert first["traceability.md"].decode("utf-8") == capsys.readouterr().out
+    assert (
+        b"| `pump` | PartUsage | `CMP-1` | Component | none | none |" in (first["packages/Pump.md"])
+    )
+    assert main(["docs", "refs/heads/main", "--output", str(site)]) == 0
+    assert first == {
+        path.relative_to(site).as_posix(): path.read_bytes() for path in site.rglob("*.md")
+    }
+
+
+def test_weft_docs_reads_the_commit_and_not_the_working_tree(
+    project,  # noqa: F811
+    library,
+    monkeypatch,
+    capsys,
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    commit(project)
+    (project / "pump.sysml").write_text("package Edited {\n}\n", encoding="utf-8")
+    assert main(["docs", "main", "--output", "site"]) == 0
+    assert (project / "site" / "packages" / "Pump.md").is_file()
+    assert not (project / "site" / "packages" / "Edited.md").exists()
+
+
+def test_weft_docs_states_every_problem_that_stops_it_at_once(project, capsys):  # noqa: F811
+    (project / CONFIGURATION_FILE).write_text(
+        '[project]\nbase = "https://example.org/weft/cli-test/"\n\n[branch.main]\ncurrent = true\n',
+        encoding="utf-8",
+    )
+    assert main(["docs", "trunk", "--output", "site"]) == 1
+    found = errors(capsys)
+    assert len(found) == 4
+    assert "weft library install" in found[0]
+    assert found[1].endswith("model.sources is not set, and no --sources is given")
+    assert found[2] == "weft: project.repository is not set"
+    assert found[3].startswith("weft: 'trunk' is not a recorded ref")
+    assert not (project / "site").exists()
+
+
+def test_the_documentation_reads_only_the_documentation_queries():
+    assert {path.parent for path in documentation_queries()} == {documentation.QUERIES}

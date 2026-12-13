@@ -5,7 +5,9 @@ git checkout, each with the configuration at its commit, builds the holons
 with the source holons the ``[source.<name>]`` tables name, and writes the
 traceability matrix, the component sections, and the gap analysis of one
 ref, and with ``--compare`` what differs from another ref, as Markdown or
-JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
+JSON. ``weft docs`` writes the documentation of one ref as Markdown pages:
+the same matrix and gap analysis, one page per package, and the PlantUML text
+of the model's views. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
 the MCP service on a project's checkout over standard input and output (decision
 0017); it needs the extra ``weft[mcp]``. ``weft check`` and ``weft validate``
 run the service's ``check`` and ``validate`` without the MCP Python SDK.
@@ -26,6 +28,7 @@ import json
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
@@ -39,10 +42,19 @@ from weft.configuration import (
 )
 from weft.refs import RefError, git, top_level
 from weft.report import as_data, compare, render_comparison, render_report, report
-from weft.settings import Selection, discover, initial_configuration, read_project
+from weft.settings import (
+    Selection,
+    discover,
+    initial_configuration,
+    packaged_sources,
+    read_project,
+)
 from weft.standard_library import LibraryError
 
 if TYPE_CHECKING:
+    from holonic import HolonicDataset
+
+    from weft.holons import Version
     from weft.service import CheckOutput, Project, Validation
 
 DEFAULT_SOURCES = ("*.sysml",)
@@ -177,6 +189,28 @@ def parser() -> argparse.ArgumentParser:
     add_project_options(reporting)
     reporting.add_argument("--compare", metavar="REF", help="the ref to compare the ref with")
     reporting.add_argument("--json", action="store_true", help="write JSON, not Markdown")
+    documenting = commands.add_parser(
+        "docs",
+        help="write the documentation of a ref as Markdown pages",
+        description=(
+            "Write the documentation of a recorded ref as Markdown pages: an index, the "
+            "traceability matrix and the gap analysis, one page per package, and the PlantUML "
+            "text of the model's views. The pages hold no date, so two runs on one commit "
+            "write the same files."
+        ),
+    )
+    documenting.add_argument("ref", help="the recorded ref, by its name or its full name")
+    documenting.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        metavar="DIR",
+        help=(
+            "the directory the pages are written to; a page of its packages directory that "
+            "the run does not write is removed"
+        ),
+    )
+    add_project_options(documenting)
     serving = commands.add_parser(
         "mcp",
         help="serve the MCP service's tools over standard input and output",
@@ -307,8 +341,25 @@ def selection(arguments: argparse.Namespace) -> Selection:
     return Selection(sources, arguments.profile)
 
 
-def run_report(arguments: argparse.Namespace) -> str:
-    """Return the output of ``weft report``.
+class Derived(NamedTuple):
+    """A project's recorded refs, derived, and the holons built from them."""
+
+    located: Located
+    """Where the project is."""
+    selection: Selection
+    """The model settings the command line gives."""
+    library: Path
+    """The standard library directory."""
+    configuration: Configuration
+    """The working tree's configuration, with that of each packaged library package."""
+    versions: Sequence[Version]
+    """One version per recorded ref."""
+    dataset: HolonicDataset
+    """The version holons, the source holons, and the model holon."""
+
+
+def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Derived:
+    """Derive every recorded ref of the project a command runs on, and build its holons.
 
     Each ref is derived with the configuration at its commit, and with the
     working tree's configuration when its commit holds none, so an
@@ -320,14 +371,19 @@ def run_report(arguments: argparse.Namespace) -> str:
     reports are read from the working tree's configuration for every ref.
     Each source holon is read as the configuration that pairs it with a ref
     names it, and a test report as the working tree's configuration names it
-    (``weft.holons.configured_sources``).
+    (``weft.holons.configured_sources``). A trace key of a source holon that
+    links no element is named on standard error.
+
+    Args:
+        arguments: The command's arguments, with the project options.
+        refs: The names the command is given for recorded refs.
 
     Raises:
         CommandError: The command cannot start; the error holds each of: no
             standard library directory is found, no configuration file is
             found, the configuration is invalid, no source pattern is given
             or configured, the configuration names no repository, and a ref
-            is not recorded.
+            of ``refs`` is not recorded.
         weft.configuration.ConfigurationError: A configuration at a commit is
             invalid, or its sources are malformed.
         weft.refs.RefError: A ref, a configuration, or a source file cannot be
@@ -354,14 +410,11 @@ def run_report(arguments: argparse.Namespace) -> str:
         stated = own
         checks.attempt(lambda: selected.over(stated.model, str(file)))
         checks.attempt(stated.repository_iri)
-        checks.attempt(lambda: recorded(stated, arguments.ref))
-        if arguments.compare is not None:
-            checks.attempt(lambda: recorded(stated, arguments.compare))
+        for name in refs:
+            checks.attempt(partial(recorded, stated, name))
     if library is None or located is None or checks.problems:
         raise checks.error()
     configuration, _ = read_project(located.configuration_file, selected)
-    ref = recorded(configuration, arguments.ref)
-    base_ref = None if arguments.compare is None else recorded(configuration, arguments.compare)
     versions = derive_refs(
         located.root, configuration, located.configuration_file, selected, library
     )
@@ -375,6 +428,28 @@ def run_report(arguments: argparse.Namespace) -> str:
                     file=sys.stderr,
                 )
     dataset = build_holons(configuration, versions, sources)
+    return Derived(located, selected, library, configuration, versions, dataset)
+
+
+def run_report(arguments: argparse.Namespace) -> str:
+    """Return the output of ``weft report``.
+
+    The refs are derived and the holons built as :func:`derived_project` states.
+
+    Raises:
+        CommandError: As :func:`derived_project` states.
+        weft.configuration.ConfigurationError: As :func:`derived_project` states.
+        weft.refs.RefError: As :func:`derived_project` states.
+        weft.toolkit.ToolkitError: The toolkit cannot export the sources.
+        weft.normative.DerivationError: The derivation fails.
+        weft.adapters.AdapterError: A source file does not hold what its adapter reads.
+        OSError: A configuration file cannot be read.
+    """
+    refs = [arguments.ref] if arguments.compare is None else [arguments.ref, arguments.compare]
+    derived = derived_project(arguments, refs)
+    configuration, dataset = derived.configuration, derived.dataset
+    ref = recorded(configuration, arguments.ref)
+    base_ref = None if arguments.compare is None else recorded(configuration, arguments.compare)
     base = configuration.project_base()
     rendered = report(dataset, base, ref)
     if base_ref is None:
@@ -387,6 +462,53 @@ def run_report(arguments: argparse.Namespace) -> str:
             {"report": as_data(rendered), "comparison": as_data(comparison)}, indent=2
         )
     return render_report(rendered) + "\n" + render_comparison(comparison)
+
+
+def run_docs(arguments: argparse.Namespace) -> str:
+    """Write the documentation pages of a recorded ref, and return what ``weft docs`` prints.
+
+    The refs are derived and the holons built as :func:`derived_project`
+    states. The pages are those ``weft.documentation.pages`` returns for the
+    ref, with the views ``weft.toolkit.plantuml_views`` renders of the ref's
+    sources at its commit, written as ``weft.documentation.write_pages``
+    writes them.
+
+    Returns:
+        One line that names the output directory and counts the pages.
+
+    Raises:
+        CommandError: As :func:`derived_project` states.
+        weft.configuration.ConfigurationError: As :func:`derived_project` states.
+        weft.refs.RefError: As :func:`derived_project` states.
+        weft.toolkit.ToolkitError: The toolkit cannot export the sources or render a view.
+        weft.normative.DerivationError: The derivation fails.
+        weft.adapters.AdapterError: A source file does not hold what its adapter reads.
+        OSError: A configuration file cannot be read, or a page cannot be written.
+    """
+    from weft.documentation import pages, write_pages
+    from weft.refs import sources_at
+    from weft.toolkit import plantuml_views
+    from weft.versions import model_at
+
+    derived = derived_project(arguments, [arguments.ref])
+    configuration, located = derived.configuration, derived.located
+    ref = recorded(configuration, arguments.ref)
+    version = next(version for version in derived.versions if version.ref == ref)
+    model = model_at(
+        located.root,
+        version.commit,
+        derived.selection,
+        configuration,
+        located.configuration_file,
+    )
+    views = plantuml_views(
+        sources_at(located.root, version.commit, model.sources),
+        derived.library,
+        packaged_sources(model),
+    )
+    rendered = report(derived.dataset, configuration.project_base(), ref)
+    written = write_pages(pages(rendered, version, views), arguments.output)
+    return f"wrote {len(written)} pages of {ref.full_name} to {arguments.output}"
 
 
 def one_line(message: str) -> str:
@@ -647,6 +769,7 @@ def run_library(arguments: argparse.Namespace) -> str:
 
 COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
     "report": run_report,
+    "docs": run_docs,
     "mcp": run_mcp,
     "check": run_check,
     "validate": run_validate,
