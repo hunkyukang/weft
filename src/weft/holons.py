@@ -20,6 +20,7 @@ from weft import __version__, profile
 from weft.adapters import SourceGraph
 from weft.configuration import (
     CLOSED_KEY,
+    ISSUES_ADAPTER,
     REF_KEY,
     Configuration,
     ConfigurationError,
@@ -297,8 +298,8 @@ def configured_sources(
     Raises:
         weft.configuration.ConfigurationError: ``configuration`` pairs a source
             with a ref it does not record; a source names a branch and a tag
-            that are both recorded; or two refs' configurations name different
-            sources with one name.
+            that are both recorded; two refs' configurations name different
+            sources with one name; or two issue snapshots pair with one ref.
     """
     found: dict[str, tuple[ConfiguredSource, Version | None]] = {}
     for source in configuration.sources:
@@ -321,6 +322,18 @@ def configured_sources(
                     f"{paired} with different settings; a source holon's name is unique "
                     "in the model"
                 )
+    snapshots: dict[RecordedRef, str] = {}
+    for name in sorted(found):
+        source, paired_version = found[name]
+        if source.adapter != ISSUES_ADAPTER or paired_version is None:
+            continue
+        earlier_name = snapshots.setdefault(paired_version.ref, name)
+        if earlier_name != name:
+            raise ConfigurationError(
+                f"the sources {earlier_name!r} and {name!r} are issue snapshots paired with "
+                f"{paired_version.ref.full_name}; a ref pairs with one issue snapshot, so that "
+                "a report shows one state of an issue"
+            )
     return [found[name] for name in sorted(found)]
 
 

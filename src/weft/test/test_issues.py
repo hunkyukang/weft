@@ -313,15 +313,19 @@ adapter = "issues"
 path = "data/issues.csv"
 ref = "main"
 
+[branch.feature]
+
+[branch.fixed]
+
 [source.issues-feature]
 adapter = "issues"
 path = "data/issues.csv"
-ref = "refs/heads/main"
+ref = "refs/heads/feature"
 
 [source.issues-fixed]
 adapter = "issues"
 path = "data/fixed.csv"
-ref = "main"
+ref = "fixed"
 at = "0123456789abcdef0123456789abcdef01234567"
 """
 

@@ -690,6 +690,32 @@ def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
     assert {gap["kind"] for gap in data["gaps"]} == {*FIXTURE_GAPS, *FIXTURE_ISSUE_GAPS}
 
 
+def test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    older = (GAPS / "issues.csv").read_text(encoding="utf-8")
+    older = older.replace(SYNCHRONIZED_AT, "2026-12-01T00:00:00Z")
+    older = older.replace("3,closed,completed,", "3,open,reopened,").replace(
+        ",false,2026-12-01T09:00:00Z", ",false,"
+    )
+    (directory / "older.csv").write_text(older, encoding="utf-8", newline="")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+            '\n[source.issues-older]\nadapter = "issues"\npath = "older.csv"\n'
+            'ref = "refs/heads/main"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair two issue snapshots with main")
+    assert main(report_arguments(directory, library)) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots paired with "
+        "refs/heads/main; a ref pairs with one issue snapshot, so that a report shows one "
+        "state of an issue\n"
+    )
+
+
 def test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration(
     library, tmp_path, capsys
 ):
