@@ -41,9 +41,11 @@ API = "https://api.github.com/"
 
 PAGE_SIZE = 100
 TIMEOUT_SECONDS = 30
-MESSAGE_LENGTH = 200
-EPOCH_DIGITS = 11
 """How long one request waits for GitHub before it fails."""
+MESSAGE_LENGTH = 200
+"""The most characters of GitHub's message that an error repeats."""
+EPOCH_DIGITS = 11
+"""The most digits of a rate limit reset time, in seconds since the epoch, that an error reads."""
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;[^,]*\brel="next"')
 TOKEN_VARIABLES = ("GITHUB_TOKEN", "GH_TOKEN")
 """The environment variables that hold a GitHub token, in order of preference."""
