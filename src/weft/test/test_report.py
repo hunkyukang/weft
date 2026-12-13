@@ -697,6 +697,13 @@ def test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers():
     assert [row["requirement"]["label"] for row in data["rows"]] == expected
 
 
+def test_texts_that_differ_only_in_leading_zeros_have_one_order():
+    texts = ["v1", "v01", "v001", "v2", "v10"]
+    expected = ("v001", "v01", "v1", "v2", "v10")
+    for rotation in range(len(texts)):
+        assert report.ordered(texts[rotation:] + texts[:rotation]) == expected
+
+
 KEY_BASES = {
     "issue": "https://example.org/numbered/issue/",
     "test": "https://example.org/numbered/test/",

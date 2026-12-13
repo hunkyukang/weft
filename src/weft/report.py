@@ -393,9 +393,10 @@ def natural(text: str) -> tuple[tuple[int, int | str], ...]:
 
 def sort_key(value: Any) -> tuple[Any, ...]:
     """Return the key values are sorted by: their rendered text in :func:`natural`
-    order, then their IRIs.
+    order, then that text, then their IRIs.
     """
-    return (natural(cell_value(value)), *iris(value))
+    rendered = cell_value(value)
+    return (natural(rendered), rendered, *iris(value))
 
 
 def ordered(values: Iterable[Any]) -> tuple[Any, ...]:
