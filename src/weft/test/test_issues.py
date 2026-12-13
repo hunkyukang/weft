@@ -237,6 +237,14 @@ def limited(remaining, reset):
     return headers
 
 
+class TruncatedBody:
+    def read(self):
+        raise http.client.IncompleteRead(b"{")
+
+    def close(self):
+        pass
+
+
 def raising(error):
     def answer(request):
         raise error(request) if callable(error) else error
@@ -290,6 +298,13 @@ def raising(error):
             ),
             "secret",
             r"GitHub answered 429 Too Many Requests for \S+$",
+        ),
+        (
+            lambda request: urllib.error.HTTPError(
+                request.full_url, 502, "Bad Gateway", Message(), TruncatedBody()
+            ),
+            "secret",
+            r"GitHub answered 502 Bad Gateway for \S+$",
         ),
         (urllib.error.URLError("no route"), None, "cannot be read: no route"),
         (TimeoutError("timed out"), None, "cannot be read: timed out"),

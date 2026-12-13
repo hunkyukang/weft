@@ -135,7 +135,7 @@ def refusal(error: urllib.error.HTTPError) -> str:
     """
     try:
         answer = json.loads(error.read())
-    except (ValueError, OSError):
+    except (ValueError, OSError, http.client.HTTPException):
         answer = None
     message = answer.get("message") if isinstance(answer, dict) else None
     stated = ""
