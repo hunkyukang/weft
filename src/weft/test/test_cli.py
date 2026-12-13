@@ -599,13 +599,15 @@ from weft.cli import main
 
 sys.exit(main(sys.argv[1:]))
 """
-CANNOT_RUN = [(["check"], 2), (["validate"], 2), (["report", "main"], 1)]
+CANNOT_RUN = [(["check"], 2), (["validate"], 2), (["report", "main"], 1), (["mcp"], 1)]
 
 
 @pytest.mark.parametrize(("command", "status"), CANNOT_RUN)
 def test_a_command_without_the_bindings_writes_one_line_and_no_traceback(
     configured, command, status
 ):
+    if command == ["mcp"]:
+        pytest.importorskip("mcp")
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     completed = subprocess.run(
         [sys.executable, "-c", BLOCKED_BINDINGS, *command],
@@ -623,7 +625,7 @@ def test_a_command_without_the_bindings_writes_one_line_and_no_traceback(
 @pytest.mark.parametrize(
     ("command", "status", "function"),
     [
-        (["check"], 2, "weft.service.check"),
+        (["check"], 2, "weft.service.checking"),
         (["validate"], 2, "weft.service.validation"),
         (["report", "main"], 1, "weft.versions.derive_refs"),
     ],
@@ -639,6 +641,79 @@ def test_an_exception_main_does_not_name_writes_one_line_and_no_traceback(
     captured = capsys.readouterr()
     assert captured.err == "weft: RuntimeError: the first line (and 1 more)\n"
     assert captured.out == ""
+
+
+UNPARSED_POLICY = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+
+<https://example.org/weft/cli-test/policy#Unparsed> a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:sparql [ sh:select "SELECT $this WHERE { nonsense" ] .
+"""
+RUN_MAIN = "import sys; from weft.cli import main; sys.exit(main(sys.argv[1:]))"
+
+
+def run_main(directory, *arguments):
+    """Run ``weft`` in a process of its own, where no test fixture handles its log records."""
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    return subprocess.Popen(
+        [sys.executable, "-c", RUN_MAIN, *arguments],
+        cwd=directory,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "subject"),
+    [
+        (["validate"], "working tree"),
+        (["validate", "--json"], "working tree"),
+        (["validate", "main"], "refs/heads/main"),
+    ],
+)
+def test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied(
+    configured, arguments, subject
+):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(UNPARSED_POLICY, encoding="utf-8")
+    commit(configured)
+    output, error = run_main(configured, *arguments).communicate()
+    (line,) = error.decode().splitlines()
+    assert line.startswith(f"weft: the shapes cannot be applied to the {subject}: ")
+    assert output == b""
+    raised = run_main(configured, "--traceback", *arguments)
+    output, error = raised.communicate()
+    assert raised.returncode == 1
+    assert "Traceback (most recent call last):" in error.decode()
+    assert "ServiceError: the shapes cannot be applied" in error.decode()
+
+
+def test_the_traceback_option_raises_what_stops_a_command(configured, monkeypatch):
+    def fail(*arguments):
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr("weft.service.checking", fail)
+    with pytest.raises(RuntimeError, match="stopped"):
+        main(["--traceback", "check"])
+    assert main(["check"]) == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a closed pipe is no BrokenPipeError there")
+@pytest.mark.parametrize(
+    ("arguments", "status"), [(["validate"], 2), (["check"], 2), (["library", "path"], 1)]
+)
+def test_a_closed_standard_output_gives_the_cannot_run_status_and_no_traceback(
+    configured, arguments, status
+):
+    if arguments == ["check"]:
+        (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    with_policy(configured)
+    running = run_main(configured, *arguments)
+    running.stdout.close()
+    error = running.stderr.read()
+    assert (running.wait(), error) == (status, b"")
 
 
 def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(

@@ -15,7 +15,8 @@ finds and installs the standard library (decision 0021). Only
 
 ``weft check`` and ``weft validate`` exit with status 0 when the model passes,
 1 when it does not, and 2 when the command cannot run. Every other command
-exits with 0 on success and 1 on failure.
+exits with 0 on success and 1 on failure. A command that cannot run writes
+one line per problem, and ``weft --traceback`` raises the exception instead.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import logging
+import os
 import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
@@ -168,6 +171,11 @@ def add_project_options(command: argparse.ArgumentParser) -> None:
 def parser() -> argparse.ArgumentParser:
     """Return the parser of the ``weft`` command's arguments."""
     command = argparse.ArgumentParser(prog="weft", description=__doc__.splitlines()[0])
+    command.add_argument(
+        "--traceback",
+        action="store_true",
+        help="raise the exception that stops a command, with its traceback, in place of one line",
+    )
     commands = command.add_subparsers(dest="command", required=True)
     reporting = commands.add_parser(
         "report",
@@ -492,7 +500,7 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
     """Return the output and the exit status of ``weft check``.
 
     The check is the one the MCP service's ``check`` tool runs
-    (``weft.service.check``). The status is 0 when it passes and 1 when it
+    (``weft.service.checking``). The status is 0 when it passes and 1 when it
     finds anything, in a source the paths select or in another. When every
     finding is in another source, a line on standard error names those sources.
 
@@ -502,16 +510,14 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
         OSError: A source or the configuration cannot be read.
         sysmlv2.Error: The standard library cannot be loaded.
     """
-    from weft.service import check
+    from weft.service import checking
 
-    project = served_project(arguments)
-    checked = check(project, arguments.paths or None)
+    checked, elsewhere = checking(served_project(arguments), arguments.paths or None)
     status = 0 if checked["passed"] else FOUND
     if arguments.json:
         return Outcome(json.dumps(checked, indent=2), status)
     note_untracked(checked["untracked"])
     if not checked["passed"] and not checked["findings"]:
-        elsewhere = sorted({finding["span"]["path"] for finding in check(project)["findings"]})
         named = f": {', '.join(elsewhere)}" if elsewhere else ""
         print(f"weft: the findings are in sources outside the paths given{named}", file=sys.stderr)
     return Outcome(render_check(checked), status)
@@ -720,36 +726,80 @@ def unnamed_failure(error: Exception) -> str:
     return f"{type(error).__name__}: {error}"
 
 
+def problems_of(error: Exception) -> Sequence[str]:
+    """Return the problems :func:`main` writes for an exception a subcommand raises."""
+    if isinstance(error, OSError):
+        return [f"{error.filename}: {error.strerror}" if error.filename else str(error)]
+    if isinstance(error, CommandError | ConfigurationError):
+        return error.problems
+    if isinstance(error, reported_failures()):
+        return [str(error)]
+    return [unnamed_failure(error)]
+
+
+@contextmanager
+def unlogged(command: str) -> Iterator[None]:
+    """Keep the records Weft's modules log out of standard error while ``command`` runs,
+    unless it is ``mcp``, whose process is the service the records are logged for.
+
+    Without a handler, Python writes a record at warning level or above to
+    standard error, with the traceback the record carries.
+    """
+    logger = logging.getLogger("weft")
+    handler = logging.NullHandler()
+    if command != "mcp":
+        logger.addHandler(handler)
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+
+
+def written(output: str) -> bool:
+    """Write ``output`` to standard output, and return whether its reader took it.
+
+    When the reader has closed standard output, the stream is pointed at the
+    null device, so that the interpreter's flush at exit raises nothing.
+    """
+    try:
+        sys.stdout.write(output if output.endswith("\n") else output + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return False
+    return True
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``weft`` command.
 
     Returns:
         The status the subcommand's outcome gives, 0 otherwise; and when the
-        subcommand cannot run, whatever exception it raises, its status in
+        subcommand cannot run, whatever exception it raises, or the reader
+        closes standard output before the output is written, its status in
         :data:`FAILURE`, or 1. The error is written to standard error, one
-        line per problem, and no traceback is written.
+        line per problem, and no traceback is written. A closed standard
+        output is not reported.
+
+    Raises:
+        Exception: With ``--traceback``, the exception that stops the subcommand.
     """
     arguments = parser().parse_args(argv)
-    try:
+    failure = FAILURE.get(arguments.command, 1)
+    if arguments.traceback:
         ran = COMMANDS[arguments.command](arguments)
-    except OSError as error:
-        described = f"{error.filename}: {error.strerror}" if error.filename else str(error)
-        problems: Sequence[str] = [described]
-    except (CommandError, ConfigurationError) as error:
-        problems = error.problems
-    except reported_failures() as error:
-        problems = [str(error)]
-    except Exception as error:
-        problems = [unnamed_failure(error)]
     else:
-        outcome = Outcome(ran) if isinstance(ran, str) else ran
-        if outcome.output:
-            output = outcome.output
-            sys.stdout.write(output if output.endswith("\n") else output + "\n")
-        return outcome.status
-    for problem in problems:
-        print(f"weft: {one_line(problem)}", file=sys.stderr)
-    return FAILURE.get(arguments.command, 1)
+        try:
+            with unlogged(arguments.command):
+                ran = COMMANDS[arguments.command](arguments)
+        except Exception as error:
+            for problem in problems_of(error):
+                print(f"weft: {one_line(problem)}", file=sys.stderr)
+            return failure
+    outcome = Outcome(ran) if isinstance(ran, str) else ran
+    if outcome.output and not written(outcome.output):
+        return failure
+    return outcome.status
 
 
 if __name__ == "__main__":
