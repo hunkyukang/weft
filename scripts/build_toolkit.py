@@ -3,17 +3,31 @@
 Clones sysml-toolkit at the commit in ``toolkit/pins.toml``, checks that its
 standard-library submodule resolves to the pinned commit, applies the patch
 series in ``toolkit/patches/`` in name order (decision 0011), and builds an
-abi3 wheel with maturin into ``build/toolkit/wheelhouse``.
+abi3 wheel with maturin into ``build/toolkit/wheelhouse``. maturin runs in the
+toolkit checkout, so rustup selects the toolchain the checkout's
+``rust-toolchain.toml`` names.
+
+The wheel is a modified build of an Apache-2.0 work (decision 0011), so the
+script then places in it the toolkit's license, a notice that names the pinned
+commit and each patch with the files it changes, the license files of every
+crate the wheel's SBOM lists, and the Rust standard library's copyright notices
+where the toolchain carries them. It refuses a crate whose declared license is
+not in ``PERMITTED_LICENSES`` (AGENTS.md rule 13).
 
 Usage::
 
-    python scripts/build_toolkit.py [--install] [--out DIR]
+    python scripts/build_toolkit.py [--install] [--out DIR] [--local-version LABEL]
     python scripts/build_toolkit.py --library DIR
+
+``--local-version`` gives the wheel's version the local version label
+``LABEL``, so ``--local-version weft.4`` turns ``0.13.0`` into
+``0.13.0+weft.4``. Without it the wheel keeps the toolkit's version.
 
 ``--install`` installs the wheel into the running interpreter's environment,
 with ``python -m pip`` when that environment has pip and with ``uv pip`` when
-it does not and ``uv`` is on the path. Requires git, a Rust toolchain at the
-version the toolkit's workspace manifest names, and maturin.
+it does not and ``uv`` is on the path. Requires git, rustup or a Rust toolchain at
+the version the toolkit's ``rust-toolchain.toml`` names, and a maturin that
+writes an SBOM into the wheel.
 
 ``--library`` builds nothing: it checks out only the ``sysml.library``
 directory of SysML-v2-Release at the pinned library commit into ``DIR`` and
@@ -23,12 +37,17 @@ prints the library's path. Requires git.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import importlib.util
+import json
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +55,23 @@ REPOSITORY = "https://github.com/Open-MBEE/sysml-toolkit"
 LIBRARY_SUBMODULE = "spec-refs/SysML-v2-Release"
 LIBRARY_REPOSITORY = "https://github.com/Systems-Modeling/SysML-v2-Release"
 LIBRARY_DIRECTORY = "sysml.library"
+PERMITTED_LICENSES = frozenset(
+    {
+        "Apache-2.0",
+        "Apache-2.0 WITH LLVM-exception",
+        "BSD-3-Clause",
+        "MIT",
+        "Unicode-3.0",
+        "Unlicense",
+    }
+)
+LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice|unlicense|copyright)", re.IGNORECASE)
+# r-efi is compiled only for UEFI targets, and its package holds no license file.
+WITHOUT_LICENSE_FILE = frozenset({"r-efi"})
+LICENSE_TERM = re.compile(r"\(|\)|\bAND\b|\bOR\b|[^\s()]+(?: WITH [^\s()]+)?")
+LOCAL_VERSION_LABEL = re.compile(r"[A-Za-z0-9]+(\.[A-Za-z0-9]+)*")
+ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+STANDARD_LIBRARY_NOTICES = "COPYRIGHT-library.html"
 
 
 def run(*args: str | Path, cwd: Path | None = None) -> str:
@@ -100,6 +136,213 @@ def apply_patches(source: Path) -> list[Path]:
     return patches
 
 
+def permitted(expression: str) -> bool:
+    """Return whether an SPDX license expression is satisfied by ``PERMITTED_LICENSES`` alone."""
+    words = {"(": "(", ")": ")", "AND": "and", "OR": "or"}
+    terms = [
+        words.get(term, str(term in PERMITTED_LICENSES))
+        for term in LICENSE_TERM.findall(expression)
+    ]
+    try:
+        return bool(terms) and bool(eval(" ".join(terms), {"__builtins__": {}}))
+    except SyntaxError:
+        return False
+
+
+def crate_directories(source: Path) -> dict[tuple[str, str], Path | None]:
+    """Return each package cargo resolves for the toolkit workspace, by name and version.
+
+    The value is the package's directory, or ``None`` for a member of the workspace.
+    """
+    metadata = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked", cwd=source))
+    return {
+        (package["name"], package["version"]): (
+            Path(package["manifest_path"]).parent if package["source"] else None
+        )
+        for package in metadata["packages"]
+    }
+
+
+def modification_notice(toolkit: str, patches: list[Path]) -> str:
+    """Return the notice that states which commit the wheel was built from and what was changed."""
+    lines = [
+        "This wheel is a modified build of sysml-toolkit, whose license is in the file LICENSE",
+        "beside this one.",
+        "",
+        f"Source: {REPOSITORY} at commit {toolkit}.",
+        "",
+        "Weft (https://github.com/zwelz3/weft) changed that source before the build by",
+        "applying the patches of its directory toolkit/patches, listed below in the order",
+        "they were applied. Each patch changed the files listed under it. No other file of",
+        "the source was changed.",
+    ]
+    if not patches:
+        lines += ["", "No patch was applied."]
+    for patch in patches:
+        content = patch.read_bytes()
+        changed = sorted(
+            set(re.findall(r"^diff --git a/(\S+) b/", content.decode("utf-8"), re.MULTILINE))
+        )
+        lines += ["", f"{patch.name} (SHA-256 {hashlib.sha256(content).hexdigest()})"]
+        lines += [f"    {path}" for path in changed]
+    return "\n".join(lines) + "\n"
+
+
+def third_party_notices(
+    components: list[dict], crates: dict[tuple[str, str], Path | None]
+) -> tuple[str, dict[str, bytes]]:
+    """Return the index of the wheel's crates and their license files by path under ``licenses``.
+
+    Raises:
+        SystemExit: A crate's declared license is not permitted, cargo does not
+            know the crate, or its package holds no license file.
+    """
+    index = [
+        "The extension module in this wheel is compiled from the crates listed below, which",
+        "the wheel's SBOM names. Each line gives a crate, its version, and the license its",
+        "package declares. The license files of each crate that is not part of sysml-toolkit",
+        "are in the directory third-party, under the crate's name and version.",
+        "",
+    ]
+    files: dict[str, bytes] = {}
+    for component in sorted(components, key=lambda c: (c["name"], c["version"])):
+        name, version = component["name"], component["version"]
+        declared = " AND ".join(
+            entry.get("expression") or entry.get("license", {}).get("id", "")
+            for entry in component.get("licenses", [])
+        )
+        if not permitted(declared):
+            sys.exit(f"{name} {version} declares the license {declared!r}, which is not permitted")
+        if (name, version) not in crates:
+            sys.exit(f"the wheel's SBOM lists {name} {version}, which cargo metadata does not")
+        directory = crates[name, version]
+        if directory is None:
+            index.append(f"{name} {version}: {declared} (sysml-toolkit, see LICENSE)")
+            continue
+        found = sorted(
+            path for path in directory.iterdir() if path.is_file() and LICENSE_FILE.match(path.name)
+        )
+        if not found and name not in WITHOUT_LICENSE_FILE:
+            sys.exit(f"{name} {version} has no license file in {directory}")
+        index.append(f"{name} {version}: {declared}" + ("" if found else " (no license file)"))
+        for path in found:
+            files[f"third-party/{name}-{version}/{path.name}"] = path.read_bytes()
+    return "\n".join(index) + "\n", files
+
+
+def standard_library_notices(source: Path) -> tuple[str, dict[str, bytes]]:
+    """Return the index line for the Rust standard library and its notices by path.
+
+    The notices are the file the toolchain that builds ``source`` carries under
+    ``share/doc/rust``, and the mapping is empty when the toolchain carries none.
+    """
+    sysroot = Path(run("rustc", "--print", "sysroot", cwd=source))
+    notices = sysroot / "share" / "doc" / "rust" / STANDARD_LIBRARY_NOTICES
+    line = "\nThe extension module also links the Rust standard library (MIT OR Apache-2.0). "
+    if not notices.is_file():
+        return line + f"The toolchain that built it carries no {STANDARD_LIBRARY_NOTICES}.\n", {}
+    path = f"rust-standard-library/{STANDARD_LIBRARY_NOTICES}"
+    return line + f"Its copyright notices are in {path}.\n", {path: notices.read_bytes()}
+
+
+def record_line(name: str, content: bytes) -> str:
+    """Return the line of a wheel's ``RECORD`` for a file with this content."""
+    digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode()
+    return f"{name},sha256={digest},{len(content)}"
+
+
+def member(name: str) -> zipfile.ZipInfo:
+    """Return the archive entry of a file this script adds to a wheel."""
+    info = zipfile.ZipInfo(name, ZIP_EPOCH)
+    info.external_attr = 0o644 << 16
+    return info
+
+
+def renamed(info: zipfile.ZipInfo, name: str) -> zipfile.ZipInfo:
+    """Return ``info`` with its file name set to ``name``."""
+    info.filename = name
+    return info
+
+
+def metadata(content: bytes, version: str, license_files: list[str]) -> bytes:
+    """Return a wheel's ``METADATA`` with this version and a ``License-File`` field per file."""
+    head, separator, body = content.decode("utf-8").partition("\n\n")
+    head = re.sub(r"^Version: .*$", f"Version: {version}", head, flags=re.MULTILINE)
+    head += "".join(f"\nLicense-File: {name}" for name in license_files)
+    return (head + separator + body).encode("utf-8")
+
+
+def add_notices(
+    wheel: Path,
+    source: Path,
+    toolkit: str,
+    patches: list[Path],
+    local_version: str | None = None,
+) -> Path:
+    """Rewrite ``wheel`` with the license, modification notice, and third-party notices.
+
+    The files go under ``licenses`` in the wheel's ``dist-info`` directory, and the
+    wheel's metadata names each. With ``local_version`` the wheel's version takes
+    that local version label, in its metadata and in its file name.
+
+    Returns:
+        The rewritten wheel's path, which differs from ``wheel`` only with a label.
+
+    Raises:
+        SystemExit: The wheel holds no CycloneDX SBOM, or ``third_party_notices``
+            refuses one of its components.
+    """
+    distribution, version, tags = wheel.name.split("-", 2)
+    labelled = f"{version}+{local_version}" if local_version else version
+    old, new = f"{distribution}-{version}.dist-info/", f"{distribution}-{labelled}.dist-info/"
+    with zipfile.ZipFile(wheel) as archive:
+        members = [
+            (info.filename, info, archive.read(info))
+            for info in archive.infolist()
+            if not info.is_dir()
+        ]
+    boms = [content for name, _, content in members if name.endswith(".cyclonedx.json")]
+    if not boms:
+        sys.exit(f"{wheel.name} holds no CycloneDX SBOM; build it with a maturin that writes one")
+    components = [component for bom in boms for component in json.loads(bom)["components"]]
+    index, licenses = third_party_notices(components, crate_directories(source))
+    standard_library, notices = standard_library_notices(source)
+    licenses |= notices | {
+        "LICENSE": (source / "LICENSE").read_bytes(),
+        "MODIFICATIONS.txt": modification_notice(toolkit, patches).encode("utf-8"),
+        "THIRD-PARTY.txt": (index + standard_library).encode("utf-8"),
+    }
+    written = [
+        (
+            renamed(info, name.replace(old, new, 1)) if name.startswith(old) else info,
+            metadata(content, labelled, sorted(licenses)) if name == f"{old}METADATA" else content,
+        )
+        for name, info, content in members
+        if name != f"{old}RECORD"
+    ]
+    written += [(member(f"{new}licenses/{name}"), licenses[name]) for name in sorted(licenses)]
+    record = [record_line(info.filename, content) for info, content in written]
+    record.append(f"{new}RECORD,,")
+    written.append((member(f"{new}RECORD"), ("\n".join(record) + "\n").encode("utf-8")))
+    rewritten = wheel.with_name(f"{distribution}-{labelled}-{tags}")
+    wheel.unlink()
+    with zipfile.ZipFile(rewritten, "w", zipfile.ZIP_DEFLATED) as archive:
+        for info, content in written:
+            archive.writestr(info, content, zipfile.ZIP_DEFLATED)
+    return rewritten
+
+
+def local_version_label(label: str) -> str:
+    """Return ``label`` when it is a PEP 440 local version label.
+
+    Raises:
+        argparse.ArgumentTypeError: It is not one.
+    """
+    if not LOCAL_VERSION_LABEL.fullmatch(label):
+        raise argparse.ArgumentTypeError(f"{label!r} is not a local version label")
+    return label
+
+
 def installer() -> list[str]:
     """Return the command prefix that installs a wheel into the running interpreter's environment.
 
@@ -123,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "build" / "toolkit" / "wheelhouse")
     parser.add_argument("--install", action="store_true")
     parser.add_argument("--library", type=Path, metavar="DIR")
+    parser.add_argument("--local-version", type=local_version_label, metavar="LABEL")
     args = parser.parse_args(argv)
 
     pins = tomllib.loads((ROOT / "toolkit" / "pins.toml").read_text(encoding="utf-8"))
@@ -136,13 +380,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"sysml-toolkit {pins['toolkit'][:12]} with {len(patches)} patch(es)")
 
     manifest = source / "crates" / "sysmlv2-py" / "Cargo.toml"
+    out = args.out.resolve()
     subprocess.run(
-        ["maturin", "build", "--release", "--manifest-path", str(manifest), "--out", str(args.out)],
+        ["maturin", "build", "--release", "--manifest-path", str(manifest), "--out", str(out)],
         check=True,
+        cwd=source,
     )
+    built = max(out.glob("sysmlv2-*.whl"), key=lambda p: p.stat().st_mtime)
+    wheel = add_notices(built, source, pins["toolkit"], patches, args.local_version)
+    print(wheel)
     if install is not None:
-        wheels = sorted(args.out.glob("sysmlv2-*.whl"), key=lambda p: p.stat().st_mtime)
-        subprocess.run([*install, str(wheels[-1])], check=True)
+        subprocess.run([*install, str(wheel)], check=True)
     return 0
 
 

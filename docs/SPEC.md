@@ -38,6 +38,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given the pin file and an empty patch series, when `scripts/build_toolkit.py` runs, then it produces a wheel of the toolkit at the pinned commit.
   - acceptance: Given a patch that does not apply, when the script runs, then it exits non-zero and names the patch.
   - verifiedBy: src/weft/test/test_build_toolkit.py::test_a_stale_patch_is_named_with_gits_message
+  - verifiedBy: src/weft/test/test_build_toolkit.py::test_the_build_fetches_the_pinned_commit_and_checks_the_library_pin
+  - verifiedBy: src/weft/test/test_build_toolkit.py::test_the_build_applies_the_patches_in_name_order_before_maturin
   - verifiedBy: src/weft/test/test_build_toolkit.py::test_ci_and_the_pixi_task_build_the_bindings_with_the_script
   - verifiedBy: src/weft/test/test_package.py::test_the_installed_bindings_are_built_with_the_patch_series
   - verifiedBy: src/weft/test/test_package.py::test_the_installed_bindings_are_the_release_the_versions_table_names

@@ -1,9 +1,14 @@
 """The toolkit build script reports why a failing git step failed."""
 
+import base64
+import hashlib
 import importlib.util
+import json
 import subprocess
 import sys
 import tomllib
+import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -55,8 +60,19 @@ def test_a_stale_patch_is_named_with_gits_message(build_toolkit, tmp_path, monke
 
 def test_ci_and_the_pixi_task_build_the_bindings_with_the_script():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "python scripts/build_toolkit.py --out wheelhouse" in workflow
-    assert "maturin build" not in workflow
+    _, _, step = workflow.partition("      - name: Build the patched bindings\n")
+    commands, _, _ = step.partition("        run: |\n")[2].partition("\n\n")
+    assert [line.strip() for line in commands.splitlines()] == [
+        'python -m pip install "maturin>=1.5,<2"',
+        "python scripts/build_toolkit.py --out wheelhouse"
+        ' ${BINDINGS_LOCAL_VERSION:+--local-version "${BINDINGS_LOCAL_VERSION}"}',
+        "cd build/toolkit/sysml-toolkit",
+        "channel=$(sed -n 's/^channel = \"\\(.*\\)\"/\\1/p' rust-toolchain.toml)",
+        'rustc --version | grep -F "rustc ${channel} "',
+    ]
+    assert workflow.count("maturin") == 1
+    assert workflow.count("--out wheelhouse") == 1
+    assert "pip wheel" not in workflow
     pixi = tomllib.loads((ROOT / "pixi.toml").read_text(encoding="utf-8"))
     task = pixi["feature"]["tasks-toolkit"]["tasks"]["toolkit"]
     assert task["cmd"] == "python scripts/build_toolkit.py --install"
@@ -79,25 +95,301 @@ def test_library_checks_out_only_the_pinned_standard_library(build_toolkit, tmp_
     )
 
 
+TOOLKIT_PIN = "a" * 40
+LIBRARY_PIN = "b" * 40
+PATCHES = {
+    "0002-second.patch": ["crates/model/src/json.rs", "CHANGELOG.md"],
+    "0010-tenth.patch": ["crates/py/src/lib.rs"],
+    "0001-first.patch": ["crates/parser/tests/check.rs"],
+}
+DIST_INFO = "sysmlv2-0.13.0.dist-info"
+
+
+class Build:
+    """A project root whose git, cargo, maturin, and installer commands are recorded and
+    answered at ``subprocess.run`` instead of run."""
+
+    def __init__(self, module, root):
+        self.module = module
+        self.root = root
+        self.source = root / "build" / "toolkit" / "sysml-toolkit"
+        self.out = root / "wheelhouse"
+        self.commands = []
+        self.library = LIBRARY_PIN
+        self.crates = {("leftpad", "1.2.0"): ("MIT", {"LICENSE-MIT": b"MIT text"})}
+        self.sbom = True
+        (root / "toolkit" / "patches").mkdir(parents=True)
+        (root / "toolkit" / "pins.toml").write_text(
+            f'toolkit = "{TOOLKIT_PIN}"\nlibrary = "{LIBRARY_PIN}"\n', encoding="utf-8"
+        )
+        for name, changed in PATCHES.items():
+            (root / "toolkit" / "patches" / name).write_text(
+                "".join(f"diff --git a/{path} b/{path}\n" for path in changed), encoding="utf-8"
+            )
+
+    def components(self):
+        own = {
+            "name": "sysmlv2-model",
+            "version": "0.13.0",
+            "licenses": [{"expression": "Apache-2.0"}],
+        }
+        return [own] + [
+            {"name": name, "version": version, "licenses": [{"expression": declared}]}
+            for (name, version), (declared, _) in self.crates.items()
+        ]
+
+    def packages(self):
+        packages = [
+            {
+                "name": "sysmlv2-model",
+                "version": "0.13.0",
+                "source": None,
+                "manifest_path": str(self.source / "crates" / "sysmlv2-model" / "Cargo.toml"),
+            }
+        ]
+        for (name, version), (_, files) in self.crates.items():
+            directory = self.root / "registry" / f"{name}-{version}"
+            directory.mkdir(parents=True, exist_ok=True)
+            for file, content in files.items():
+                (directory / file).write_bytes(content)
+            packages.append(
+                {
+                    "name": name,
+                    "version": version,
+                    "source": "registry+https://github.com/rust-lang/crates.io-index",
+                    "manifest_path": str(directory / "Cargo.toml"),
+                }
+            )
+        return packages
+
+    def write_wheel(self, out):
+        out.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(out / "sysmlv2-0.13.0-cp39-abi3-linux_x86_64.whl", "w") as wheel:
+            wheel.writestr("sysmlv2/__init__.py", "")
+            wheel.writestr(f"{DIST_INFO}/METADATA", "Name: sysmlv2\nVersion: 0.13.0\n\nBody.\n")
+            wheel.writestr(f"{DIST_INFO}/RECORD", "stale\n")
+            if self.sbom:
+                wheel.writestr(
+                    f"{DIST_INFO}/sboms/sysmlv2-py.cyclonedx.json",
+                    json.dumps({"components": self.components()}),
+                )
+
+    def run(self, command, cwd=None, **options):
+        self.commands.append((command, cwd))
+        output = ""
+        if command[:2] == ["git", "checkout"]:
+            self.source.mkdir(parents=True, exist_ok=True)
+            (self.source / "LICENSE").write_bytes(b"Apache License\n")
+        elif "rev-parse" in command:
+            output = self.library + "\n"
+        elif command[:2] == ["cargo", "metadata"]:
+            output = json.dumps({"packages": self.packages()})
+        elif command[:2] == ["rustc", "--print"]:
+            output = str(self.root / "sysroot") + "\n"
+        elif command[0] == "maturin":
+            self.write_wheel(Path(command[command.index("--out") + 1]))
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    def main(self, *options):
+        return self.module.main(["--out", str(self.out), *options])
+
+    def position(self, *words):
+        """The index of the one recorded command that starts with ``words``."""
+        found = [
+            i
+            for i, (command, _) in enumerate(self.commands)
+            if command[: len(words)] == list(words)
+        ]
+        assert len(found) == 1, (words, self.commands)
+        return found[0]
+
+    def wheel(self):
+        (wheel,) = self.out.glob("*.whl")
+        return wheel
+
+    def licenses(self):
+        with zipfile.ZipFile(self.wheel()) as wheel:
+            return {
+                name.partition("/licenses/")[2]: wheel.read(name)
+                for name in wheel.namelist()
+                if "/licenses/" in name
+            }
+
+
 @pytest.fixture
-def built_wheel(build_toolkit, tmp_path, monkeypatch):
-    """Replace the checkout, the patches, and maturin, and return the wheel a build leaves
-    and the commands ``main`` runs after it."""
-    wheel = tmp_path / "wheelhouse" / "sysmlv2-0.0.0-cp39-abi3-any.whl"
-    commands = []
+def build(build_toolkit, tmp_path, monkeypatch):
+    stubbed = Build(build_toolkit, tmp_path)
+    monkeypatch.setattr(build_toolkit, "ROOT", tmp_path)
+    monkeypatch.setattr(build_toolkit.subprocess, "run", stubbed.run)
+    return stubbed
 
-    def record(command, check):
-        assert check
-        if command[0] == "maturin":
-            wheel.parent.mkdir()
-            wheel.touch()
-        else:
-            commands.append(command)
 
-    monkeypatch.setattr(build_toolkit, "checkout", lambda *args: None)
-    monkeypatch.setattr(build_toolkit, "apply_patches", lambda source: [])
-    monkeypatch.setattr(build_toolkit.subprocess, "run", record)
-    return wheel, commands
+def test_the_build_fetches_the_pinned_commit_and_checks_the_library_pin(build):
+    assert build.main() == 0
+    fetch, cwd = build.commands[build.position("git", "fetch")]
+    assert fetch[-2:] == ["origin", TOOLKIT_PIN]
+    assert cwd == build.source
+    assert build.position("git", "fetch") < build.position("git", "checkout")
+    assert build.position("git", "checkout") < build.position("maturin")
+
+
+def test_a_library_submodule_at_another_commit_stops_the_build(build):
+    build.library = "c" * 40
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    assert "c" * 40 in str(exit_info.value.code)
+    assert LIBRARY_PIN in str(exit_info.value.code)
+    assert not any(command[0] == "maturin" for command, _ in build.commands)
+
+
+def test_the_build_applies_the_patches_in_name_order_before_maturin(build):
+    assert build.main() == 0
+    applied = [
+        (Path(command[-1]).name, index)
+        for index, (command, cwd) in enumerate(build.commands)
+        if command[:3] == ["git", "apply", "--index"] and cwd == build.source
+    ]
+    assert [name for name, _ in applied] == sorted(PATCHES)
+    assert build.position("git", "checkout") < applied[0][1]
+    assert applied[-1][1] < build.position("maturin")
+
+
+def test_maturin_builds_the_bindings_crate_in_the_toolkit_checkout(build):
+    assert build.main() == 0
+    command, cwd = build.commands[build.position("maturin")]
+    manifest = build.source / "crates" / "sysmlv2-py" / "Cargo.toml"
+    assert command[:5] == ["maturin", "build", "--release", "--manifest-path", str(manifest)]
+    assert cwd == build.source
+
+
+def test_the_built_wheel_carries_the_license_and_names_the_commit_and_each_patch(build):
+    assert build.main() == 0
+    licenses = build.licenses()
+    assert licenses["LICENSE"] == b"Apache License\n"
+    notice = licenses["MODIFICATIONS.txt"].decode("utf-8")
+    assert f"at commit {TOOLKIT_PIN}" in notice
+    positions = [notice.index(name) for name in sorted(PATCHES)]
+    assert positions == sorted(positions)
+    for name, changed in PATCHES.items():
+        digest = hashlib.sha256((build.root / "toolkit" / "patches" / name).read_bytes())
+        assert f"{name} (SHA-256 {digest.hexdigest()})" in notice
+        for path in changed:
+            assert f"    {path}\n" in notice
+
+
+def test_the_built_wheel_carries_each_crates_license_files(build):
+    build.crates["sha1", "1.2.0"] = (
+        "BSD-3-Clause",
+        {"LICENSE": b"BSD text", "README.md": b"readme"},
+    )
+    assert build.main() == 0
+    licenses = build.licenses()
+    assert licenses["third-party/leftpad-1.2.0/LICENSE-MIT"] == b"MIT text"
+    assert licenses["third-party/sha1-1.2.0/LICENSE"] == b"BSD text"
+    assert not any("README" in name or "sysmlv2-model" in name for name in licenses)
+    index = licenses["THIRD-PARTY.txt"].decode("utf-8")
+    assert "leftpad 1.2.0: MIT\n" in index
+    assert "sha1 1.2.0: BSD-3-Clause\n" in index
+    assert "sysmlv2-model 0.13.0: Apache-2.0 (sysml-toolkit, see LICENSE)\n" in index
+
+
+def test_the_built_wheel_carries_the_standard_librarys_notices_where_the_toolchain_has_them(
+    build,
+):
+    assert build.main() == 0
+    assert not any("rust-standard-library" in name for name in build.licenses())
+    assert "carries no COPYRIGHT-library.html" in build.licenses()["THIRD-PARTY.txt"].decode()
+    _, cwd = build.commands[build.position("rustc", "--print", "sysroot")]
+    assert cwd == build.source
+    build.wheel().unlink()
+    notices = build.root / "sysroot" / "share" / "doc" / "rust" / "COPYRIGHT-library.html"
+    notices.parent.mkdir(parents=True)
+    notices.write_bytes(b"<html>notices</html>")
+    assert build.main() == 0
+    path = "rust-standard-library/COPYRIGHT-library.html"
+    assert build.licenses()[path] == b"<html>notices</html>"
+    assert f"are in {path}." in build.licenses()["THIRD-PARTY.txt"].decode()
+
+
+def test_the_rewritten_wheel_records_and_declares_every_file(build):
+    assert build.main() == 0
+    with zipfile.ZipFile(build.wheel()) as wheel:
+        contents = {name: wheel.read(name) for name in wheel.namelist()}
+    record = contents.pop(f"{DIST_INFO}/RECORD").decode("utf-8").splitlines()
+    assert record.pop() == f"{DIST_INFO}/RECORD,,"
+    assert record == [
+        f"{name},sha256="
+        f"{base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b'=').decode()},"
+        f"{len(content)}"
+        for name, content in contents.items()
+    ]
+    head, _, body = contents[f"{DIST_INFO}/METADATA"].decode("utf-8").partition("\n\n")
+    assert body == "Body.\n"
+    declared = [line.removeprefix("License-File: ") for line in head.splitlines()[2:]]
+    assert declared == sorted(build.licenses())
+
+
+def test_a_crate_whose_license_is_not_permitted_stops_the_build(build):
+    build.crates["copyleft", "1.2.0"] = ("GPL-3.0-only", {"COPYING": b"GPL text"})
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    assert "copyleft 1.2.0" in str(exit_info.value.code)
+    assert "GPL-3.0-only" in str(exit_info.value.code)
+
+
+def test_a_crate_without_a_license_file_stops_the_build(build):
+    build.crates["bare", "1.2.0"] = ("MIT", {"README.md": b"readme"})
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    assert "bare 1.2.0 has no license file" in str(exit_info.value.code)
+
+
+def test_a_wheel_without_an_sbom_stops_the_build(build):
+    build.sbom = False
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    assert "SBOM" in str(exit_info.value.code)
+
+
+def test_a_local_version_label_names_the_wheel_and_its_metadata(build):
+    assert build.main("--local-version", "weft.4") == 0
+    assert build.wheel().name == "sysmlv2-0.13.0+weft.4-cp39-abi3-linux_x86_64.whl"
+    with zipfile.ZipFile(build.wheel()) as wheel:
+        names = wheel.namelist()
+        metadata = wheel.read("sysmlv2-0.13.0+weft.4.dist-info/METADATA").decode("utf-8")
+    assert "Version: 0.13.0+weft.4\n" in metadata
+    assert "sysmlv2/__init__.py" in names
+    assert not any(name.startswith(DIST_INFO) for name in names)
+
+
+def test_a_label_that_is_not_a_local_version_label_is_refused(build):
+    with pytest.raises(SystemExit):
+        build.main("--local-version", "weft 4")
+    assert build.commands == []
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("MIT", True),
+        ("MIT OR Apache-2.0", True),
+        ("Unlicense OR MIT", True),
+        ("MIT OR Apache-2.0 OR LGPL-2.1-or-later", True),
+        ("Apache-2.0 WITH LLVM-exception", True),
+        ("(MIT OR Apache-2.0) AND Unicode-3.0", True),
+        ("BSD-3-Clause", True),
+        ("LGPL-2.1-or-later", False),
+        ("MIT AND GPL-3.0-only", False),
+        ("(MIT OR Apache-2.0) AND MPL-2.0", False),
+        ("Apache-2.0 WITH Classpath-exception-2.0", False),
+        ("MIT OR", False),
+        ("", False),
+    ],
+)
+def test_a_license_expression_is_permitted_only_through_permitted_licenses(
+    build_toolkit, expression, expected
+):
+    assert build_toolkit.permitted(expression) is expected
 
 
 def environment(build_toolkit, monkeypatch, pip, uv):
@@ -107,38 +399,43 @@ def environment(build_toolkit, monkeypatch, pip, uv):
     monkeypatch.setattr(build_toolkit.shutil, "which", lambda name: uv)
 
 
-def test_install_uses_pip_where_the_environment_has_it(build_toolkit, built_wheel, monkeypatch):
-    wheel, commands = built_wheel
+def test_install_uses_pip_where_the_environment_has_it(build_toolkit, build, monkeypatch):
     environment(build_toolkit, monkeypatch, pip=True, uv="/bin/uv")
-    assert build_toolkit.main(["--install", "--out", str(wheel.parent)]) == 0
-    assert commands == [[sys.executable, "-m", "pip", "install", "--force-reinstall", str(wheel)]]
-
-
-def test_install_uses_uv_in_an_environment_without_pip(build_toolkit, built_wheel, monkeypatch):
-    wheel, commands = built_wheel
-    environment(build_toolkit, monkeypatch, pip=False, uv="/bin/uv")
-    assert build_toolkit.main(["--install", "--out", str(wheel.parent)]) == 0
-    assert commands == [
-        ["/bin/uv", "pip", "install", "--python", sys.executable, "--reinstall", str(wheel)]
+    assert build.main("--install") == 0
+    assert build.commands[-1][0] == [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--force-reinstall",
+        str(build.wheel()),
     ]
 
 
-def test_install_without_pip_or_uv_names_both_before_building(
-    build_toolkit, built_wheel, monkeypatch
-):
-    wheel, commands = built_wheel
+def test_install_uses_uv_in_an_environment_without_pip(build_toolkit, build, monkeypatch):
+    environment(build_toolkit, monkeypatch, pip=False, uv="/bin/uv")
+    assert build.main("--install") == 0
+    assert build.commands[-1][0] == [
+        "/bin/uv",
+        "pip",
+        "install",
+        "--python",
+        sys.executable,
+        "--reinstall",
+        str(build.wheel()),
+    ]
+
+
+def test_install_without_pip_or_uv_names_both_before_building(build_toolkit, build, monkeypatch):
     environment(build_toolkit, monkeypatch, pip=False, uv=None)
     with pytest.raises(SystemExit) as exit_info:
-        build_toolkit.main(["--install", "--out", str(wheel.parent)])
+        build.main("--install")
     message = str(exit_info.value.code)
     assert "pip" in message and "uv" in message
-    assert not wheel.exists()
-    assert commands == []
+    assert build.commands == []
 
 
-def test_a_build_without_install_installs_nothing(build_toolkit, built_wheel, monkeypatch):
-    wheel, commands = built_wheel
+def test_a_build_without_install_runs_no_installer(build_toolkit, build, monkeypatch):
     environment(build_toolkit, monkeypatch, pip=False, uv=None)
-    assert build_toolkit.main(["--out", str(wheel.parent)]) == 0
-    assert wheel.exists()
-    assert commands == []
+    assert build.main() == 0
+    assert build.commands[-1][0] == ["rustc", "--print", "sysroot"]
