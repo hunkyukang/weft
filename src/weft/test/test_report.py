@@ -11,7 +11,7 @@ import pytest
 from rdflib import RDF, Graph, Namespace, URIRef
 
 from weft import issues, profile, report
-from weft.adapters import read_issues
+from weft.adapters import Document, read_issues
 from weft.cli import main, one_line
 from weft.configuration import CONFIGURATION_FILE, RecordedRef, read_configuration
 from weft.normative import derive, element_iris
@@ -335,6 +335,25 @@ def test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps(
     assert {link.state for link in (*first.commits, *first.tests)} == {None}
     assert {link.state for row in fixture_analysis.rows for link in row.issues} == {None}
     assert by_kind(fixture_analysis.gaps) == FIXTURE_GAPS
+
+
+def test_every_issue_of_a_requirement_is_closed_for_it_to_be_listed_whatever_the_reason(
+    fixture_graph, synchronized_analysis
+):
+    text = (GAPS / "issues.csv").read_text(encoding="utf-8")
+    declined = text.replace("3,closed,completed,", "3,closed,not_planned,")
+    assert declined != text
+    configuration = read_configuration(GAPS / CONFIGURATION_FILE)
+    graph = (
+        fixture_graph + read_issues(Document("issues.csv", declined.encode()), configuration).graph
+    )
+    assert by_kind(analyze(graph, issues_synchronized=True).gaps)["closed-issues"] == {"GAP-3"}
+    third = URIRef(row_of(synchronized_analysis.rows, "GAP-3").requirement.iri)
+    graph.add((third, TRACKED_BY, URIRef(f"{ISSUE}1")))
+    analysis = analyze(graph, issues_synchronized=True)
+    states = [link.state for link in row_of(analysis.rows, "GAP-3").issues]
+    assert states == ["open", "closed: not_planned"]
+    assert "closed-issues" not in by_kind(analysis.gaps)
 
 
 def test_a_snapshot_with_no_issue_leaves_every_issue_key_unsynchronized(fixture_graph):
@@ -688,6 +707,24 @@ def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
     data = json.loads(capsys.readouterr().out)["report"]
     assert data["synchronized"] == [{"source": "issues-main", "time": SYNCHRONIZED_AT}]
     assert {gap["kind"] for gap in data["gaps"]} == {*FIXTURE_GAPS, *FIXTURE_ISSUE_GAPS}
+
+
+def test_an_issue_snapshot_is_minted_with_the_bases_of_its_refs_configuration(
+    library, tmp_path, capsys
+):
+    directory = gap_repository(tmp_path)
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair the issue snapshot with main")
+    committed = (directory / CONFIGURATION_FILE).read_text(encoding="utf-8")
+    edited = committed.replace(ISSUE, "https://example.org/weft/elsewhere/issue/")
+    assert edited != committed
+    (directory / CONFIGURATION_FILE).write_text(edited, encoding="utf-8")
+    assert main(report_arguments(directory, library)) == 0
+    assert f"{ISSUE}1 (trackedBy, open)" in capsys.readouterr().out
 
 
 def test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref(library, tmp_path, capsys):

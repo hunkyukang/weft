@@ -11,9 +11,9 @@ from email.message import Message
 from pathlib import Path
 
 import pytest
-from rdflib import OWL, RDF, RDFS, Literal, URIRef
+from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
 
-from weft import issues
+from weft import issues, profile
 from weft.adapters import AdapterError, Document, read_issues, read_test_inventory
 from weft.adapters import vocabulary as adapter_vocabulary
 from weft.cli import main
@@ -24,12 +24,16 @@ from weft.configuration import (
     ConfigurationError,
     read_configuration,
 )
+from weft.holons import build_holons, source_holon
 from weft.issues import Issue, Page, SyncError
 from weft.normative import resolve_key
+from weft.report import render_report, report
+from weft.sources import read_sources
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import FPRIME_CONFIGURATION, git
 from weft.test._model import CORPUS
-from weft.vocabulary import ISSUE, TEST, TOOLKIT_PROPERTY
+from weft.versions import derive_versions
+from weft.vocabulary import ISSUE, MODEL, TEST, TOOLKIT_PROPERTY
 
 REPOSITORY = "https://github.com/example/pump"
 FIRST_URL = "https://api.github.com/repos/example/pump/issues?state=all&per_page=100"
@@ -539,3 +543,42 @@ def test_the_corpus_inventory_tags_each_test_with_a_requirement_of_the_model(
         "skid.test_transfer.test_the_pump_starts": set(),
         "skid.test_transfer.test_transfer_rate": {"SYS-003", "SYS-004"},
     }
+
+
+@needs_checkout
+def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_state(
+    library, tmp_path
+):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    top = tmp_path / "checkout"
+    shutil.copytree(
+        CORPUS,
+        top / CORPUS.relative_to(ROOT),
+        ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"),
+    )
+    git(top, "init", "-q")
+    git(top, "symbolic-ref", "HEAD", "refs/heads/main")
+    git(top, "add", ".")
+    git(top, "commit", "-q", "-m", "Corpus")
+    path = top / CORPUS.relative_to(ROOT) / CONFIGURATION_FILE
+    configuration = read_configuration(path, profile.CONFIGURATION)
+    patterns = [f"{CORPUS.relative_to(ROOT).as_posix()}/*.sysml"]
+    versions = derive_versions(
+        top, configuration, path, patterns, library, [profile.source()], [profile.CONFIGURATION]
+    )
+    dataset = build_holons(configuration, versions, read_sources(top, configuration, versions))
+    base = configuration.project_base()
+    holon = URIRef(source_holon(base, "issues-main"))
+    context = Graph()
+    for graph in dataset.get_holon(str(holon)).context_graphs:
+        context += dataset.backend.get_graph(graph)
+    assert set(context.predicates(holon)) == {MODEL.synchronizedAt, MODEL.synchronizedFrom}
+    assert context.value(holon, MODEL.synchronizedFrom) == URIRef(configuration.key_base("issue"))
+    synchronized = context.value(holon, MODEL.synchronizedAt)
+    assert synchronized.datatype == DATE_TIME
+    lines = render_report(report(dataset, base, configuration.current_ref())).splitlines()
+    time = synchronized.toPython().strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert f"Issue state as synchronized at `{time}` (source holon issues-main)." in lines
+    (row,) = [line for line in lines if line.startswith("| SYS-001 |")]
+    assert f"{configuration.key_base('issue')}21 (trackedBy, closed: completed)" in row
