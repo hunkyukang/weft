@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -549,6 +550,19 @@ def test_validate_reads_a_recorded_ref_at_its_commit(configured, capsys):
     assert main(["validate"]) == 1
 
 
+def test_check_and_validate_make_no_network_request(configured, monkeypatch, capsys):
+    commit(configured)
+
+    def refused(*arguments, **keywords):
+        raise AssertionError("the command made a network request")
+
+    monkeypatch.setattr(socket, "socket", refused)
+    assert main(["check"]) == 0
+    assert main(["validate"]) == 0
+    assert main(["validate", "main"]) == 0
+    assert capsys.readouterr().err == ""
+
+
 def test_validate_names_a_focus_element_without_a_short_name_by_its_qualified_name(
     configured, capsys
 ):
@@ -575,7 +589,8 @@ def test_validate_exits_with_2_when_it_cannot_run(configured, capsys):
 def test_the_other_commands_still_exit_with_1_when_they_cannot_run(configured, capsys):
     assert main(["report", "v9"]) == 1
     assert main(INIT) == 1
-    capsys.readouterr()
+    assert main(["sync", "issues"]) == 1
+    assert errors(capsys)[-1].endswith('has adapter = "issues" and no "at"')
 
 
 @pytest.mark.parametrize("command", ["check", "validate"])

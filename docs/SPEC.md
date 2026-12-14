@@ -675,6 +675,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file
   - verifiedBy: src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use
   - verifiedBy: src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it
+  - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_make_no_network_request
 
 - R10.5 `weft init` MUST write a `weft.toml` that holds the base and the repository it is given, the model's source patterns and profile use, and the current branch as the recorded ref marked current. It MUST NOT write over an existing file, MUST NOT invent a base, and MUST refuse a base that is not an absolute IRI ending in `/` or `#` (decision 0021; AGENTS.md rule 4).
   - priority: MUST
