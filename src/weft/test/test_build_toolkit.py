@@ -157,14 +157,14 @@ All rights reserved.
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
 
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
 
-* Redistributions in binary form must reproduce the above copyright notice,
+2. Redistributions in binary form must reproduce the above copyright notice,
   this list of conditions and the following disclaimer in the documentation
   and/or other materials provided with the distribution.
 
-* Neither the name of the copyright holder nor the names of its
+3. Neither the name of the copyright holder nor the names of its
   contributors may be used to endorse or promote products derived from
   this software without specific prior written permission.
 
@@ -204,16 +204,21 @@ X11_TEXT = MIT_TEXT.replace(
     b"this Software without prior written authorization from the X Consortium.\n"
 )
 BSD_2_TEXT = BSD_TEXT.replace(
-    b"* Neither the name of the copyright holder nor the names of its\n"
+    b"3. Neither the name of the copyright holder nor the names of its\n"
     b"  contributors may be used to endorse or promote products derived from\n"
     b"  this software without specific prior written permission.\n\n",
     b"",
 )
 BSD_4_TEXT = BSD_TEXT.replace(
-    b"* Neither the name",
-    b"* All advertising materials mentioning features or use of this software\n"
+    b"3. Neither the name",
+    b"3. All advertising materials mentioning features or use of this software\n"
     b"  must display the following acknowledgement: This product includes\n"
-    b"  software developed by the respective contributors.\n\n* Neither the name",
+    b"  software developed by the respective contributors.\n\n4. Neither the name",
+)
+BSD_BULLETED_TEXT = (
+    BSD_TEXT.replace(b"1. Redistributions", b"* Redistributions")
+    .replace(b"2. Redistributions", b"* Redistributions")
+    .replace(b"3. Neither", b"* Neither")
 )
 BSD_3_CLEAR_TEXT = (
     BSD_TEXT.replace(b"BSD 3-Clause License", b"The Clear BSD License")
@@ -716,7 +721,6 @@ def test_a_license_text_with_an_added_sentence_carries_no_license(
         (MIT_TEXT.replace(b"MIT License", b"The MIT License (MIT)"), {"MIT"}),
         (MIT_TEXT.replace(b"MIT License\n\n", b""), {"MIT"}),
         (b"# " + MIT_TEXT, {"MIT"}),
-        (MIT_TEXT.replace(b"Copyright (c)", "Copyright \u00a9".encode()), {"MIT"}),
         (MIT_TEXT.replace(b"Copyright (c) 2026", b"COPYRIGHT  (C)  2026"), {"MIT"}),
         (CANONICAL["BSD-3-Clause"], {"BSD-3-Clause"}),
         (APACHE_TEXT[: APACHE_TEXT.index(b"APPENDIX")], {"Apache-2.0"}),
@@ -743,6 +747,7 @@ def test_a_license_file_carries_each_permitted_license_whose_text_it_holds(
         BSD_2_TEXT,
         BSD_4_TEXT,
         BSD_3_CLEAR_TEXT,
+        BSD_BULLETED_TEXT,
         BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc., which must not be used, nor"),
         BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc. nor"),
         MIT_TEXT.replace(b"Copyright (c) 2026", b"Copyright (c) 2014-2026"),
@@ -789,6 +794,9 @@ def test_a_reviewed_license_file_carries_the_licenses_its_record_names(
 
 
 UNRECORDED_LINES = [
+    "Copyright \u00a9 2026 The Leftpad Developers",
+    "1. Copyright (c) 2026 The Leftpad Developers",
+    "Copyright (c) 2026 The Leftpad Developers N. O. M. I. L. I. T. A. R. Y. U. S. E.",
     "Copyright 2024 Acme Corp. Proprietary and confidential.",
     "Copyright (c) 2024 Acme. For non-commercial purposes.",
     "Copyright (c) 2024 Acme. Commercial redistribution requires written approval from Acme.",
@@ -889,6 +897,41 @@ def test_each_recorded_notice_was_read_somewhere_and_each_canonical_one_is_used(
     assert len(verbatim) == len(set(verbatim))
     for notice in record["notice"]:
         assert not build_toolkit.disallowed(notice["text"]), notice
+
+
+SPELLED = b"N. O. M. I. L. I. T. A. R. Y. U. S. E."
+NOTICE_LINE = b"Copyright (c) 2026 The Leftpad Developers"
+APACHE_OWN_STATEMENT = b"You may add Your own copyright statement"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        MIT_TEXT + b"\n" + SPELLED + b"\n",
+        MIT_TEXT.replace(NOTICE_LINE, NOTICE_LINE + b" " + SPELLED),
+        MIT_TEXT.replace(
+            b"THE SOFTWARE IS PROVIDED",
+            b"N) O) T) F) O) R) M) I) L) I) T) A) R) Y) U) S) E) THE SOFTWARE IS PROVIDED",
+        ),
+        MIT_TEXT + b"\n" + b"\n".join(SPELLED.split()) + b"\n",
+        MIT_TEXT + b"\n(n) (o) (m) (i) (l) (i) (t) (a) (r) (y)\n",
+        MIT_TEXT + b"\niv. xi. 12. 7)\n",
+        BSD_TEXT.replace(b"written permission.", b"written permission. " + SPELLED),
+        APACHE_TEXT.replace(APACHE_OWN_STATEMENT, SPELLED + b"\n\n     " + APACHE_OWN_STATEMENT),
+    ],
+)
+def test_a_restriction_spelled_as_list_labels_refuses_the_file(build_toolkit, tmp_path, text):
+    assert carried(build_toolkit, tmp_path, text) == frozenset()
+
+
+@pytest.mark.parametrize("notice", [SPELLED + b"\n", NOTICE_LINE + b"\n", b"\n-----\n"])
+def test_a_license_file_without_license_text_stops_the_build(build, notice):
+    build.crates["spelled", "1.2.0"] = ("MIT", {"LICENSE-MIT": MIT_TEXT, "NOTICE": notice})
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    message = str(exit_info.value.code)
+    assert "spelled 1.2.0 has the license file" in message
+    assert build.module.RECORDING_GUIDE in message
 
 
 def test_a_crate_with_a_license_file_that_is_neither_permitted_nor_reviewed_stops_the_build(
@@ -1048,3 +1091,9 @@ def test_a_build_without_install_runs_no_installer(build_toolkit, build, monkeyp
     environment(build_toolkit, monkeypatch, pip=False, uv=None)
     assert build.main() == 0
     assert build.commands[-1][0] == ["rustc", "--print", "sysroot"]
+
+
+def test_the_refusal_names_a_section_of_the_contributing_guide(build_toolkit):
+    document, section = build_toolkit.RECORDING_GUIDE.split(", section ")
+    headings = (ROOT / document).read_text(encoding="utf-8").splitlines()
+    assert f"### {section}" in headings

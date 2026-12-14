@@ -72,7 +72,6 @@ COPYRIGHT_LINE = re.compile(r"copyright\b|\(c\)\s*\d|\u00a9|all rights reserved"
 LINE_PREFIX = re.compile(r"^[^\w(]+")
 LINE_END_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010-\u2013]+[ \t]*\n\s*(?=[^\W_])")
 WORD_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010-\u2013](?=[^\W_])")
-LIST_MARKER = re.compile(r"(?<!\S)\(?(?:\d{1,2}|[a-z]|[ivx]{2,4})[.)](?!\S)")
 EQUIVALENT_WORDS = {
     "licence": "license",
     "licences": "licenses",
@@ -80,6 +79,7 @@ EQUIVALENT_WORDS = {
     "https": "http",
 }
 FIELD = re.compile(r"<<(.+?)>>")
+RECORDING_GUIDE = "CONTRIBUTING.md, section Recording a license file the build refuses"
 
 
 def disallowed(text: str) -> list[str]:
@@ -100,17 +100,14 @@ def disallowed(text: str) -> list[str]:
 def plain_words(text: str) -> str:
     """Return ``text`` as lower-case words separated by single spaces.
 
-    Punctuation, a line's leading punctuation (a comment or Markdown prefix), list
-    labels such as ``1.``, ``(a)``, or ``iv.``, and hyphens, also a word's hyphen at
-    a line break, do not count, and each spelling in ``EQUIVALENT_WORDS`` reads as
-    its value.
+    A word is a run of letters and digits, so a list label such as ``1.`` or
+    ``(a)`` is the word ``1`` or ``a``. Whitespace, punctuation, and a hyphen
+    inside a word or at a line break do not count, and each spelling in
+    ``EQUIVALENT_WORDS`` reads as its value.
     """
     lines = [LINE_PREFIX.sub("", line) for line in text.lower().splitlines()]
     joined = WORD_HYPHEN.sub("", LINE_END_HYPHEN.sub("", "\n".join(lines)))
-    return " ".join(
-        EQUIVALENT_WORDS.get(word, word)
-        for word in re.findall(r"[^\W_]+", LIST_MARKER.sub(" ", joined))
-    )
+    return " ".join(EQUIVALENT_WORDS.get(word, word) for word in re.findall(r"[^\W_]+", joined))
 
 
 LICENSE_RECORD = tomllib.loads((ROOT / "toolkit" / "licenses.toml").read_text(encoding="utf-8"))
@@ -339,15 +336,15 @@ def unaccepted(path: Path) -> str | None:
     """Return why the license file at ``path`` is refused, or ``None`` when it is accepted.
 
     A license file is accepted when ``toolkit/licenses.toml`` records its SHA-256 as
-    read, or when it consists of permitted license texts and recorded notices
-    alone. The reason names the file's SHA-256, each refused character, each line
+    read, or when it consists of one or more permitted license texts and recorded
+    notices alone. The reason names the file's SHA-256, each refused character, each line
     that looks like a copyright or rights notice and is not recorded, and the
     file's full text.
     """
     content = path.read_bytes()
     digest = hashlib.sha256(content).hexdigest()
     text = content.decode("utf-8", "replace")
-    if digest in REVIEWED_FILES or license_texts(text) is not None:
+    if digest in REVIEWED_FILES or license_texts(text):
         return None
     lines = [f"  SHA-256: {digest}"]
     lines += [
@@ -362,7 +359,12 @@ def unaccepted(path: Path) -> str | None:
         and not any(plain_words(line) in pattern.pattern for pattern in LICENSE_PATTERNS.values())
     ]
     if len(lines) == 1:
-        lines.append("  the text is no permitted license text and no recorded notice")
+        lines.append(
+            "  the file holds no license text"
+            if license_texts(text) == []
+            else "  the text is no permitted license text and no recorded notice"
+        )
+    lines.append(f"  to record what a person has read: {RECORDING_GUIDE}")
     return "\n".join([*lines, "  --- full text ---", text.rstrip("\n"), "  --- end ---"])
 
 
