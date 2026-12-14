@@ -1094,7 +1094,7 @@ def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatc
     ("stream", "written"),
     [
         (
-            io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict"),
+            io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict", newline=""),
             "weft: warning from weft-test.dependency: caf\\xe9\n",
         ),
         (io.StringIO(), None),
