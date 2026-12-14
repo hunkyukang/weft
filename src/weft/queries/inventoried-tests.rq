@@ -1,0 +1,14 @@
+# Question: which tests does a test inventory hold?
+# (Traceability matrix, tests; gap analysis, test keys that resolve to no
+# inventoried test.)
+# Expected columns: ?test
+#
+# Test inventory source holon (Adapters): tst:Test.
+
+PREFIX tst: <https://example.org/weft/test-vocab#>
+
+SELECT DISTINCT ?test
+WHERE {
+  ?test a tst:Test .
+}
+ORDER BY ?test

@@ -87,7 +87,15 @@ A test names the requirements it validates, by declared short name, with the `re
 def test_dry_mass(): ...
 ```
 
-A test's identifier in the inventory is the one pytest's `--junitxml` report gives it (`pump.test_mass.test_dry_mass` for `pump/test_mass.py::test_dry_mass`), so the inventory and the `test-results` adapter name one test by one IRI. A `test:` key in the model reaches that test when it holds the same identifier ([docs/graph-contract.md](docs/graph-contract.md), Identity of tests and commits across the model and the adapters; [zwelz3/weft#115](https://github.com/zwelz3/weft/issues/115)). A run that pytest-xdist distributes is refused.
+A test's identifier in the inventory is the one pytest's `--junitxml` report gives it (`pump.test_mass.test_dry_mass` for `pump/test_mass.py::test_dry_mass`), so the inventory and the `test-results` adapter name one test by one IRI. A run that pytest-xdist distributes is refused, and so is a run in which two tests have one identifier. A `test:` key in the model holds the node ID as pytest prints it, and reaches that test when the key kind states the form of its identifiers ([docs/graph-contract.md](docs/graph-contract.md), Identity of tests and commits across the model and the adapters; decision 0022):
+
+```toml
+[key-kind.test]
+base = "https://example.org/pump-system/test/"
+identifier = "pytest-node-id"
+```
+
+A `[source.<name>]` table with the adapter `test-results` names a JUnit XML report and the commit its run tested. `weft report` then shows, beside each test a requirement links to, whether the paired inventory holds it and its latest result with that commit, and lists the test keys that resolve to no inventoried test.
 
 `weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
 

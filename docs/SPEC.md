@@ -202,6 +202,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given the same metadata usage where the two definitions give the feature the same keys, when the derivation runs, then it emits those keys.
   - verifiedBy: src/weft/test/test_profile.py::test_a_test_identifier_links_the_requirement_to_the_tests_iri
   - verifiedBy: src/weft/test/test_profile.py::test_a_test_key_on_a_verification_case_links_the_case_by_uses_test_script
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_a_test_the_model_names_the_inventory_and_the_junit_report_hold_is_one_iri
+  - verifiedBy: src/weft/test/test_configuration.py::test_a_key_kind_states_that_its_keys_hold_pytest_node_ids
   - verifiedBy: src/weft/test/test_profile.py::test_the_corpus_emits_every_trace_property_as_an_object_property
   - verifiedBy: src/weft/test/test_profile.py::test_a_key_of_an_unconfigured_kind_names_the_setting
   - verifiedBy: src/weft/test/test_profile.py::test_trace_links_about_several_elements_link_each_of_them
@@ -277,6 +279,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_holons.py::test_the_test_inventory_source_holon_tags_five_tests_with_svc_comqueue_013
   - verifiedBy: src/weft/test/test_pytest_plugin.py::test_collect_only_writes_one_row_per_test_with_its_requirement_markers
   - verifiedBy: src/weft/test/test_pytest_plugin.py::test_the_inventory_and_the_junit_report_of_a_run_mint_one_iri_per_test
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_a_test_is_identified_as_pytests_junit_xml_identifies_it
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_two_tests_with_one_junit_identifier_are_refused
   - verifiedBy: src/weft/test/test_pytest_plugin.py::test_the_corpus_inventory_is_the_one_the_plugin_writes_for_the_corpus_tests
   - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_inventory_tags_each_test_with_a_requirement_of_the_model
   - verifiedBy: src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives
@@ -289,6 +293,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a test report for the five tests of SVC-COMQUEUE-013, when the adapter runs, then each test's outcome and commit are in the source holon.
   - verifiedBy: src/weft/test/test_adapters.py::test_each_tagged_test_has_its_outcome_and_commit
   - verifiedBy: src/weft/test/test_adapters.py::test_a_junit_report_gives_each_test_its_outcome
+  - verifiedBy: src/weft/test/test_adapters.py::test_two_reports_of_one_test_at_two_commits_give_two_results_of_the_test_a_key_names
+  - verifiedBy: src/weft/test/test_adapters.py::test_a_result_has_the_start_time_its_report_gives_with_a_utc_offset
+  - verifiedBy: src/weft/test/test_report.py::test_the_corpus_keys_inventory_and_reports_meet_on_each_test_the_model_names
   - verifiedBy: src/weft/test/test_adapters.py::test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range
   - verifiedBy: src/weft/test/test_holons.py::test_the_test_result_source_holon_holds_each_tests_outcome_and_commit
   - verifiedBy: src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives
@@ -487,6 +494,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_svc_comqueue_013_is_new_between_the_base_and_the_captured_ref
   - verifiedBy: src/weft/test/test_report.py::test_svc_comqueue_013_is_removed_between_the_captured_and_the_base_ref
   - verifiedBy: src/weft/test/test_report.py::test_the_fixtures_rows_carry_each_column
+  - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
+  - verifiedBy: src/weft/test/test_report.py::test_a_result_is_a_latest_result_unless_another_of_the_test_started_later
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result
   - verifiedBy: src/weft/test/test_report.py::test_a_subrequirement_of_a_satisfied_requirement_is_satisfied_through_it
   - verifiedBy: src/weft/test/test_report.py::test_the_method_is_read_wherever_the_profile_accepts_it
   - verifiedBy: src/weft/test/test_report.py::test_a_usage_of_a_verification_case_is_listed_with_the_case
@@ -503,6 +513,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number
   - verifiedBy: src/weft/test/test_report.py::test_a_key_is_the_literal_text_of_its_markdown_link
   - verifiedBy: src/weft/test/test_report.py::test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri
+  - verifiedBy: src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results
+  - verifiedBy: src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request
+  - verifiedBy: src/weft/test/test_report.py::test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_side
 
 - R8.2 Weft MUST render a gap analysis listing requirements with no satisfying element, no verification, or no issue; requirements whose verification method includes `test` and that no test traces to, by a `validatedBy` link in the model or by a tag in the paired test inventory; elements stereotyped as components that no requirement concerns; derived requirements with no original; issue keys in the model that resolve to no synchronized issue; and satisfy claims that `verify` reports as violated (`docs/plans/adopter-capabilities.md`, C4).
   - priority: MUST
@@ -511,6 +524,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a model with exactly one gap of each of the eight kinds, when the gap analysis is rendered, then each gap appears under its kind and no other entry appears.
   - verifiedBy: src/weft/test/test_report.py::test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry
   - verifiedBy: src/weft/test/test_report.py::test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps
+  - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
+  - verifiedBy: src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results
   - verifiedBy: src/weft/test/test_report.py::test_the_verification_case_of_comqueues_tests_verifies_and_tests_no_requirement
   - verifiedBy: src/weft/test/test_report.py::test_subrequirements_and_framed_concerns_are_satisfied_at_any_depth
   - verifiedBy: src/weft/test/test_report.py::test_components_include_unstereotyped_satisfying_elements_and_unnamed_components
@@ -613,6 +628,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_writes_a_toolkit_error_of_several_lines_as_one_line
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
+  - verifiedBy: src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request
   - verifiedBy: src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration
   - verifiedBy: src/weft/test/test_cli.py::test_check_writes_one_line_per_finding_and_fails
   - verifiedBy: src/weft/test/test_cli.py::test_check_writes_the_tools_output_as_json

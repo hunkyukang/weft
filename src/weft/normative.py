@@ -15,6 +15,7 @@ from rdflib.collection import Collection
 from rdflib.term import Node
 
 from weft.configuration import Configuration
+from weft.junit import PYTEST_NODE_ID, is_pytest_node_id, junit_identifier
 from weft.metamodel import Metaclass, Metamodel, load_metamodel
 from weft.profile import TRACE_LINKS, TRACE_PROPERTIES, trace_property
 from weft.vocabulary import OSLC_QM, OSLC_RM, PROFILE_PROPERTY, TOOLKIT_PROPERTY
@@ -323,16 +324,46 @@ def string_values(expression: Element, by_id: Mapping[str, Element], where: str)
     )
 
 
+def split_key(key: str, where: str) -> tuple[str, str]:
+    """Return the kind and the identifier of a trace key ``kind:identifier``.
+
+    Raises:
+        DerivationError: The key is not of the form ``kind:identifier``.
+    """
+    kind, separator, identifier = key.partition(":")
+    if not (kind and separator and identifier):
+        raise DerivationError(f"{where} holds {key!r}, which is not of the form kind:identifier")
+    return kind, identifier
+
+
 def resolve_key(key: str, configuration: Configuration, where: str) -> URIRef:
-    """Return the IRI a trace key ``kind:identifier`` resolves to.
+    """Return the IRI the record ``kind:identifier`` is minted as.
 
     Raises:
         DerivationError: The key is not of the form ``kind:identifier``.
         weft.configuration.ConfigurationError: The key's kind has no configured base.
     """
-    kind, separator, identifier = key.partition(":")
-    if not (kind and separator and identifier):
-        raise DerivationError(f"{where} holds {key!r}, which is not of the form kind:identifier")
+    kind, identifier = split_key(key, where)
+    return URIRef(configuration.key_base(kind) + escape_name(identifier))
+
+
+def resolve_trace_key(key: str, configuration: Configuration, where: str) -> URIRef:
+    """Return the IRI a trace key ``kind:identifier`` of the model resolves to.
+
+    An identifier that holds ``::`` before any ``[``, under a kind whose
+    configured identifier form is ``pytest-node-id``, is read as a pytest node
+    ID (``weft.junit.is_pytest_node_id``) and resolves as
+    the identifier pytest's JUnit XML gives that test
+    (``weft.junit.junit_identifier``). Every other key resolves as
+    :func:`resolve_key` states.
+
+    Raises:
+        DerivationError: The key is not of the form ``kind:identifier``.
+        weft.configuration.ConfigurationError: The key's kind has no configured base.
+    """
+    kind, identifier = split_key(key, where)
+    if configuration.key_identifiers.get(kind) == PYTEST_NODE_ID and is_pytest_node_id(identifier):
+        identifier = junit_identifier(identifier)
     return URIRef(configuration.key_base(kind) + escape_name(identifier))
 
 
@@ -525,7 +556,7 @@ def trace_links(
             expression = value_expression(feature, by_id)
             keys = [] if expression is None else string_values(expression, by_id, where)
             for key in keys:
-                iri = resolve_key(key, configuration, where)
+                iri = resolve_trace_key(key, configuration, where)
                 triples.extend(
                     (subject, trace_property(name, metaclass), iri)
                     for subject, metaclass in subjects

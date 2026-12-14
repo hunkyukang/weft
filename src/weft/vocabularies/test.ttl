@@ -40,12 +40,28 @@ tst:taggedWith
     rdfs:domain tst:Test ;
     vs:term_status "draft" .
 
+tst:Result
+    a owl:Class ;
+    rdfs:isDefinedBy tst: ;
+    rdfs:label "result" ;
+    rdfs:comment "The result of one test in one run, identified by an IRI under the IRI of the source holon that holds the run's report." ;
+    vs:term_status "draft" .
+
+tst:resultOf
+    a owl:ObjectProperty ;
+    rdfs:isDefinedBy tst: ;
+    rdfs:label "result of" ;
+    rdfs:comment "The test the result is of." ;
+    rdfs:domain tst:Result ;
+    rdfs:range tst:Test ;
+    vs:term_status "draft" .
+
 tst:outcome
     a owl:DatatypeProperty ;
     rdfs:isDefinedBy tst: ;
     rdfs:label "outcome" ;
-    rdfs:comment "The test's outcome in the report the graph was read from: \"passed\", \"failed\", \"error\", or \"skipped\"." ;
-    rdfs:domain tst:Test ;
+    rdfs:comment "The test's outcome in the run: \"passed\", \"failed\", \"error\", or \"skipped\"." ;
+    rdfs:domain tst:Result ;
     rdfs:range xsd:string ;
     vs:term_status "draft" .
 
@@ -53,7 +69,16 @@ tst:ranAt
     a owl:ObjectProperty ;
     rdfs:isDefinedBy tst: ;
     rdfs:label "ran at" ;
-    rdfs:comment "The commit the run of the report the graph was read from tested." ;
-    rdfs:domain tst:Test ;
+    rdfs:comment "The commit the run tested." ;
+    rdfs:domain tst:Result ;
     rdfs:range tst:Commit ;
+    vs:term_status "draft" .
+
+tst:startedAt
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy tst: ;
+    rdfs:label "started at" ;
+    rdfs:comment "The time the report gives for the start of the test or of the suite that holds it, in UTC; absent when the report gives none with a UTC offset." ;
+    rdfs:domain tst:Result ;
+    rdfs:range xsd:dateTime ;
     vs:term_status "draft" .

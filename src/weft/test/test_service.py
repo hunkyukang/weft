@@ -539,11 +539,11 @@ def test_describe_element_gives_trace_links_and_iris_under_a_root_below_the_top_
         },
         {
             "property": "http://open-services.net/ns/rm#validatedBy",
-            "target": "https://example.org/weft/profile-corpus/test/pump%2Ftest_mass%2Epy%3A%3Atest_dry_mass",
+            "target": "https://example.org/weft/profile-corpus/test/pump%2Etest_mass%2Etest_dry_mass",
         },
         {
             "property": "http://open-services.net/ns/rm#validatedBy",
-            "target": "https://example.org/weft/profile-corpus/test/pump%2Ftest_mass%2Epy%3A%3Atest_wet_mass",
+            "target": "https://example.org/weft/profile-corpus/test/pump%2Etest_mass%2Etest_wet_mass",
         },
         {
             "property": "https://example.org/weft/profile-vocab#decidedBy",
@@ -768,7 +768,7 @@ def test_describe_element_gives_the_test_scripts_of_a_verification_case(corpus):
     assert described["trace_links"] == [
         {
             "property": USES_TEST_SCRIPT,
-            "target": "https://example.org/weft/profile-corpus/test/skid%2Ftest_transfer%2Epy%3A%3Atest_transfer_rate",
+            "target": "https://example.org/weft/profile-corpus/test/skid%2Etest_transfer%2Etest_transfer_rate",
         }
     ]
 

@@ -92,7 +92,7 @@ STRIPPED_CALL = re.compile(r"\b(?:REQUIREMENT|COMMENT)\s*\(")
 TEST_DECLARATION = re.compile(r"^TEST\((\w+),\s*(\w+)\)", re.MULTILINE)
 TEST_BLOCK = re.compile(r"^TEST\((\w+),\s*(\w+)\)\s*\{(.*?)^\}", re.MULTILINE | re.DOTALL)
 TAG = re.compile(r'REQUIREMENT\("([^"]+)"\)')
-TRACED_BY_TAG = "(tag)"
+TRACED_BY_TAG = re.compile(r"\(tag[),]")
 JSON_BLOCK = re.compile(r"```json[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
 REQUIREMENT_ID = re.compile(r"SVC-COMQUEUE-\d{3}")
 REFUSAL_TYPES = frozenset(
@@ -392,7 +392,7 @@ def text_leaks(name: str, text: str, headers: set[str]) -> list[str]:
         found.append(f"{name}: a REQUIREMENT or COMMENT call")
     if any(line.strip() in headers for line in text.splitlines()):
         found.append(f"{name}: the header of a trace table")
-    if TRACED_BY_TAG in text:
+    if TRACED_BY_TAG.search(text):
         found.append(f"{name}: a test traced by its tag")
     return found
 

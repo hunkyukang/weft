@@ -122,7 +122,7 @@ Spike 1's projection terms live under a namespace that contains the contract ver
 
 Current leaning, chosen in the 2026-11-26 decision brief: an unversioned namespace whose ontology carries `owl:versionIRI`, and `proj:Element` as the range of `proj:satisfiedBy`. The question stays open because it blocks the 1.0 release ([docs/plans/release-1.0.md](plans/release-1.0.md)), and the namespace's domain depends on decision 0009's open choice of a domain for Weft's own vocabulary.
 
-The package's draft, version 0.13.3 of [docs/graph-contract.md](graph-contract.md), uses the unversioned namespace `https://example.org/weft/projection-vocab#`, whose ontology carries no `owl:versionIRI`, and declares no range for `proj:satisfiedBy`. The adapters' vocabularies, `https://example.org/weft/dictionary-vocab#`, `https://example.org/weft/test-vocab#`, and `https://example.org/weft/issue-vocab#`, and the model holon's vocabulary, `https://example.org/weft/model-vocab#`, are unversioned in the same way, and their ontologies carry no `owl:versionIRI` either.
+The package's draft, version 0.14.0 of [docs/graph-contract.md](graph-contract.md), uses the unversioned namespace `https://example.org/weft/projection-vocab#`, whose ontology carries no `owl:versionIRI`, and declares no range for `proj:satisfiedBy`. The adapters' vocabularies, `https://example.org/weft/dictionary-vocab#`, `https://example.org/weft/test-vocab#`, and `https://example.org/weft/issue-vocab#`, and the model holon's vocabulary, `https://example.org/weft/model-vocab#`, are unversioned in the same way, and their ontologies carry no `owl:versionIRI` either.
 
 ## OQ16. Properties whose JSON key holds both references and literals
 
