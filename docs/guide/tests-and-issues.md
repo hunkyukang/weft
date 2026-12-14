@@ -72,7 +72,7 @@ $ weft report main
 ...
 ```
 
-Each test a requirement links to is shown with its latest result for each tested commit, as `outcome at commit`, or with `no result` when no test report holds one. The commit is a link to its IRI, labeled by the first seven characters of its hash. `<short-hash>` stands for that label. Two tested commits whose hashes share their first seven characters are labeled by as many more characters as make the labels differ. `weft report main --json` lists the test reports it read under `results`.
+Each test a requirement links to is shown with its latest result for each tested commit, as `outcome at commit`, or with `no result` when no test report holds one. The commit is a link to its IRI, labeled by the first seven characters of its hash. `<short-hash>` stands for that label. When two tested commits of one table share their first seven characters, every label of that table is lengthened by the same number of characters until all of them differ. `weft report main --json` lists the test reports it read under `results`.
 
 ## Issues
 
