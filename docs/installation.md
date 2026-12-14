@@ -1,13 +1,13 @@
 # Installation
 
-Weft runs on Python 3.11 or later and needs three things: the `weft` package, the sysml-toolkit bindings (the Python package `sysmlv2`), and a directory holding the SysML v2 standard library.
+Weft runs on Python 3.11 or later and needs three things: the distribution `mdd-weft`, which provides the Python package `weft` and the command `weft`, the sysml-toolkit bindings (the Python package `sysmlv2`), and a directory holding the SysML v2 standard library.
 
-Neither package is installed from PyPI. The names `weft` and `sysmlv2` on PyPI belong to unrelated projects, so `pip install weft` and `pip install sysmlv2` install something else (decision [0002](decisions/0002-sysml-toolkit-for-parsing-and-checking.md) records the second). Both packages come from a release's assets or from a checkout of [zwelz3/weft](https://github.com/zwelz3/weft).
+Neither distribution is installed from PyPI. Weft is not uploaded there. The names `weft` and `sysmlv2` on PyPI belong to unrelated projects, so `pip install weft` and `pip install sysmlv2` install something else (decision [0002](decisions/0002-sysml-toolkit-for-parsing-and-checking.md) records the second). Both come from a release's assets or from a checkout of [zwelz3/weft](https://github.com/zwelz3/weft).
 
-For the same reason, `pip install --upgrade weft` replaces an installed Weft with PyPI's unrelated `weft`, and so does installing a project that declares the dependency `weft` by name. A project that depends on Weft declares a direct reference to the release's wheel:
+Because Weft is not on PyPI, `pip install --upgrade mdd-weft`, and installing a project that declares the dependency `mdd-weft` by name, look the name up on PyPI and do not install Weft's release. A project that depends on Weft declares a direct reference to the release's wheel:
 
 ```
-weft @ https://github.com/zwelz3/weft/releases/download/v<version>/weft-<version>-py3-none-any.whl
+mdd-weft @ https://github.com/zwelz3/weft/releases/download/v<version>/mdd_weft-<version>-py3-none-any.whl
 ```
 
 ## Installing from a release
@@ -19,17 +19,17 @@ Installing from a release takes no compiler. On a pushed tag `v<version>`, the `
 | `sysmlv2-<toolkit version>-cp39-abi3-manylinux_2_<n>_x86_64.whl` | Linux on x86-64 with glibc 2.`<n>` or later, which includes a WSL distribution |
 | `sysmlv2-<toolkit version>-cp39-abi3-win_amd64.whl` | Windows on x86-64 |
 | `sysmlv2-<toolkit version>-cp39-abi3-macosx_<n>_arm64.whl` | macOS on Apple silicon |
-| `weft-<version>-py3-none-any.whl` | Every platform |
-| `weft-<version>.tar.gz` | The source distribution |
+| `mdd_weft-<version>-py3-none-any.whl` | Every platform |
+| `mdd_weft-<version>.tar.gz` | The source distribution |
 
-The `sysmlv2` wheels are the bindings built from the commit `toolkit/pins.toml` pins with the patch series in `toolkit/patches/` applied. They target the stable ABI (`abi3`), so one wheel per platform serves every supported Python version. The job creates the release as a draft when the tag has none, and the assets are public once the maintainer publishes the release.
+The `sysmlv2` wheels are the bindings built from the commit `toolkit/pins.toml` pins with the patch series in `toolkit/patches/` applied. Their version is the toolkit's version with the local version label that `BINDINGS_LOCAL_VERSION` sets, such as `0.13.0+weft.4`. They target the stable ABI (`abi3`), so one wheel per platform serves every supported Python version. The job creates the release as a draft when the tag has none, and the assets are public once the maintainer publishes the release.
 
 The bindings are a modified build of sysml-toolkit, an Apache-2.0 work (decision [0011](decisions/0011-toolkit-patches.md)). Each `sysmlv2` wheel carries, in the `licenses` directory of its `dist-info`, the toolkit's license, `MODIFICATIONS.txt`, which names the pinned commit and each patch with the files it changes, `THIRD-PARTY.txt` with the license files of the crates the extension is compiled from, and the Rust standard library's copyright notices. Whether a release carries the `sysmlv2` wheels, and whether their version takes a local version label, are the two variables `RELEASE_BINDINGS` and `BINDINGS_LOCAL_VERSION` at the top of the workflow.
 
 Download the bindings wheel for the platform and Weft's wheel into one directory, from the release's page or with the GitHub CLI:
 
 ```sh
-gh release download v<version> --repo zwelz3/weft --pattern "sysmlv2-*manylinux*.whl" --pattern "weft-*.whl"
+gh release download v<version> --repo zwelz3/weft --pattern "sysmlv2-*manylinux*.whl" --pattern "mdd_weft-*.whl"
 ```
 
 Then install the bindings wheel first, and Weft's wheel with the `mcp` extra, into a virtual environment:
@@ -38,7 +38,7 @@ Then install the bindings wheel first, and Weft's wheel with the `mcp` extra, in
 python -m venv .venv
 . .venv/bin/activate
 pip install sysmlv2-*.whl
-pip install "weft-<version>-py3-none-any.whl[mcp]"
+pip install "mdd_weft-<version>-py3-none-any.whl[mcp]"
 ```
 
 On Windows, activate the environment with `.venv\Scripts\activate` and give each wheel's full file name. The `mcp` extra installs the MCP Python SDK that `weft mcp` needs; `weft report` works without it.

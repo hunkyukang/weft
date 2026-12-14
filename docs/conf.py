@@ -10,7 +10,7 @@ author = "zwelz3"
 copyright = "2026, zwelz3"
 
 try:
-    release = importlib.metadata.version("weft")
+    release = importlib.metadata.version("mdd-weft")
 except importlib.metadata.PackageNotFoundError:
     release = "0.0.0+unknown"
 

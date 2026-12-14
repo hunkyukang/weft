@@ -167,7 +167,7 @@ jobs:
           . "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
           pip install --no-index --find-links wheelhouse sysmlv2
-          pip install "$(ls dist/weft-*.whl)[dev]"
+          pip install "$(ls dist/mdd_weft-*.whl)[dev]"
 
       - name: Check out the pinned standard library
         run: python scripts/build_toolkit.py --library "$RUNNER_TEMP/sysml-v2-release"
@@ -341,7 +341,7 @@ jobs:
           shopt -s nullglob
           version="${VERSION//./\\.}"
           wheel='^sysmlv2-[^-]+-cp[0-9]+-abi3-'
-          expected=("^weft-${version}-py3-none-any\\.whl\$" "^weft-${version}\\.tar\\.gz\$")
+          expected=("^mdd_weft-${version}-py3-none-any\\.whl\$" "^mdd_weft-${version}\\.tar\\.gz\$")
           if [[ "${RELEASE_BINDINGS}" == "true" ]]; then
             expected+=(
               "${wheel}manylinux_[0-9]+_[0-9]+_x86_64(\\.manylinux[0-9_]*_x86_64)*\\.whl\$"

@@ -1370,7 +1370,7 @@ def test_weft_mcp_names_the_extra_when_the_sdk_is_missing(monkeypatch, capsys):
     )
     status = main(["mcp", "--configuration", "weft.toml", "--sources", "*.sysml"])
     assert status == 1
-    assert "weft[mcp]" in capsys.readouterr().err
+    assert "mdd-weft[mcp]" in capsys.readouterr().err
 
 
 @needs_checkout

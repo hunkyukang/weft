@@ -7,7 +7,7 @@ traceability matrix, the component sections, and the gap analysis of one
 ref, and with ``--compare`` what differs from another ref, as Markdown or
 JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
 the MCP service on a project's checkout over standard input and output (decision
-0017); it needs the extra ``weft[mcp]``. Neither makes a network request.
+0017); it needs the extra ``mdd-weft[mcp]``. Neither makes a network request.
 ``weft sync issues`` reads the state of the project's issues from GitHub and
 writes it as a snapshot file into the checkout (R5.4); it is a command that
 makes network requests, and validation and reports make none.
@@ -119,7 +119,7 @@ def parser() -> argparse.ArgumentParser:
         help="serve the MCP service's tools over standard input and output",
         description=(
             "Serve the MCP service's capture tools, validate, and serve tools on a project's "
-            "checkout over standard input and output. Requires the extra weft[mcp]."
+            "checkout over standard input and output. Requires the extra mdd-weft[mcp]."
         ),
     )
     add_project_options(serving)
@@ -235,7 +235,7 @@ def run_mcp(arguments: argparse.Namespace) -> str:
             in a git working tree.
     """
     if importlib.util.find_spec("mcp") is None:
-        raise CommandError("weft mcp needs the MCP Python SDK; install the extra weft[mcp]")
+        raise CommandError("weft mcp needs the MCP Python SDK; install the extra mdd-weft[mcp]")
     from weft.refs import RefError, top_level
     from weft.service import Project, serve
 
