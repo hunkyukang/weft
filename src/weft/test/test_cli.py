@@ -1,6 +1,7 @@
 """The ``weft`` command on a project that states its own settings (decision 0021;
 docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
+import io
 import json
 import logging
 import os
@@ -12,10 +13,11 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
-from weft import standard_library
+from weft import cli, standard_library
 from weft.cli import main, parser, records_as_lines
 from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
@@ -428,6 +430,7 @@ def test_check_writes_the_tools_output_as_json(configured, library, capsys):
     git(configured, "add", "-A")
     assert main(["check", "--json"]) == 1
     written = json.loads(capsys.readouterr().out)
+    assert written.pop("warnings") == []
     assert written == check(served(configured, library))
     assert written["passed"] is False and len(written["findings"]) == 1
 
@@ -545,6 +548,7 @@ def test_validate_writes_the_tools_output_as_json(configured, library, capsys):
     assert main(["validate", "--json"]) == 1
     written = json.loads(capsys.readouterr().out)
     assert written.pop("rules_not_run") == {"count": 0, "shapes": []}
+    assert written.pop("warnings") == []
     assert written == validate(served(configured, library))
     assert written["passed"] is False
     assert [result["severity"] for result in written["results"]][0] == "Violation"
@@ -889,7 +893,8 @@ def test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validat
     output, error = running.communicate()
     assert (running.returncode, error.decode().splitlines()) == (0, [UNLOADED_LINE])
     if "--json" in arguments:
-        assert json.loads(output)["passed"] is True
+        written = json.loads(output)
+        assert (written["passed"], written["warnings"]) == (True, [UNLOADED_LINE])
     else:
         assert ": passed (" in output.decode().splitlines()[0]
 
@@ -901,7 +906,7 @@ def logging_state():
         logging.lastResort,
         list(root.handlers),
         root.level,
-        logging.Logger.callHandlers,
+        dict(cli.COMMAND_THREADS),
     )
 
 
@@ -1007,16 +1012,107 @@ def test_another_threads_records_reach_their_handlers(dependency, capsys):
     assert capsys.readouterr().err == "weft: warning from weft-test.dependency: from the command\n"
 
 
-def test_weft_mcp_leaves_the_log_records_to_the_handlers(dependency):
+def test_weft_mcp_leaves_the_log_records_to_the_handlers(dependency, capsys):
     logger, kept = dependency
-    before = logging.Logger.callHandlers
     with records_as_lines("mcp"):
-        assert logging.Logger.callHandlers is before
-        logger.info("served")
+        assert threading.get_ident() not in cli.COMMAND_THREADS
+        logger.warning("served")
     with records_as_lines("validate"):
-        assert logging.Logger.callHandlers is not before
-    assert logging.Logger.callHandlers is before
+        assert threading.get_ident() in cli.COMMAND_THREADS
+    assert threading.get_ident() not in cli.COMMAND_THREADS
+    assert logging.Logger.callHandlers is cli.handle_as_line
     assert [record.getMessage() for record in kept.records] == ["served"]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_wrapper_installed_during_a_command_keeps_working(dependency, monkeypatch, capsys):
+    logger, kept = dependency
+    wrapped = []
+    with records_as_lines("validate"):
+        inner = logging.Logger.callHandlers
+
+        def wrapper(self, record):
+            wrapped.append(record.getMessage())
+            inner(self, record)
+
+        monkeypatch.setattr(logging.Logger, "callHandlers", wrapper)
+    logger.warning("after the first command")
+    with records_as_lines("validate"):
+        logger.warning("in the second command")
+    logger.warning("after the second command")
+    assert wrapped == [
+        "after the first command",
+        "in the second command",
+        "after the second command",
+    ]
+    assert [record.getMessage() for record in kept.records] == [
+        "after the first command",
+        "after the second command",
+    ]
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: in the second command\n"
+    )
+
+
+def test_a_patch_started_in_a_command_and_stopped_after_it_leaves_logging_working(
+    dependency, capsys
+):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        patch = mock.patch.object(logging.Logger, "callHandlers", lambda self, record: None)
+        patch.start()
+    patch.stop()
+    with records_as_lines("validate"):
+        logger.warning("in the second command")
+    logger.warning("after the second command")
+    assert [record.getMessage() for record in kept.records] == ["after the second command"]
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: in the second command\n"
+    )
+
+
+def test_a_warning_line_escapes_control_characters(dependency, capsys):
+    logger, _ = dependency
+    with records_as_lines("validate"):
+        logger.warning("caf\u00e9 \x1b[31mRED\x1b[0m\x00\x07\x9b\tend\u2028next\rfake")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: "
+        "caf\u00e9 \\x1b[31mRED\\x1b[0m\\x00\\x07\\x9b\tend next fake\n"
+    )
+
+
+def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatch, capsys):
+    def fail(*arguments):
+        raise RuntimeError("an IRI \x1b]0;title\x07 here")
+
+    monkeypatch.setattr("weft.service.checking", fail)
+    assert main(["check"]) == 2
+    assert capsys.readouterr().err == "weft: RuntimeError: an IRI \\x1b]0;title\\x07 here\n"
+
+
+@pytest.mark.parametrize(
+    ("stream", "written"),
+    [
+        (
+            io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict"),
+            "weft: warning from weft-test.dependency: caf\\xe9\n",
+        ),
+        (io.StringIO(), None),
+    ],
+)
+def test_a_warning_that_cannot_be_written_does_not_reach_the_logging_call(
+    dependency, monkeypatch, stream, written
+):
+    logger, _ = dependency
+    if written is None:
+        stream.close()
+    monkeypatch.setattr(sys, "stderr", stream)
+    with records_as_lines("validate"):
+        logger.warning("caf\u00e9")
+        assert cli.warnings_written() == ["weft: warning from weft-test.dependency: caf\u00e9"]
+    if written is not None:
+        stream.flush()
+        assert stream.buffer.getvalue().decode("ascii") == written
 
 
 @pytest.mark.skipif(not Path("/dev/full").exists(), reason="no /dev/full")

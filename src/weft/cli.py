@@ -35,8 +35,9 @@ import os
 import re
 import sys
 import threading
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
@@ -350,6 +351,18 @@ def selection(arguments: argparse.Namespace) -> Selection:
     return Selection(sources, arguments.profile)
 
 
+def escaped(text: str) -> str:
+    r"""Return ``text`` with each control character but tab written as ``\xNN``, its code
+    in two lowercase hexadecimal digits.
+    """
+    return "".join(
+        f"\\x{ord(character):02x}"
+        if character != "\t" and unicodedata.category(character) == "Cc"
+        else character
+        for character in text
+    )
+
+
 def run_report(arguments: argparse.Namespace) -> str:
     """Return the output of ``weft report``.
 
@@ -413,8 +426,11 @@ def run_report(arguments: argparse.Namespace) -> str:
         if isinstance(source.graph, SourceGraph):
             for unresolved in source.graph.unresolved:
                 print(
-                    f"weft: {source.configured.name}: the key {unresolved.key!r} of "
-                    f"{unresolved.record} names {len(unresolved.matches)} elements and links none",
+                    escaped(
+                        f"weft: {source.configured.name}: the key {unresolved.key!r} of "
+                        f"{unresolved.record} names {len(unresolved.matches)} elements and "
+                        "links none"
+                    ),
                     file=sys.stderr,
                 )
     dataset = build_holons(configuration, versions, sources)
@@ -517,7 +533,7 @@ def served_project(arguments: argparse.Namespace) -> Project:
 def note_untracked(untracked: Sequence[str]) -> None:
     """Write to standard error each source git does not track, which the command did not read."""
     for path in untracked:
-        print(f"weft: {path} is not tracked by git and was not read", file=sys.stderr)
+        print(escaped(f"weft: {path} is not tracked by git and was not read"), file=sys.stderr)
 
 
 def render_check(checked: CheckOutput) -> str:
@@ -528,6 +544,16 @@ def render_check(checked: CheckOutput) -> str:
         f"{one_line(finding['message'])}"
         for finding in checked["findings"]
     )
+
+
+COMMAND_THREADS: dict[int, list[str]] = {}
+
+
+def warnings_written() -> list[str]:
+    """Return the lines :func:`write_warning` wrote for the calling thread's command, in the
+    order written, and an empty list outside :func:`records_as_lines`.
+    """
+    return list(COMMAND_THREADS.get(threading.get_ident(), []))
 
 
 def run_check(arguments: argparse.Namespace) -> Outcome:
@@ -549,11 +575,14 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
     checked, elsewhere = checking(served_project(arguments), arguments.paths or None)
     status = 0 if checked["passed"] else FOUND
     if arguments.json:
-        return Outcome(json.dumps(checked, indent=2), status)
+        return Outcome(json.dumps({**checked, "warnings": warnings_written()}, indent=2), status)
     note_untracked(checked["untracked"])
     if not checked["passed"] and not checked["findings"]:
         named = f": {', '.join(elsewhere)}" if elsewhere else ""
-        print(f"weft: the findings are in sources outside the paths given{named}", file=sys.stderr)
+        print(
+            escaped(f"weft: the findings are in sources outside the paths given{named}"),
+            file=sys.stderr,
+        )
     return Outcome(render_check(checked), status)
 
 
@@ -625,7 +654,11 @@ def run_validate(arguments: argparse.Namespace) -> Outcome:
     validated = validation(served_project(arguments), arguments.ref)
     status = 0 if validated.output["passed"] else FOUND
     if arguments.json:
-        written = {**validated.output, "rules_not_run": validated.rules_not_run}
+        written = {
+            **validated.output,
+            "rules_not_run": validated.rules_not_run,
+            "warnings": warnings_written(),
+        }
         return Outcome(json.dumps(written, indent=2), status)
     note_untracked(validated.output["untracked"])
     return Outcome(render_validation(validated, arguments.ref), status)
@@ -859,7 +892,6 @@ def problems_of(error: Exception) -> Sequence[str]:
     return [unnamed_failure(error)]
 
 
-COMMAND_THREADS: dict[int, set[str]] = {}
 REPLACED: dict[str, Any] = {}
 REPLACING = threading.Lock()
 
@@ -867,28 +899,37 @@ REPLACING = threading.Lock()
 def warning_line(level: str, origin: str, message: str) -> str:
     """Return the line a command writes for a warning: ``weft: LEVEL from ORIGIN: MESSAGE``.
 
-    ``level`` is lowercased, and the lines of ``message`` are joined by one space.
+    ``level`` is lowercased, the lines of ``message`` are joined by one space,
+    and the control characters left are :func:`escaped`.
     """
     folded = " ".join(line.strip() for line in message.splitlines() if line.strip())
-    return f"weft: {level.lower()} from {origin}: {folded}"
+    return escaped(f"weft: {level.lower()} from {origin}: {folded}")
 
 
 def write_warning(line: str) -> None:
-    """Write ``line`` to standard error, unless the calling thread's command wrote it
-    already or standard error is closed.
+    """Write ``line`` to standard error and add it to the calling thread's
+    :func:`warnings_written`, unless the thread's command wrote it already.
+
+    Nothing is written when standard error is closed or a write fails, and a
+    character the stream cannot encode is written as a backslash escape.
     """
     written = COMMAND_THREADS[threading.get_ident()]
-    if line in written or sys.stderr is None:
+    if line in written:
         return
-    written.add(line)
+    written.append(line)
+    if sys.stderr is None:
+        return
     try:
         print(line, file=sys.stderr)
-    except OSError:
+    except UnicodeEncodeError:
+        with suppress(OSError, ValueError):
+            print(line.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
+    except (OSError, ValueError):
         pass
 
 
 def handle_as_line(logger: logging.Logger, record: logging.LogRecord) -> None:
-    """Stand in for :meth:`logging.Logger.callHandlers` while a command runs.
+    """Stand in for :meth:`logging.Logger.callHandlers`.
 
     On a thread in :data:`COMMAND_THREADS`, no handler receives ``record``. A
     record at WARNING or above, of a logger outside ``weft``, is written as
@@ -910,38 +951,36 @@ def handle_as_line(logger: logging.Logger, record: logging.LogRecord) -> None:
 @contextmanager
 def records_as_lines(command: str) -> Iterator[None]:
     """Write each log record of the calling thread at WARNING or above as one line on
-    standard error while ``command`` runs, unless it is ``mcp``, whose process is the
-    service the records are logged for.
+    standard error while ``command`` runs, unless it is ``mcp``.
 
     A record becomes ``weft: LEVEL from LOGGER: MESSAGE``, without its traceback
     (:func:`handle_as_line`), and a command writes the same line once. No log
     handler receives a record of the calling thread, and records below WARNING and
     the records of Weft's own loggers are dropped. Other threads' records are
-    handled as before, and Python warnings are left to :mod:`warnings`. On exit,
-    :meth:`logging.Logger.callHandlers` is restored once no other thread is inside
-    this context, unless something else replaced it in the meantime. No logger,
-    handler, level, filter, or :func:`logging.disable` threshold is changed.
+    handled as before, and Python warnings are left to :mod:`warnings`.
+
+    The first call replaces :meth:`logging.Logger.callHandlers` with
+    :func:`handle_as_line` for the life of the process, and a later call puts it
+    back only where the method is the original again. No logger, handler, level,
+    filter, or :func:`logging.disable` threshold is changed.
     """
     if command == "mcp":
         yield
         return
     thread = threading.get_ident()
     with REPLACING:
-        entered = thread not in COMMAND_THREADS
-        if not COMMAND_THREADS:
-            REPLACED["callHandlers"] = logging.Logger.callHandlers
+        REPLACED.setdefault("callHandlers", logging.Logger.callHandlers)
+        if logging.Logger.callHandlers is REPLACED["callHandlers"]:
             setattr(logging.Logger, "callHandlers", handle_as_line)
+        entered = thread not in COMMAND_THREADS
         if entered:
-            COMMAND_THREADS[thread] = set()
+            COMMAND_THREADS[thread] = []
     try:
         yield
     finally:
-        with REPLACING:
-            if entered:
+        if entered:
+            with REPLACING:
                 del COMMAND_THREADS[thread]
-            if not COMMAND_THREADS:
-                if logging.Logger.callHandlers is handle_as_line:
-                    setattr(logging.Logger, "callHandlers", REPLACED["callHandlers"])
 
 
 def written(output: str) -> bool:
@@ -960,7 +999,7 @@ def written(output: str) -> bool:
         sys.stdout.flush()
     except OSError as error:
         if not isinstance(error, BrokenPipeError):
-            print(f"weft: standard output: {error.strerror or error}", file=sys.stderr)
+            print(escaped(f"weft: standard output: {error.strerror or error}"), file=sys.stderr)
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return False
     return True
@@ -994,7 +1033,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ran = COMMANDS[arguments.command](arguments)
         except Exception as error:
             for problem in problems_of(error):
-                print(f"weft: {one_line(problem)}", file=sys.stderr)
+                print(escaped(f"weft: {one_line(problem)}"), file=sys.stderr)
             return failure
     outcome = Outcome(ran) if isinstance(ran, str) else ran
     if outcome.output and not written(outcome.output):
