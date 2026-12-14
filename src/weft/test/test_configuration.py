@@ -313,6 +313,11 @@ adapter = "test-results"
 path = "data/results.xml"
 at = "{HASH}"
 tested-commit = "{"b" * 40}"
+
+[source.issues-main]
+adapter = "issues"
+path = "data/issues.csv"
+ref = "main"
 """
 
 
@@ -323,12 +328,13 @@ def test_a_project_names_its_source_holons_and_its_policy_shapes(tmp_path):
         ConfiguredSource(
             "dictionary-main", "dictionary", "data/dictionary.csv", "refs/heads/main", HASH
         ),
+        ConfiguredSource("issues-main", "issues", "data/issues.csv", "main"),
         ConfiguredSource("results", "test-results", "data/results.xml", None, HASH, "b" * 40),
         ConfiguredSource("tests-v1", "test-inventory", "data/tests.csv", "v1"),
     )
     main = RecordedRef("branch", "main", current=True)
     assert configuration.sources[0].names(main)
-    assert not configuration.sources[2].names(main)
+    assert not configuration.sources[3].names(main)
     assert read_configuration(write(tmp_path / "plain.toml", PROJECT)).sources == ()
 
 
@@ -404,7 +410,15 @@ RESULTS = {"adapter": "test-results", "path": "r.xml", "at": HASH, "tested-commi
     ("text", "message"),
     [
         (source(**INVENTORY, kind="x"), r'source\."s" has unknown keys \[\'kind\'\]'),
-        (source(**{**INVENTORY, "adapter": "issues"}), r'source\."s"\.adapter must be one of'),
+        (source(**{**INVENTORY, "adapter": "jira"}), r'source\."s"\.adapter must be one of'),
+        (
+            source(adapter="issues", path="data/issues.csv"),
+            r'source\."s"\.ref must name the recorded ref a issues source is paired with',
+        ),
+        (
+            source(adapter="issues", path="i.csv", ref="main", **{"tested-commit": HASH}),
+            r'source\."s"\.tested-commit is set for a issues',
+        ),
         (source(**{**INVENTORY, "path": "/data/tests.csv"}), r'source\."s"\.path must be'),
         (source(**{**INVENTORY, "path": "data/../tests.csv"}), r'source\."s"\.path must be'),
         (source(**{**INVENTORY, "path": "data\\\\tests.csv"}), r'source\."s"\.path must be'),

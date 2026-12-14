@@ -1,0 +1,81 @@
+@prefix iss: <https://example.org/weft/issue-vocab#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix vs: <http://www.w3.org/2003/06/sw-vocab-status/ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+iss:
+    a owl:Ontology ;
+    rdfs:label "Weft issue vocabulary" ;
+    rdfs:comment "The terms of the source holon the issue adapter writes from a snapshot of an issue system's state (docs/graph-contract.md, Adapters). The namespace is a draft until zwelz3/weft#15 chooses the domain of Weft's own vocabulary." ;
+    vs:term_status "draft" .
+
+iss:Issue
+    a owl:Class ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "issue" ;
+    rdfs:comment "An issue or a pull request of an issue system, identified by the IRI its issue key resolves to." ;
+    vs:term_status "draft" .
+
+iss:number
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "number" ;
+    rdfs:comment "The issue's number in its issue system, the identifier of its issue key." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:integer ;
+    vs:term_status "draft" .
+
+iss:state
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "state" ;
+    rdfs:comment "The issue's state at the synchronization: \"open\" or \"closed\"." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:string ;
+    vs:term_status "draft" .
+
+iss:stateReason
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "state reason" ;
+    rdfs:comment "The reason the issue system gives for the issue's state, such as \"completed\" or \"not_planned\"; absent when it gives none." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:string ;
+    vs:term_status "draft" .
+
+iss:title
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "title" ;
+    rdfs:comment "The issue's title at the synchronization." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:string ;
+    vs:term_status "draft" .
+
+iss:label
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "label" ;
+    rdfs:comment "The name of a label the issue carries at the synchronization." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:string ;
+    vs:term_status "draft" .
+
+iss:isPullRequest
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "is pull request" ;
+    rdfs:comment "Whether the issue system holds the issue as a pull request." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:boolean ;
+    vs:term_status "draft" .
+
+iss:closedAt
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "closed at" ;
+    rdfs:comment "The time the issue was closed, in UTC; absent for an open issue." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:dateTime ;
+    vs:term_status "draft" .

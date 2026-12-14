@@ -1,0 +1,8 @@
+# synchronized-at: 2026-12-13T18:32:55Z
+# synchronized-from: https://github.com/zwelz3/weft/issues/
+number,state,state_reason,title,labels,pull_request,closed_at
+13,closed,completed,Spike: Kotar round trip for graphical edits (OQ11),blocked,false,2026-12-05T13:27:48Z
+15,open,,Choose the domain for Weft's own vocabulary,release-1.0,false,
+21,closed,completed,Write the Weft profile package and alignment file,,false,2026-12-05T13:55:14Z
+32,open,,Project status,,false,
+151,closed,,Drop the spent holonic clause from rule 12,,true,2026-12-12T14:07:47Z

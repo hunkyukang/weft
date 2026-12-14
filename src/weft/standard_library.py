@@ -1,8 +1,7 @@
 """Find and install the SysML v2 standard library a derivation resolves against (decision 0021).
 
-:func:`resolve` reads only the local file system. :func:`install` is the one
-function of the package that makes a network request, and only
-``weft library install`` calls it.
+:func:`resolve` reads only the local file system. :func:`install` makes
+network requests, and only ``weft library install`` calls it.
 """
 
 from __future__ import annotations

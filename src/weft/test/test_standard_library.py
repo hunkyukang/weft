@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from weft import standard_library
+from weft.cli import COMMANDS
 from weft.standard_library import (
     DIRECTORY,
     VARIABLE,
@@ -177,14 +178,21 @@ NETWORK_MODULES = {
 REMOTE_GIT_COMMANDS = {"clone", "fetch", "ls-remote", "pull", "push", "submodule"}
 
 
-def imported(tree):
-    """Return the modules ``tree`` imports, each with every package above it."""
+def imported(tree, package="weft"):
+    """Return the modules ``tree`` imports, each with every package above it.
+
+    A relative import is resolved against ``package``, the package of the
+    module ``tree`` was parsed from.
+    """
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            modules = [f"{node.module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            parts = package.split(".")
+            above = parts[: len(parts) - node.level + 1] if node.level else []
+            parent = ".".join([*above, *([node.module] if node.module else [])])
+            modules = [f"{parent}.{alias.name}" for alias in node.names]
         else:
             continue
         for module in modules:
@@ -193,25 +201,53 @@ def imported(tree):
     return names
 
 
-def test_install_is_the_one_function_that_reaches_a_remote_and_only_the_cli_calls_it():
+@pytest.mark.parametrize(
+    ("source", "package", "expected"),
+    [
+        ("from .http import x", "weft", {"weft", "weft.http", "weft.http.x"}),
+        ("from . import issues", "weft", {"weft", "weft.issues"}),
+        ("from ..http import x", "weft.test", {"weft", "weft.http", "weft.http.x"}),
+        ("from urllib import request", "weft", {"urllib", "urllib.request"}),
+        ("import http.client as c", "weft", {"http", "http.client"}),
+    ],
+)
+def test_imported_resolves_a_relative_import_against_the_package(source, package, expected):
+    assert imported(ast.parse(source), package) == expected
+
+
+def functions(tree):
+    """Yield each function of ``tree`` with the name of the function it is, or ``None``
+    for the statements outside every function."""
+    outside = [node for node in tree.body if not isinstance(node, ast.FunctionDef)]
+    yield None, ast.Module(body=outside, type_ignores=[])
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            yield node.name, node
+
+
+def test_only_install_and_weft_issues_reach_a_remote_and_only_their_commands_call_them():
     package = Path(standard_library.__file__).parent
-    reaching, calling = set(), set()
+    importing, reaching, calling, synchronizing = set(), set(), set(), set()
     for path in sorted(package.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        assert not imported(tree) & NETWORK_MODULES, path.name
-        for function in ast.walk(tree):
-            if not isinstance(function, ast.FunctionDef):
-                continue
+        if imported(tree) & NETWORK_MODULES:
+            importing.add(path.name)
+        for name, function in functions(tree):
+            if "weft.issues" in imported(function):
+                synchronizing.add((path.name, name))
             for call in ast.walk(function):
                 if not isinstance(call, ast.Call):
                     continue
-                name = getattr(call.func, "attr", getattr(call.func, "id", None))
-                if name == "install":
-                    calling.add((path.name, function.name))
-                if name == "git" and any(
+                called = getattr(call.func, "attr", getattr(call.func, "id", None))
+                if called == "install":
+                    calling.add((path.name, name))
+                if called == "git" and any(
                     isinstance(argument, ast.Constant) and argument.value in REMOTE_GIT_COMMANDS
                     for argument in call.args
                 ):
-                    reaching.add((path.name, function.name))
+                    reaching.add((path.name, name))
+    assert importing == {"issues.py"}
     assert reaching == {("standard_library.py", "install")}
     assert calling == {("cli.py", "run_library")}
+    assert synchronizing == {("cli.py", "run_sync")}
+    assert (COMMANDS["library"].__name__, COMMANDS["sync"].__name__) == ("run_library", "run_sync")

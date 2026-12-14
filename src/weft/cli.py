@@ -9,9 +9,11 @@ JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools o
 the MCP service on a project's checkout over standard input and output (decision
 0017); it needs the extra ``weft[mcp]``. ``weft check`` and ``weft validate``
 run the service's ``check`` and ``validate`` without the MCP Python SDK.
-``weft init`` writes a project's first ``weft.toml``, and ``weft library``
-finds and installs the standard library (decision 0021). Only
-``weft library install`` makes a network request.
+``weft init`` writes a project's first ``weft.toml``, and ``weft library`` finds
+and installs the standard library (decision 0021). ``weft sync issues`` reads the
+state of the project's issues from GitHub and writes it as a snapshot file into
+the checkout (R5.4). ``weft library install`` and ``weft sync issues`` are the
+commands that make network requests, and validation, checks, and reports make none.
 
 ``weft check`` and ``weft validate`` exit with status 0 when the model passes,
 1 when it does not, and 2 when the command cannot run. Every other command
@@ -32,20 +34,29 @@ import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from weft import standard_library
 from weft.configuration import (
     CONFIGURATION_FILE,
+    ISSUES_ADAPTER,
     Configuration,
     ConfigurationError,
+    ModelSettings,
     RecordedRef,
     read_configuration,
 )
 from weft.refs import RefError, git, top_level
 from weft.report import as_data, compare, render_comparison, render_report, report
-from weft.settings import Selection, discover, initial_configuration, read_project
+from weft.settings import (
+    Selection,
+    discover,
+    initial_configuration,
+    library_configurations,
+    read_project,
+)
 from weft.standard_library import LibraryError
 
 if TYPE_CHECKING:
@@ -170,6 +181,23 @@ def add_project_options(command: argparse.ArgumentParser) -> None:
     )
 
 
+def add_sync_command(commands: Any) -> None:
+    """Add the ``sync`` subcommand to the subparsers ``commands``."""
+    syncing = commands.add_parser(
+        "sync",
+        help="write a snapshot of the project's issues into the checkout",
+        description=(
+            "Read the state of every issue and pull request of the repository on github.com "
+            'whose issues key-kind."issue".base names (https://github.com/{owner}/{name}/issues/) '
+            "from GitHub's REST API, and write it to the path of each [source.<name>] table "
+            'whose adapter is "issues" and that sets no "at". Sends the token of '
+            "$GITHUB_TOKEN or $GH_TOKEN when one is set."
+        ),
+    )
+    syncing.add_argument("system", choices=[ISSUES_ADAPTER], help="what to synchronize")
+    add_project_options(syncing)
+
+
 def parser() -> argparse.ArgumentParser:
     """Return the parser of the ``weft`` command's arguments."""
     command = argparse.ArgumentParser(prog="weft", description=__doc__.splitlines()[0])
@@ -283,6 +311,7 @@ def parser() -> argparse.ArgumentParser:
             "names, or the one weft library install fills."
         ),
     )
+    add_sync_command(commands)
     return command
 
 
@@ -623,9 +652,12 @@ def current_branch(directory: Path) -> str:
 
 
 SCP_LIKE_REMOTE = re.compile(
-    r"(?P<host>[^/:@\s]+@(?:\[[^\]\s]+\]|[^/:\[\s]+)):/?(?P<path>[^/\s]\S*)"
+    r"(?P<host>[^/:@\s]+@(?:\[[^\]\s]+\]|[^/:\[\s]+)):(?P<absolute>/)?(?P<path>[^/\s]\S*)"
 )
-"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI."""
+"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI.
+
+git reads a ``path`` that starts with neither ``/`` nor ``~`` from the remote
+user's home directory."""
 
 
 def run_init(arguments: argparse.Namespace) -> str:
@@ -647,7 +679,8 @@ def run_init(arguments: argparse.Namespace) -> str:
     repository = arguments.repository
     remote = SCP_LIKE_REMOTE.fullmatch(repository)
     if remote is not None:
-        repository = f"ssh://{remote['host']}/{remote['path']}"
+        home = "" if remote["absolute"] or remote["path"].startswith("~") else "~/"
+        repository = f"ssh://{remote['host'].replace('%', '%25')}/{home}{remote['path']}"
         checks.problems.append(
             f"--repository {arguments.repository} is git's short form of an SSH remote and "
             f"not an IRI; give {repository} or the https:// form"
@@ -687,6 +720,80 @@ def run_library(arguments: argparse.Namespace) -> str:
     return str(standard_library.resolve())
 
 
+def run_sync(arguments: argparse.Namespace) -> str:
+    """Write the issue snapshot of ``weft sync issues``, and return what was written.
+
+    The snapshot goes to the path, from the top level of the repository, of
+    each ``[source.<name>]`` table of the project's configuration whose
+    adapter is ``issues`` and that names no ``at`` commit. The configuration
+    and the root are found as for ``weft report``, and the configuration is
+    combined with the profile's when ``--profile``, or else the ``[model]``
+    table's ``profile`` key, states that the model uses it. A file that cannot
+    be written whole keeps its earlier content.
+
+    Raises:
+        CommandError: The root is not in a git working tree, or no such
+            table names a path.
+        weft.configuration.ConfigurationError: No configuration file is
+            found, the configuration is invalid, sets no ``issue`` key-kind
+            base, or pairs two issue snapshots with one ref, which
+            ``weft.holons.configured_sources`` refuses.
+        weft.issues.SyncError: The ``issue`` key-kind base names no repository
+            on github.com, or GitHub cannot be read.
+        OSError: A configuration file cannot be read, or a snapshot cannot be written.
+    """
+    from weft import issues
+    from weft.adapters import ISSUE_KIND
+    from weft.holons import refuse_two_issue_snapshots
+
+    located = locate(arguments)
+    file = located.configuration_file
+    stated = read_configuration(file).model or ModelSettings()
+    uses_profile = stated.profile if arguments.profile is None else arguments.profile
+    configuration = read_configuration(
+        file, *library_configurations(ModelSettings(profile=uses_profile))
+    )
+    paths = sorted(
+        {
+            source.path
+            for source in configuration.sources
+            if source.adapter == ISSUES_ADAPTER and source.at is None
+        }
+    )
+    if not paths:
+        raise CommandError(
+            f"{file} names no snapshot to write: no [source.<name>] table "
+            f'has adapter = "{ISSUES_ADAPTER}" and no "at"'
+        )
+    refuse_two_issue_snapshots(
+        (source, ref)
+        for source in configuration.sources
+        if (ref := configuration.recorded_ref(source)) is not None
+    )
+    try:
+        top = top_level(located.root)
+    except RefError as error:
+        raise CommandError(str(error)) from error
+    issue_base = configuration.key_base(ISSUE_KIND)
+    repository, _ = issues.repository(issue_base)
+    found = issues.read_issues(issue_base, issues.token(os.environ))
+    synchronized_at = issues.snapshot_time(datetime.now(UTC))
+    snapshot = issues.render_snapshot(found, synchronized_at, issue_base)
+    for path in paths:
+        target = top.joinpath(*path.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f".{target.name}.partial")
+        try:
+            partial.write_text(snapshot, encoding="utf-8", newline="")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+    return (
+        f"Wrote the state of {len(found)} issues of {repository} at {synchronized_at} "
+        f"to {', '.join(paths)}"
+    )
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
     "report": run_report,
     "mcp": run_mcp,
@@ -694,6 +801,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
     "validate": run_validate,
     "init": run_init,
     "library": run_library,
+    "sync": run_sync,
 }
 """The function that runs each subcommand and returns its output, with its exit
 status when that is not 0."""
