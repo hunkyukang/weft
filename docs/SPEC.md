@@ -614,6 +614,20 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
   - verifiedBy: src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration
+  - verifiedBy: src/weft/test/test_cli.py::test_check_writes_one_line_per_finding_and_fails
+  - verifiedBy: src/weft/test/test_cli.py::test_check_writes_the_tools_output_as_json
+  - verifiedBy: src/weft/test/test_cli.py::test_check_exits_with_2_when_it_cannot_run
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_fails_on_a_violation_and_groups_the_results_by_severity
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_counts_the_rules_of_the_shapes_it_does_not_run
+  - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk
+  - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_the_bindings_writes_one_line_and_no_traceback
+  - verifiedBy: src/weft/test/test_cli.py::test_an_exception_main_does_not_name_writes_one_line_and_no_traceback
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied
+  - verifiedBy: src/weft/test/test_cli.py::test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record
+  - verifiedBy: src/weft/test/test_cli.py::test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record
+  - verifiedBy: src/weft/test/test_cli.py::test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation
   - verifiedBy: src/weft/test/test_cli.py::test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone
 
 - R10.2 A project's `weft.toml` MUST be able to state, in a `[model]` table, the patterns that select the model's sources and whether the model uses the packaged profile; a command-line option MUST override the table; and each recorded ref MUST be derived with the table of the configuration at its own commit, or with the working tree's table when that commit's configuration holds none (decision 0021).
@@ -663,6 +677,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file
   - verifiedBy: src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use
   - verifiedBy: src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it
+  - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_make_no_network_request
 
 - R10.5 `weft init` MUST write a `weft.toml` that holds the base and the repository it is given, the model's source patterns and profile use, and the current branch as the recorded ref marked current. It MUST NOT write over an existing file, MUST NOT invent a base, and MUST refuse a base that is not an absolute IRI ending in `/` or `#` (decision 0021; AGENTS.md rule 4).
   - priority: MUST

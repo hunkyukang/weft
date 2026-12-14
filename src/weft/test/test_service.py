@@ -8,6 +8,7 @@ of them and small models in temporary repositories when a test writes.
 
 import importlib.util
 import json
+import logging
 import os
 import re
 import shlex
@@ -1623,7 +1624,7 @@ def test_validate_refuses_a_policy_shape_pyshacl_cannot_load_on_a_ref(tmp_path, 
     shape, reason = UNLOADABLE["a count that is not an integer"]
     policy = POLICY.split(b"\n\n")[0] + b"\n\n" + shape
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert f"the shapes cannot be applied to the refs/heads/main: {reason}" in refused
+    assert f"the shapes cannot be applied to refs/heads/main: {reason}" in refused
 
 
 OWNERS_POLICY = POLICY.split(b"\n\n")[0] + (
@@ -1663,6 +1664,58 @@ def test_validate_names_the_one_shape_whose_property_chain_reaches_a_blank_shape
         "shared": {None},
         "seen": {f"{policy}Y"},
     }
+
+
+RULES_POLICY = b"""@prefix ex: <https://example.org/weft/service-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+ex:RuledShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:first ; sh:object true ] ,
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:second ; sh:object true ] ,
+        ex:SharedRule .
+
+ex:SharedRule a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:shared ; sh:object true .
+
+ex:OuterShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule ex:SharedRule ;
+    sh:property [
+        sh:path tk:declaredName ;
+        sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:third ; sh:object true ] ;
+    ] .
+"""
+
+
+def membrane_rule_counts(records):
+    return [
+        record.args[0]
+        for record in records
+        if record.name == "holonic._membrane" and record.levelno == logging.WARNING
+    ]
+
+
+def test_validate_counts_the_rules_holonic_does_not_run(tmp_path, library, caplog):
+    project = policy_project(tmp_path, library, RULES_POLICY)
+    with caplog.at_level(logging.WARNING, logger="holonic"):
+        validated = service.validation(project)
+    policy = f"{SERVICE_BASE}policy#"
+    assert validated.rules_not_run == {
+        "count": 4,
+        "shapes": [f"{policy}OuterShape", f"{policy}RuledShape"],
+    }
+    assert membrane_rule_counts(caplog.records) == [4]
+
+
+def test_validate_counts_no_rule_for_shapes_without_one(tmp_path, library, caplog):
+    project = small(tmp_path, library, {"p.sysml": MEASURED})
+    with caplog.at_level(logging.WARNING, logger="holonic"):
+        validated = service.validation(project)
+    assert validated.rules_not_run == {"count": 0, "shapes": []}
+    assert membrane_rule_counts(caplog.records) == []
 
 
 def test_validate_fails_a_ref_whose_policy_gives_a_violation_and_orders_the_results(
@@ -1752,7 +1805,7 @@ def test_validate_refuses_a_ref_whose_policy_declares_two_untargeted_severities(
         ).encode()
     )
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert "the shapes cannot be applied to the refs/heads/main: ValueError: " in refused
+    assert "the shapes cannot be applied to refs/heads/main: ValueError: " in refused
     assert "declares 2 values of cga:untargetedTypeSeverity" in refused
 
 
