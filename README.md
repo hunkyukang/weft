@@ -31,6 +31,10 @@ Links to external artifacts use the OSLC link vocabulary (`oslc_rm:implementedBy
 
 Git is the record. Every core feature works on a git checkout without a server, and a team that runs [Flexo MMS](https://github.com/Open-MBEE/flexo-mms-layer1-service) gains shared, versioned, multi-project querying from a one-way mirror of its git history. [docs/decisions/0015-flexo-mirror-extension.md](docs/decisions/0015-flexo-mirror-extension.md) places the mirror in an optional extension in a separate repository, outside Weft's package, and that extension does not exist yet. [docs/decisions/0001-git-is-the-record.md](docs/decisions/0001-git-is-the-record.md) states the tiers and the reasons for them.
 
+## Requirements
+
+The package does not ship the SysML v2 standard library. `weft library install` fetches it with git, once per pinned library commit, into a per-user directory, and `weft sync issues` reads GitHub's REST API. These two are the commands that make network requests. Every other command, `weft report`, `weft init`, `weft library path`, and the tools of `weft mcp` (`check` and `validate` among them), runs without network access once the library is installed. A command that needs the library and finds none exits with an error that names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`, and does not fetch it.
+
 ## Starting a project
 
 A project states its settings once, in `weft.toml`, and `weft` run inside the project needs no option (decision [0021](docs/decisions/0021-project-settings.md)). In a git repository that holds the model's SysML files:
@@ -42,7 +46,7 @@ git add weft.toml "*.sysml" && git commit -m "Configure Weft"
 weft report main
 ```
 
-`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. It makes network requests, as `weft sync issues` does, and validation and reports make none. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use.
+`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use.
 
 `weft init` writes `weft.toml` with the base and the repository it is given, a `[model]` table, and the current branch as the recorded ref marked current. It invents no base and does not write over an existing file. The `[model]` table's `sources` key lists the patterns that select the model's sources, relative to the project's root and `*.sysml` unless `--sources` is given, and its `profile` key states whether the model imports `WeftProfile`.
 
@@ -65,7 +69,7 @@ def test_dry_mass(): ...
 
 A test's identifier in the inventory is the one pytest's `--junitxml` report gives it (`pump.test_mass.test_dry_mass` for `pump/test_mass.py::test_dry_mass`), so the inventory and the `test-results` adapter name one test by one IRI. A `test:` key in the model reaches that test when it holds the same identifier ([docs/graph-contract.md](docs/graph-contract.md), Identity of tests and commits across the model and the adapters; [zwelz3/weft#115](https://github.com/zwelz3/weft/issues/115)). A run that pytest-xdist distributes is refused.
 
-`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It is a command that makes network requests, and validation and reports make none. It requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
 
 ```sh
 weft sync issues
