@@ -892,7 +892,7 @@ def problems_of(error: Exception) -> Sequence[str]:
     return [unnamed_failure(error)]
 
 
-REPLACED: dict[str, Any] = {}
+REPLACED: dict[str, Any] = globals().get("REPLACED", {})
 REPLACING = threading.Lock()
 
 
@@ -922,9 +922,9 @@ def write_warning(line: str) -> None:
     try:
         print(line, file=sys.stderr)
     except UnicodeEncodeError:
-        with suppress(OSError, ValueError):
+        with suppress(Exception):
             print(line.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
-    except (OSError, ValueError):
+    except Exception:
         pass
 
 
@@ -960,9 +960,10 @@ def records_as_lines(command: str) -> Iterator[None]:
     handled as before, and Python warnings are left to :mod:`warnings`.
 
     The first call replaces :meth:`logging.Logger.callHandlers` with
-    :func:`handle_as_line` for the life of the process, and a later call puts it
-    back only where the method is the original again. No logger, handler, level,
-    filter, or :func:`logging.disable` threshold is changed.
+    :func:`handle_as_line` for the life of the process, a reload of
+    :mod:`weft.cli` included, and a later call puts it back only where the
+    method is the original again. No logger, handler, level, filter, or
+    :func:`logging.disable` threshold is changed.
     """
     if command == "mcp":
         yield

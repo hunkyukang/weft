@@ -1071,6 +1071,70 @@ def test_a_patch_started_in_a_command_and_stopped_after_it_leaves_logging_workin
     )
 
 
+RELOADED = """
+import importlib, logging, sys, threading
+import weft.cli as cli
+
+class Kept(logging.Handler):
+    def emit(self, record):
+        print("handled:", record.getMessage())
+
+log = logging.getLogger("dep.x")
+log.addHandler(Kept())
+log.propagate = False
+
+def on_both_threads(message):
+    log.warning(message)
+    other = threading.Thread(target=log.warning, args=(message + " on another thread",))
+    other.start()
+    other.join()
+
+with cli.records_as_lines("validate"):
+    log.warning("in command 1")
+importlib.reload(cli)
+on_both_threads("before command 2")
+with cli.records_as_lines("validate"):
+    on_both_threads("in command 2")
+on_both_threads("after command 2")
+"""
+
+
+def test_a_reload_of_the_module_after_a_command_leaves_logging_working():
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    completed = subprocess.run(
+        [sys.executable, "-c", RELOADED], env=environment, capture_output=True, check=False
+    )
+    assert (completed.returncode, completed.stderr.decode().splitlines()) == (
+        0,
+        [
+            "weft: warning from dep.x: in command 1",
+            "weft: warning from dep.x: in command 2",
+        ],
+    )
+    assert completed.stdout.decode().splitlines() == [
+        "handled: before command 2",
+        "handled: before command 2 on another thread",
+        "handled: in command 2 on another thread",
+        "handled: after command 2",
+        "handled: after command 2 on another thread",
+    ]
+
+
+class Failing(io.StringIO):
+    def write(self, text):
+        raise RuntimeError("boom")
+
+
+def test_a_warning_whose_write_raises_does_not_reach_the_logging_call(
+    dependency, monkeypatch, capsys
+):
+    logger, _ = dependency
+    monkeypatch.setattr(sys, "stderr", Failing())
+    with records_as_lines("validate"):
+        logger.warning("x")
+        assert cli.warnings_written() == ["weft: warning from weft-test.dependency: x"]
+
+
 def test_a_warning_line_escapes_control_characters(dependency, capsys):
     logger, _ = dependency
     with records_as_lines("validate"):
@@ -1088,6 +1152,52 @@ def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatc
     monkeypatch.setattr("weft.service.checking", fail)
     assert main(["check"]) == 2
     assert capsys.readouterr().err == "weft: RuntimeError: an IRI \\x1b]0;title\\x07 here\n"
+
+
+def test_the_notes_of_weft_escape_control_characters(configured, monkeypatch, capsys):
+    cli.note_untracked(["a\x1b.sysml"])
+    assert capsys.readouterr().err == "weft: a\\x1b.sysml is not tracked by git and was not read\n"
+    checked = {"passed": False, "findings": [], "untracked": []}
+    monkeypatch.setattr("weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"]))
+    assert main(["check", "pump.sysml"]) == 1
+    assert capsys.readouterr().err == (
+        "weft: the findings are in sources outside the paths given: b\\x1b.sysml\n"
+    )
+
+
+def test_the_unresolved_key_note_escapes_control_characters(configured, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from rdflib import Graph, URIRef
+
+    from weft.adapters import SourceGraph, UnresolvedKey
+
+    unresolved = UnresolvedKey(URIRef("urn:x:record"), "K-1", ())
+    source = SimpleNamespace(
+        configured=SimpleNamespace(name="tests\x1b"), graph=SourceGraph(Graph(), [unresolved])
+    )
+    monkeypatch.setattr("weft.sources.read_sources", lambda *arguments: [source])
+    monkeypatch.setattr("weft.holons.build_holons", mock.Mock(side_effect=RuntimeError("stop")))
+    commit(configured)
+    assert main(["report", "main"]) == 1
+    assert errors(capsys) == [
+        "weft: tests\\x1b: the key 'K-1' of urn:x:record names 0 elements and links none",
+        "weft: RuntimeError: stop",
+    ]
+
+
+def test_an_error_writing_standard_output_is_escaped(tmp_path, monkeypatch, capsys):
+    class Unwritable(io.StringIO):
+        def write(self, text):
+            raise OSError(5, "bad \x1b[31m device")
+
+        def fileno(self):
+            return target.fileno()
+
+    with open(tmp_path / "target", "w", encoding="utf-8") as target:
+        monkeypatch.setattr(sys, "stdout", Unwritable())
+        assert cli.written("output") is False
+    assert capsys.readouterr().err == "weft: standard output: bad \\x1b[31m device\n"
 
 
 @pytest.mark.parametrize(
