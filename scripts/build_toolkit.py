@@ -47,10 +47,11 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import unicodedata
 import warnings
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
-from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "https://github.com/Open-MBEE/sysml-toolkit"
@@ -59,58 +60,123 @@ LIBRARY_REPOSITORY = "https://github.com/Systems-Modeling/SysML-v2-Release"
 LIBRARY_DIRECTORY = "sysml.library"
 
 
-class LicenseText(NamedTuple):
-    """The phrases a license file holds, and those it does not, when it holds a license's text."""
-
-    required: tuple[str, ...]
-    excluded: tuple[str, ...] = ()
-
-    def held_by(self, text: str) -> bool:
-        """Return whether ``text`` holds the license's text.
-
-        ``text`` is in lower case, with each run of whitespace replaced by one space.
-        """
-        return all(phrase.lower() in text for phrase in self.required) and not any(
-            phrase.lower() in text for phrase in self.excluded
-        )
-
-
-APACHE_TERMS = "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"
-LICENSE_TEXT = {
-    "Apache-2.0": LicenseText((APACHE_TERMS,)),
-    "Apache-2.0 WITH LLVM-exception": LicenseText(
-        (APACHE_TERMS, "LLVM Exceptions to the Apache 2.0 License")
-    ),
-    "BSD-3-Clause": LicenseText(
-        (
-            "Redistribution and use in source and binary forms",
-            "may be used to endorse or promote products derived from this software",
-        ),
-        ("All advertising materials mentioning features or use of this software",),
-    ),
-    "MIT": LicenseText(
-        (
-            "Permission is hereby granted, free of charge, to any person obtaining a copy of this "
-            "software and associated documentation files",
-            "The above copyright notice and this permission notice shall be included in all "
-            "copies or substantial portions of the Software",
-        )
-    ),
-    "Unicode-3.0": LicenseText(
-        (
-            "UNICODE LICENSE V3",
-            "to any person obtaining a copy of data files and any associated documentation",
-        )
-    ),
-    "Unlicense": LicenseText(
-        (
-            "This is free and unencumbered software released into the public domain",
-            "Anyone is free to copy, modify, publish, use, compile, sell, or distribute",
-        )
-    ),
+CONDITION_WORDS = frozenset(
+    "except grant granted license licensed may must no not only permission permitted "
+    "prohibited provided restricted restriction shall terms unless use used using "
+    "without".split()
+)
+NOT_CONDITION = "(?!(?:" + "|".join(sorted(CONDITION_WORDS)) + ")(?![^\\W_]))"
+COPYRIGHT_LINE = re.compile(r"copyright\s*(?:\(c\)|\d|[\[<{])|\(c\)\s*\d|all rights reserved")
+LINE_PREFIX = re.compile(r"^[^\w(]+")
+LINE_END_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010-\u2013]+[ \t]*\n\s*(?=[^\W_])")
+WORD_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010-\u2013](?=[^\W_])")
+LIST_MARKER = re.compile(r"(?<!\S)\(?(?:\d{1,2}|[a-z]|[ivx]{2,4})[.)](?!\S)")
+EQUIVALENT_WORDS = {
+    "licence": "license",
+    "licences": "licenses",
+    "licenced": "licensed",
+    "https": "http",
 }
-"""Each permitted license (AGENTS.md rule 13) with the phrases that identify its text in a file."""
-PERMITTED_LICENSES = frozenset(LICENSE_TEXT)
+FIELD = re.compile(r"<<(.+?)>>")
+
+
+def words(text: str) -> str:
+    """Return ``text`` as the words a license comparison reads, separated by single spaces.
+
+    The comparison follows the SPDX License List matching guidelines: case,
+    punctuation, list markers, comment and Markdown prefixes, hyphens (also a word
+    hyphenated across a line break), and the spellings in ``EQUIVALENT_WORDS`` do
+    not count, and a copyright line or an "All rights reserved." line is dropped.
+    A copyright line is one that starts with "Copyright" followed by "(c)", a
+    digit, or a placeholder, or with "(c)" followed by a digit, and that holds no
+    word of ``CONDITION_WORDS``.
+    """
+    normalized = unicodedata.normalize("NFKC", text).lower().replace("©", "(c)")
+    lines = [LINE_PREFIX.sub("", line) for line in normalized.splitlines()]
+    lines = [
+        line
+        for line in lines
+        if not COPYRIGHT_LINE.match(line)
+        or not CONDITION_WORDS.isdisjoint(re.findall(r"[^\W_]+", line))
+    ]
+    joined = WORD_HYPHEN.sub("", LINE_END_HYPHEN.sub("", "\n".join(lines)))
+    return " ".join(
+        EQUIVALENT_WORDS.get(word, word)
+        for word in re.findall(r"[^\W_]+", LIST_MARKER.sub(" ", joined))
+    )
+
+
+def license_pattern(
+    text: str,
+    titles: Sequence[str] = (),
+    optional: Sequence[str] = (),
+    optional_tail: str | None = None,
+    fields: Sequence[str] = (),
+) -> re.Pattern[str]:
+    """Return the pattern that matches ``text`` as words, each word preceded by a space.
+
+    A match may begin with one of ``titles`` and may omit each passage of
+    ``optional`` and everything from ``optional_tail`` on. In each passage of
+    ``fields``, the words between ``<<`` and ``>>`` may be replaced by one to
+    sixteen words that are not in ``CONDITION_WORDS``.
+
+    Raises:
+        ValueError: A title, passage, or tail does not occur in ``text`` where it
+            must, or occurs more than once.
+    """
+    body = " " + words(text)
+    for title in sorted(titles, key=len, reverse=True):
+        if body.startswith(" " + words(title) + " "):
+            body = body[len(words(title)) + 1 :]
+            break
+
+    def place(passage: str, replacement: str, pattern: str) -> str:
+        if pattern.count(passage) != 1:
+            raise ValueError(f"{passage.strip()!r} does not occur exactly once in the text")
+        return pattern.replace(passage, replacement)
+
+    pattern = body
+    for field in fields:
+        before, original, after = FIELD.split(field)
+        passage = " " + words(before + " " + original + " " + after)
+        any_words = f"(?: {NOT_CONDITION}[^\\W_]+){{1,16}}?"
+        replacement = " " + words(before) + any_words + " " + words(after)
+        pattern = place(passage, replacement.replace("  ", " "), pattern)
+    for passage in optional:
+        pattern = place(" " + words(passage), f"(?: {words(passage)})?", pattern)
+    if optional_tail is not None:
+        head, tail_start, tail = pattern.partition(" " + words(optional_tail))
+        if not tail_start or tail_start in tail:
+            raise ValueError(f"{optional_tail!r} does not occur exactly once in the text")
+        pattern = f"{head}(?:{tail_start}{tail})?"
+    title_words = "|".join(words(title) for title in sorted(titles, key=len, reverse=True))
+    return re.compile((f"(?: (?:{title_words}))?" if titles else "") + pattern)
+
+
+LICENSE_RECORD = tomllib.loads((ROOT / "toolkit" / "licenses.toml").read_text(encoding="utf-8"))
+LICENSE_PATTERNS = {
+    name: license_pattern(
+        (ROOT / "toolkit" / text["file"]).read_text(encoding="utf-8"),
+        text.get("titles", ()),
+        text.get("optional", ()),
+        text.get("optional-tail"),
+        text.get("fields", ()),
+    )
+    for name, text in LICENSE_RECORD["text"].items()
+}
+"""Each license text in ``toolkit/licenses.toml`` as the pattern its comparison uses."""
+EXCEPTION_TO = {
+    name: text["exception-to"]
+    for name, text in LICENSE_RECORD["text"].items()
+    if "exception-to" in text
+}
+REVIEWED_FILES = {
+    reviewed["sha256"]: frozenset(reviewed["carries"]) for reviewed in LICENSE_RECORD["reviewed"]
+}
+PERMITTED_LICENSES = frozenset(
+    f"{EXCEPTION_TO[name]} WITH {name}" if name in EXCEPTION_TO else name
+    for name in LICENSE_PATTERNS
+)
 LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice|unlicense|copyright)", re.IGNORECASE)
 # r-efi is compiled only for UEFI targets, and its package holds no license file.
 WITHOUT_LICENSE_FILE = frozenset({"r-efi"})
@@ -194,19 +260,54 @@ def permitted(expression: str, licenses: frozenset[str] = PERMITTED_LICENSES) ->
         return False
 
 
+def license_texts(text: str) -> list[str] | None:
+    """Return the names of the license texts ``text`` consists of, in order.
+
+    Returns:
+        The names, from ``toolkit/licenses.toml``, of texts that together make up
+        all of ``text`` as ``words`` reads it, or ``None`` when ``text`` holds
+        anything else.
+    """
+    read = "".join(f" {word}" for word in words(text).split())
+
+    def parse(start: int) -> list[str] | None:
+        if start == len(read):
+            return []
+        for name, pattern in LICENSE_PATTERNS.items():
+            match = pattern.match(read, start)
+            end = match.end() if match else start
+            if end > start and (end == len(read) or read[end] == " "):
+                rest = parse(end)
+                if rest is not None:
+                    return [name, *rest]
+        return None
+
+    return parse(0)
+
+
 def carried(paths: list[Path]) -> frozenset[str]:
     """Return each permitted license whose text one of the files at ``paths`` holds.
 
-    The phrases match regardless of case and of how whitespace breaks them.
+    A file holds the texts ``license_texts`` finds in it, or the licenses
+    ``toolkit/licenses.toml`` records for a reviewed file with its SHA-256. An
+    exception's text counts only directly after the text of the license it is an
+    exception to, in the same file, and then that file holds both the license and
+    the license with the exception.
     """
-    texts = [
-        " ".join(path.read_bytes().decode("utf-8", "replace").split()).lower() for path in paths
-    ]
-    return frozenset(
-        license
-        for license, phrases in LICENSE_TEXT.items()
-        if any(phrases.held_by(text) for text in texts)
-    )
+    held: set[str] = set()
+    for path in paths:
+        content = path.read_bytes()
+        reviewed = REVIEWED_FILES.get(hashlib.sha256(content).hexdigest())
+        if reviewed is not None:
+            held |= reviewed
+            continue
+        names = license_texts(content.decode("utf-8", "replace")) or []
+        for previous, name in zip([None, *names], names, strict=False):
+            if name not in EXCEPTION_TO:
+                held.add(name)
+            elif previous == EXCEPTION_TO[name]:
+                held.add(f"{previous} WITH {name}")
+    return frozenset(held)
 
 
 def crate_directories(source: Path) -> dict[tuple[str, str], Path | None]:
@@ -288,7 +389,7 @@ def third_party_notices(
             if len(entries) > 1
             else "".join(entries)
         )
-        if not permitted(declared):
+        if not all(permitted(entry) for entry in entries) or not permitted(declared):
             sys.exit(f"{name} {version} declares the license {declared!r}, which is not permitted")
         if (name, version) not in crates:
             sys.exit(f"the wheel's SBOM lists {name} {version}, which cargo metadata does not")

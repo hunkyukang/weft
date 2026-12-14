@@ -105,7 +105,12 @@ PATCHES = {
     "0001-first.patch": ["crates/parser/tests/check.rs"],
 }
 DIST_INFO = "sysmlv2-0.13.0.dist-info"
-MIT_TEXT = b"""Permission is hereby granted, free of charge, to any
+CANONICAL = {path.stem: path.read_bytes() for path in (ROOT / "toolkit" / "licenses").glob("*.txt")}
+MIT_TEXT = b"""MIT License
+
+Copyright (c) 2026 The Leftpad Developers
+
+Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the
 Software without restriction, including without
@@ -118,23 +123,25 @@ conditions:
 The above copyright notice and this permission notice
 shall be included in all copies or substantial portions
 of the Software.
-"""
-APACHE_TEXT = b"""                              Apache License
-                        Version 2.0, January 2004
-                     http://www.apache.org/licenses/
 
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1. Definitions.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 """
-LLVM_EXCEPTION_TEXT = b"""--- LLVM Exceptions to the Apache 2.0 License ----
+APACHE_TEXT = CANONICAL["Apache-2.0"]
+LLVM_EXCEPTION_TEXT = CANONICAL["LLVM-exception"]
+BSD_TEXT = b"""BSD 3-Clause License
 
-As an exception, if, as a result of your compiling your source code, portions
-of this Software are embedded into an Object form of such source code, you
-may redistribute such embedded portions in such Object form without complying
-with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-"""
-BSD_TEXT = b"""Redistribution and use in source and binary forms, with or without
+Copyright (c) 2018, the respective contributors.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
 
 * Redistributions of source code must retain the above copyright notice, this
@@ -147,29 +154,65 @@ modification, are permitted provided that the following conditions are met:
 * Neither the name of the copyright holder nor the names of its
   contributors may be used to endorse or promote products derived from
   this software without specific prior written permission.
-"""
-UNICODE_TEXT = b"""UNICODE LICENSE V3
 
-COPYRIGHT AND PERMISSION NOTICE
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of data files and any associated documentation (the "Data Files") or
-software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction,
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
-UNLICENSE_TEXT = b"""This is free and unencumbered software released into the public domain.
-
-Anyone is free to copy, modify, publish, use, compile, sell, or
-distribute this software, either in source code form or as a compiled
-binary, for any purpose, commercial or non-commercial, and by any
-means.
-"""
-MIT_0_TEXT = (
-    b"Permission is hereby granted, free of charge, to any person obtaining a copy of this "
-    b'software and associated documentation files (the "Software"), to deal in the Software '
-    b"without restriction, including without limitation the rights to use, copy, modify, "
-    b"merge, publish, distribute, sublicense, and/or sell copies of the Software, and to "
-    b"permit persons to whom the Software is furnished to do so.\n"
+UNICODE_TEXT = CANONICAL["Unicode-3.0"]
+UNLICENSE_TEXT = CANONICAL["Unlicense"]
+PERMITTED_TEXTS = {
+    "Apache-2.0": APACHE_TEXT,
+    "BSD-3-Clause": BSD_TEXT,
+    "MIT": MIT_TEXT,
+    "Unicode-3.0": UNICODE_TEXT,
+    "Unlicense": UNLICENSE_TEXT,
+}
+JSON_SENTENCE = b"The Software shall be used for Good, not Evil."
+MIT_0_TEXT = MIT_TEXT.replace(
+    b"to do so, subject to the following\nconditions:", b"to do so."
+).replace(
+    b"The above copyright notice and this permission notice\nshall be included in all copies "
+    b"or substantial portions\nof the Software.\n\n",
+    b"",
+)
+X11_TEXT = MIT_TEXT.replace(
+    b"SHALL THE AUTHORS OR COPYRIGHT HOLDERS", b"SHALL THE X CONSORTIUM"
+) + (
+    b"\nExcept as contained in this notice, the name of the X Consortium shall not be\n"
+    b"used in advertising or otherwise to promote the sale, use or other dealings in\n"
+    b"this Software without prior written authorization from the X Consortium.\n"
+)
+BSD_2_TEXT = BSD_TEXT.replace(
+    b"* Neither the name of the copyright holder nor the names of its\n"
+    b"  contributors may be used to endorse or promote products derived from\n"
+    b"  this software without specific prior written permission.\n\n",
+    b"",
+)
+BSD_4_TEXT = BSD_TEXT.replace(
+    b"* Neither the name",
+    b"* All advertising materials mentioning features or use of this software\n"
+    b"  must display the following acknowledgement: This product includes\n"
+    b"  software developed by the respective contributors.\n\n* Neither the name",
+)
+BSD_3_CLEAR_TEXT = (
+    BSD_TEXT.replace(b"BSD 3-Clause License", b"The Clear BSD License")
+    .replace(
+        b"are permitted provided that",
+        b"are permitted (subject to the limitations in the disclaimer\nbelow) provided that",
+    )
+    .replace(
+        b"THIS SOFTWARE IS PROVIDED",
+        b"NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE GRANTED BY\n"
+        b"THIS LICENSE. THIS SOFTWARE IS PROVIDED",
+    )
 )
 BSL_1_0_TEXT = b"""Boost Software License - Version 1.0 - August 17th, 2003
 
@@ -180,12 +223,6 @@ reproduce, display, distribute, execute, and transmit the
 Software, and to prepare derivative works of the Software, and
 to permit third-parties to whom the Software is furnished to do
 so, all subject to the following:
-
-The copyright notices in the Software and this entire statement,
-including the above license grant, this restriction and the
-following disclaimer, must be included in all copies of the
-Software, in whole or in part, and all derivative works of the
-Software,
 """
 UNICODE_DFS_2016_TEXT = b"""UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
 
@@ -195,47 +232,40 @@ Permission is hereby granted, free of charge, to any person obtaining
 a copy of the Unicode data files and any associated documentation
 (the "Data Files") or Unicode software and any associated documentation
 (the "Software") to deal in the Data Files or Software
-without restriction, including without limitation the rights to use,
-copy, modify, merge, publish, distribute, and/or sell copies of
-the Data Files or Software, and to permit persons to whom the Data Files
-or Software are furnished to do so, provided that either
-(a) this copyright and permission notice appear with all copies
-of the Data Files or Software, or
-(b) this copyright and permission notice appear in associated
-Documentation.
-"""
-BSD_2_TEXT = b"""Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-   * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-   * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-"""
-BSD_4_TEXT = b"""Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions
-are met:
-1. Redistributions of source code must retain the above copyright
-   notice, this list of conditions and the following disclaimer.
-2. Redistributions in binary form must reproduce the above copyright
-   notice, this list of conditions and the following disclaimer in the
-   documentation and/or other materials provided with the distribution.
-3. All advertising materials mentioning features or use of this software
-   must display the following acknowledgement:
-     This product includes software developed by the University of
-     California, Berkeley and its contributors.
-4. Neither the name of the University nor the names of its contributors
-   may be used to endorse or promote products derived from this software
-   without specific prior written permission.
+without restriction,
 """
 MENTION_TEXT = b"""Except as otherwise noted (below and/or in individual files), Rust is
 licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 """
+UNICODE_MENTION_TEXT = b"This crate's data is licensed under the Unicode License V3.\n"
+
+
+def rewrapped(text: bytes, per_line: int = 3, prefix: bytes = b"") -> bytes:
+    """``text`` with every paragraph but a copyright line refilled to ``per_line`` words per
+    line, each line prefixed with ``prefix``, and the first long word hyphenated across a
+    line break."""
+    paragraphs = []
+    hyphenated = False
+    for paragraph in text.split(b"\n\n"):
+        lines = paragraph.splitlines()
+        if lines and lines[0].lower().startswith(b"copyright"):
+            paragraphs.append(lines)
+            continue
+        found = paragraph.split()
+        for i, word in enumerate(found):
+            if not hyphenated and word.isalpha() and len(word) >= 10:
+                found[i] = word[: len(word) // 2] + b"-\n" + prefix + word[len(word) // 2 :]
+                hyphenated = True
+        paragraphs.append(
+            [b" ".join(found[i : i + per_line]) for i in range(0, len(found), per_line)]
+        )
+    assert hyphenated
+    return b"\n".join(
+        b"\n".join(prefix + line for line in lines) + b"\n" + prefix.rstrip()
+        for lines in paragraphs
+    )
 
 
 class Build:
@@ -521,6 +551,17 @@ def test_a_crate_without_a_license_file_stops_the_build(build):
     assert "bare 1.2.0 has no license file" in str(exit_info.value.code)
 
 
+def test_an_sbom_entry_that_is_not_an_expression_on_its_own_stops_the_build(build):
+    build.crates["joined", "1.2.0"] = (
+        ["MIT) OR (GPL-3.0-only", "Apache-2.0"],
+        {"LICENSE-MIT": MIT_TEXT, "LICENSE-APACHE": APACHE_TEXT},
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    assert "joined 1.2.0 declares the license" in str(exit_info.value.code)
+    assert "not permitted" in str(exit_info.value.code)
+
+
 @pytest.mark.parametrize(
     ("declared", "files"),
     [
@@ -529,8 +570,15 @@ def test_a_crate_without_a_license_file_stops_the_build(build):
         ("MIT OR Apache-2.0", {"LICENSE": b"All rights reserved."}),
         ("MIT OR Apache-2.0", {"COPYRIGHT": MENTION_TEXT}),
         ("MIT", {"LICENSE": BSL_1_0_TEXT}),
+        ("MIT", {"LICENSE": MIT_TEXT + b"\n" + JSON_SENTENCE + b"\n"}),
+        ("MIT", {"LICENSE": X11_TEXT}),
         ("BSD-3-Clause", {"LICENSE": BSD_4_TEXT}),
+        ("BSD-3-Clause", {"LICENSE": BSD_3_CLEAR_TEXT}),
         ("Apache-2.0 WITH LLVM-exception", {"LICENSE": LLVM_EXCEPTION_TEXT}),
+        (
+            "Apache-2.0 WITH LLVM-exception",
+            {"LICENSE": APACHE_TEXT, "LICENSE-LLVM-EXCEPTION": LLVM_EXCEPTION_TEXT},
+        ),
         (["MIT OR Apache-2.0", "Unicode-3.0"], {"LICENSE-MIT": MIT_TEXT}),
     ],
 )
@@ -548,8 +596,9 @@ def test_a_crate_whose_license_files_do_not_satisfy_its_declaration_stops_the_bu
     ("declared", "files"),
     [
         ("MIT OR Apache-2.0", {"LICENSE-APACHE": APACHE_TEXT}),
-        ("MIT AND BSD-3-Clause", {"LICENSE": MIT_TEXT + b"\n-----\n" + BSD_TEXT}),
+        ("MIT AND BSD-3-Clause", {"LICENSE": MIT_TEXT + b"\n-----\n\n" + BSD_TEXT}),
         ("Apache-2.0 AND MIT", {"LICENSE-APACHE": APACHE_TEXT, "LICENSE-MIT": MIT_TEXT}),
+        ("Apache-2.0 WITH LLVM-exception", {"LICENSE": APACHE_TEXT + b"\n" + LLVM_EXCEPTION_TEXT}),
         (
             ["MIT OR Apache-2.0", "Unicode-3.0"],
             {"LICENSE-MIT": MIT_TEXT, "LICENSE-UNICODE": UNICODE_TEXT},
@@ -574,53 +623,143 @@ def test_a_crate_with_two_license_entries_must_satisfy_each_of_them(build):
     assert "unicode 1.2.0: (MIT OR Apache-2.0) AND (Unicode-3.0)\n" in index
 
 
+def carried(build_toolkit, tmp_path, *texts):
+    paths = []
+    for number, text in enumerate(texts):
+        paths.append(tmp_path / f"LICENSE-{number}")
+        paths[-1].write_bytes(text)
+    return build_toolkit.carried(paths)
+
+
+def test_each_recorded_license_text_is_the_file_its_record_names(build_toolkit):
+    record = tomllib.loads((ROOT / "toolkit" / "licenses.toml").read_text(encoding="utf-8"))
+    files = {
+        text["file"]: hashlib.sha256((ROOT / "toolkit" / text["file"]).read_bytes()).hexdigest()
+        for text in record["text"].values()
+    }
+    assert files == {text["file"]: text["sha256"] for text in record["text"].values()}
+    assert {f"licenses/{name}.txt" for name in CANONICAL} == set(files)
+    assert all(text["source"] and text["status"] for text in record["text"].values())
+    for reviewed in record["reviewed"]:
+        assert set(reviewed["carries"]) <= build_toolkit.PERMITTED_LICENSES
+        assert reviewed["read-in"] and reviewed["review"]
+
+
+@pytest.mark.parametrize("name", sorted(CANONICAL))
+def test_each_recorded_license_text_carries_its_license(build_toolkit, tmp_path, name):
+    expected = set() if name == "LLVM-exception" else {name}
+    assert carried(build_toolkit, tmp_path, CANONICAL[name]) == expected
+
+
+@pytest.mark.parametrize("name", sorted(PERMITTED_TEXTS))
+@pytest.mark.parametrize("prefix", [b"", b"// ", b" * ", b"# ", b"    "])
+def test_a_license_text_carries_its_license_with_comment_prefixes_and_rewrapped(
+    build_toolkit, tmp_path, name, prefix
+):
+    text = rewrapped(PERMITTED_TEXTS[name], prefix=prefix)
+    assert carried(build_toolkit, tmp_path, text) == {name}
+
+
+@pytest.mark.parametrize("name", sorted(PERMITTED_TEXTS))
+@pytest.mark.parametrize("place", ["start", "middle", "end"])
+def test_a_license_text_with_an_added_sentence_carries_no_license(
+    build_toolkit, tmp_path, name, place
+):
+    text = PERMITTED_TEXTS[name]
+    middle = text.index(b"\n\n", len(text) // 2)
+    added = {
+        "start": JSON_SENTENCE + b"\n\n" + text,
+        "middle": text[:middle] + b"\n\n" + JSON_SENTENCE + text[middle:],
+        "end": text + b"\n" + JSON_SENTENCE + b"\n",
+    }[place]
+    assert carried(build_toolkit, tmp_path, added) == frozenset()
+    assert carried(build_toolkit, tmp_path, rewrapped(added, prefix=b"// ")) == frozenset()
+
+
 @pytest.mark.parametrize(
     ("text", "licenses"),
     [
-        (APACHE_TEXT, {"Apache-2.0"}),
         (
             APACHE_TEXT + b"\n" + LLVM_EXCEPTION_TEXT,
             {"Apache-2.0", "Apache-2.0 WITH LLVM-exception"},
         ),
-        (BSD_TEXT, {"BSD-3-Clause"}),
-        (MIT_TEXT, {"MIT"}),
-        (UNICODE_TEXT, {"Unicode-3.0"}),
-        (UNLICENSE_TEXT, {"Unlicense"}),
+        (LLVM_EXCEPTION_TEXT + b"\n" + APACHE_TEXT, {"Apache-2.0"}),
+        (MIT_TEXT + b"\n" + APACHE_TEXT, {"Apache-2.0", "MIT"}),
+        (MIT_TEXT + b"\n=====\n\n" + UNLICENSE_TEXT, {"MIT", "Unlicense"}),
         (MIT_TEXT.upper(), {"MIT"}),
-        (b"\r\n    ".join(MIT_TEXT.split()), {"MIT"}),
+        (MIT_TEXT.replace(b"\n", b"\r\n").replace(b" ", "\u00a0".encode()), {"MIT"}),
+        (MIT_TEXT.replace(b'"Software"', "\u201cSoftware\u201d".encode()), {"MIT"}),
+        (MIT_TEXT.replace(b"MIT License", b"The MIT License (MIT)"), {"MIT"}),
+        (MIT_TEXT.replace(b"MIT License\n\n", b""), {"MIT"}),
+        (b"# " + MIT_TEXT.replace(b"Copyright (c)", "Copyright \u00a9".encode()), {"MIT"}),
+        (MIT_TEXT.replace(b"Copyright (c) 2026", b"Copyright (c) 2014-2026"), {"MIT"}),
+        (BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc. nor"), {"BSD-3-Clause"}),
+        (CANONICAL["BSD-3-Clause"], {"BSD-3-Clause"}),
+        (APACHE_TEXT[: APACHE_TEXT.index(b"APPENDIX")], {"Apache-2.0"}),
+        (APACHE_TEXT[APACHE_TEXT.index(b"TERMS AND CONDITIONS") :], {"Apache-2.0"}),
+        (APACHE_TEXT.replace(b"http://", b"https://"), {"Apache-2.0"}),
     ],
 )
 def test_a_license_file_carries_each_permitted_license_whose_text_it_holds(
     build_toolkit, tmp_path, text, licenses
 ):
-    (tmp_path / "LICENSE").write_bytes(text)
-    assert build_toolkit.carried([tmp_path / "LICENSE"]) == licenses
+    assert carried(build_toolkit, tmp_path, text) == licenses
 
 
 @pytest.mark.parametrize(
     "text",
     [
         MENTION_TEXT,
+        UNICODE_MENTION_TEXT,
         LLVM_EXCEPTION_TEXT,
         MIT_0_TEXT,
+        X11_TEXT,
         BSL_1_0_TEXT,
         UNICODE_DFS_2016_TEXT,
         BSD_2_TEXT,
         BSD_4_TEXT,
+        BSD_3_CLEAR_TEXT,
+        BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc., which must not be used, nor"),
+        MIT_TEXT.replace(
+            b"The Leftpad Developers", b"The Leftpad Developers, not for use by banks"
+        ),
+        MIT_TEXT.replace(b"MIT License", b"MIT License for Good"),
+        MIT_TEXT + b"\nsrc/simd.rs is licensed under the MIT license.\n",
+        MIT_TEXT.replace(
+            b"\n\nThe above copyright notice", b"\n\nThe above copyright notice\n" + JSON_SENTENCE
+        ),
+        APACHE_TEXT[: APACHE_TEXT.index(b"9. Accepting Warranty")],
+        b"",
     ],
 )
 def test_a_mention_or_the_text_of_a_neighboring_license_carries_no_permitted_license(
     build_toolkit, tmp_path, text
 ):
-    (tmp_path / "LICENSE").write_bytes(text)
-    assert build_toolkit.carried([tmp_path / "LICENSE"]) == frozenset()
+    assert carried(build_toolkit, tmp_path, text) == frozenset()
 
 
 def test_every_license_file_of_a_crate_is_read(build_toolkit, tmp_path):
-    paths = [tmp_path / "LICENSE-APACHE", tmp_path / "LICENSE-MIT", tmp_path / "UNLICENSE"]
-    for path, text in zip(paths, [APACHE_TEXT, MIT_TEXT, UNLICENSE_TEXT], strict=True):
-        path.write_bytes(text)
-    assert build_toolkit.carried(paths) == {"Apache-2.0", "MIT", "Unlicense"}
+    assert carried(build_toolkit, tmp_path, APACHE_TEXT, MIT_TEXT, UNLICENSE_TEXT) == {
+        "Apache-2.0",
+        "MIT",
+        "Unlicense",
+    }
+
+
+def test_each_license_file_is_compared_on_its_own(build_toolkit, tmp_path):
+    assert carried(build_toolkit, tmp_path, APACHE_TEXT, LLVM_EXCEPTION_TEXT) == {"Apache-2.0"}
+    split = MIT_TEXT.index(b"The above copyright notice")
+    assert carried(build_toolkit, tmp_path, MIT_TEXT[:split], MIT_TEXT[split:]) == frozenset()
+
+
+def test_a_reviewed_license_file_carries_the_licenses_its_record_names(
+    build_toolkit, tmp_path, monkeypatch
+):
+    reviewed = MIT_TEXT + b"\nsrc/simd.rs is licensed under the MIT license.\n"
+    digest = hashlib.sha256(reviewed).hexdigest()
+    monkeypatch.setitem(build_toolkit.REVIEWED_FILES, digest, frozenset({"MIT"}))
+    assert carried(build_toolkit, tmp_path, reviewed) == {"MIT"}
+    assert carried(build_toolkit, tmp_path, reviewed + b"\n") == frozenset()
 
 
 def test_a_wheel_without_an_sbom_stops_the_build(build):
