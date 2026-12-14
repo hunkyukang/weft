@@ -41,6 +41,7 @@ from weft import __version__, profile, runner
 from weft.configuration import (
     Configuration,
     ConfigurationError,
+    ModelSettings,
     RecordedRef,
     intent_setting,
     is_absolute_iri,
@@ -52,11 +53,12 @@ from weft.metamodel import load_metamodel
 from weft.normative import DerivationError, derive, element_iris, standard_library_iri
 from weft.refs import resolve, root_prefix, source_text, top_level
 from weft.runner import IntentRun
+from weft.settings import Selection, library_configurations, packaged_sources
 from weft.sources import read_sources
 from weft.toolkit import ToolkitError, export_texts
 from weft.versions import (
-    derive_version,
-    derive_versions,
+    derive_ref,
+    derive_refs,
     derive_working_tree,
     untracked_sources,
     working_tree_sources,
@@ -376,12 +378,19 @@ class Project:
     """The project's root directory, in a git working tree."""
     configuration_file: Path
     """The project's ``weft.toml``."""
-    patterns: tuple[str, ...]
-    """The patterns, relative to ``root``, that select the model's sources."""
+    patterns: tuple[str, ...] | None
+    """The patterns, relative to ``root``, that select the model's sources, or ``None``
+    for those the configuration's ``[model]`` table states (decision 0021)."""
     library: Path
     """The standard library directory."""
-    profile: bool = False
-    """Whether the profile the Weft package ships is added to the sources."""
+    profile: bool | None = False
+    """Whether the profile the Weft package ships is added to the sources, or ``None``
+    for what the configuration's ``[model]`` table states."""
+
+    @property
+    def selection(self) -> Selection:
+        """The model settings the project's options give."""
+        return Selection(self.patterns, self.profile)
 
 
 @dataclass(frozen=True)
@@ -457,6 +466,23 @@ class Model:
         return {index: self.tree.by_name[name] for index, name, _ in self.session.units()}
 
 
+def working_model(project: Project) -> ModelSettings:
+    """Return the model settings the working tree is read with.
+
+    The configuration is read only when the project's options leave a setting to it.
+
+    Raises:
+        weft.configuration.ConfigurationError: The configuration is read and
+            is invalid, or neither it nor the project's options name a source
+            pattern.
+        OSError: The configuration cannot be read.
+    """
+    if project.patterns is not None and project.profile is not None:
+        return ModelSettings(project.patterns, project.profile)
+    stated = read_configuration(project.configuration_file).model
+    return project.selection.over(stated, str(project.configuration_file))
+
+
 def read_working_tree(project: Project) -> WorkingTree:
     """Read the project's sources from the working tree.
 
@@ -464,16 +490,19 @@ def read_working_tree(project: Project) -> WorkingTree:
         weft.refs.RefError: The sources are refused as
             ``weft.versions.working_tree_sources`` states, or a source is
             not UTF-8.
+        weft.configuration.ConfigurationError: The model settings cannot be
+            read, as :func:`working_model` states.
         ServiceError: A project source has the name of a packaged source.
-        OSError: A source cannot be read.
+        OSError: A source or the configuration cannot be read.
     """
+    model = working_model(project)
     top = top_level(project.root).resolve()
     prefix = root_prefix(project.root)
     sources = [
         Source(name, f"{prefix}{name}", source_text(data, name), data)
-        for name, data in working_tree_sources(project.root, project.patterns)
+        for name, data in working_tree_sources(project.root, model.sources)
     ]
-    if project.profile:
+    if model.profile:
         name, text = profile.source()
         if any(source.name == name for source in sources):
             raise ServiceError(f"the project source {name} has the name of a packaged source")
@@ -689,7 +718,7 @@ def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
     return {
         "passed": not findings,
         "findings": reported,
-        "untracked": untracked_sources(project.root, project.patterns),
+        "untracked": untracked_sources(project.root, working_model(project).sources),
     }
 
 
@@ -704,7 +733,7 @@ def project_configuration(project: Project) -> Configuration:
         weft.configuration.ConfigurationError: The configuration is invalid.
         OSError: The configuration cannot be read.
     """
-    libraries = [profile.CONFIGURATION] if project.profile else []
+    libraries = library_configurations(working_model(project))
     return read_configuration(project.configuration_file, *libraries)
 
 
@@ -1242,32 +1271,29 @@ def validate(project: Project, ref: str | None = None) -> ValidationOutput:
         DerivationError: The derivation fails.
         OSError: The configuration cannot be read.
     """
-    libraries = [profile.CONFIGURATION] if project.profile else []
-    packaged = [profile.source()] if project.profile else []
-    configuration = read_configuration(project.configuration_file, *libraries)
+    model = working_model(project)
+    configuration = read_configuration(project.configuration_file, *library_configurations(model))
     base = configuration.project_base()
     if ref is None:
         derived = derive_working_tree(
-            project.root, project.patterns, project.library, configuration, packaged
+            project.root, model.sources, project.library, configuration, packaged_sources(model)
         )
         holon = working_tree_holon(base)
         label, normative = WORKING_TREE, derived.normative
         project_policy = working_tree_policy(derived.policy, base, configuration)
         commit = configured_at = None
-        untracked = untracked_sources(project.root, project.patterns)
+        untracked = untracked_sources(project.root, model.sources)
     else:
         found = recorded_ref(configuration, ref)
         commit = resolve(project.root, found)
-        version = derive_version(
+        version = derive_ref(
             project.root,
             found,
             commit,
-            project.patterns,
+            project.selection,
             project.library,
             configuration,
             project.configuration_file,
-            packaged,
-            libraries,
         )
         holon = version_holon(base, found)
         label, normative, project_policy = found.full_name, version.normative, version.policy
@@ -1612,15 +1638,12 @@ def run_intent(
             "qualified name, or IRI"
         )
     selected = recorded_ref(configuration, ref)
-    libraries = [profile.CONFIGURATION] if project.profile else []
-    versions = derive_versions(
+    versions = derive_refs(
         project.root,
         configuration,
         project.configuration_file,
-        project.patterns,
+        project.selection,
         project.library,
-        [profile.source()] if project.profile else [],
-        libraries,
     )
     (version,) = [derived for derived in versions if derived.ref == selected]
     element = focus_element(version, focus)

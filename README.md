@@ -31,6 +31,27 @@ Links to external artifacts use the OSLC link vocabulary (`oslc_rm:implementedBy
 
 Git is the record. Every core feature works on a git checkout without a server, and a team that runs [Flexo MMS](https://github.com/Open-MBEE/flexo-mms-layer1-service) gains shared, versioned, multi-project querying from a one-way mirror of its git history. [docs/decisions/0015-flexo-mirror-extension.md](docs/decisions/0015-flexo-mirror-extension.md) places the mirror in an optional extension in a separate repository, outside Weft's package, and that extension does not exist yet. [docs/decisions/0001-git-is-the-record.md](docs/decisions/0001-git-is-the-record.md) states the tiers and the reasons for them.
 
+## Requirements
+
+The package does not ship the SysML v2 standard library. `weft library install` fetches it with git into a per-user directory, and a person runs it once for each pinned library commit (every run makes a request), and `weft sync issues` reads GitHub's REST API. These two are the commands that make network requests. Every other command, `weft report`, `weft init`, `weft library path`, and the tools of `weft mcp` (`check` and `validate` among them), runs without network access once the library is installed. A command that needs the library, when no directory is given and none is installed, exits with an error that names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`, and does not fetch it. When `--library` or `WEFT_SYSML_LIBRARY` names a path that is not a directory, the error names that path.
+
+## Starting a project
+
+A project states its settings once, in `weft.toml`, and `weft` run inside the project needs no option (decision [0021](docs/decisions/0021-project-settings.md)). In a git repository that holds the model's SysML files:
+
+```sh
+weft library install
+weft init --base https://example.org/pump/ --repository https://example.org/pump.git --profile
+git add weft.toml "*.sysml" && git commit -m "Configure Weft"
+weft report main
+```
+
+`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use.
+
+`weft init` writes `weft.toml` with the base and the repository it is given, a `[model]` table, and the current branch as the recorded ref marked current. It invents no base and does not write over an existing file. The `[model]` table's `sources` key lists the patterns that select the model's sources, relative to the project's root and `*.sysml` unless `--sources` is given, and its `profile` key states whether the model imports `WeftProfile`.
+
+`weft report REF` renders the traceability matrix and the gap analysis of a recorded ref. Weft reads the files git tracks, so the configuration and the sources are committed first. Without `--configuration`, a command uses the `weft.toml` in the working directory or the nearest directory above it in the git working tree, and takes that file's directory as the project's root. `--configuration`, `--root`, `--sources`, `--library`, and `--profile` or `--no-profile` override what is found, and a recorded ref is derived with the `[model]` table of its own commit unless an option is given. A command reports every problem of the configuration in one run.
+
 ## Tests and issues of a Python project
 
 The package registers a pytest plugin that does nothing unless `--weft-inventory` is given. With the option, pytest writes the test inventory the `test-inventory` adapter reads, one row per collected test, and `--collect-only` writes it without running a test:
@@ -48,22 +69,24 @@ def test_dry_mass(): ...
 
 A test's identifier in the inventory is the one pytest's `--junitxml` report gives it (`pump.test_mass.test_dry_mass` for `pump/test_mass.py::test_dry_mass`), so the inventory and the `test-results` adapter name one test by one IRI. A `test:` key in the model reaches that test when it holds the same identifier ([docs/graph-contract.md](docs/graph-contract.md), Identity of tests and commits across the model and the adapters; [zwelz3/weft#115](https://github.com/zwelz3/weft/issues/115)). A run that pytest-xdist distributes is refused.
 
-`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It is a command that makes network requests, and validation and reports make none. It requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
 
 ```sh
-weft sync issues --configuration weft.toml --sources "*.sysml"
+weft sync issues
 ```
 
 `weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with one issue snapshot, and a snapshot is read only under the `issue` key-kind base it was synchronized from.
 
 ## MCP service
 
-`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `weft[mcp]` (`pip install "weft[mcp]"`), and takes the options `weft report` takes, without a ref:
+`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `weft[mcp]` (`pip install "weft[mcp]"`). Started in a project, it takes no option. It takes the options `weft report` takes, without a ref, for a project that states no `[model]` table or whose `weft.toml` is below its root, as the F Prime stand-in's is:
 
 ```sh
 weft mcp --root . --configuration models/fprime-comccsds/weft.toml \
   --sources "models/fprime-comccsds/*.sysml" --profile
 ```
+
+A setting the command line does not give is read from the `[model]` table at each call.
 
 The service offers `check`, `describe_element`, `list_members`, `apply_transformation`, `render_view`, `validate`, `list_intents`, and `run_intent`, with the input and output schemas decision 0017 states. While the derivation of the working tree fails, for example on a reference that does not resolve yet, `describe_element` still describes the element, gives `iri` and `trace_links` as `null`, and states the failure in `notes`. A specialization or typing target that does not resolve is left out of the description and named in `notes`. Each call reads the sources the index tracks from the working tree, except that `validate` given a recorded ref reads them at the ref's commit. `validate` runs the profile's shapes and the project's policy shapes over one version holon with holonic, and passes when no result and no untargeted node is at Violation. Only `apply_transformation` writes, and only to the sources it read, at their own paths: a source reached through a symbolic link refuses the call when it is read and when it is written. The service turns sysml-toolkit's library cache off unless `SYSMLV2_CACHE_DIR` is set, so by default it writes nothing outside the checkout. It does not commit, stage, or push, and makes no network request.
 

@@ -567,6 +567,8 @@ def gap_report(commit: str, ref: str, library: Path) -> str:
                 "weft.cli",
                 "report",
                 ref,
+                "--root",
+                ".",
                 "--configuration",
                 CONFIGURATION,
                 "--sources",

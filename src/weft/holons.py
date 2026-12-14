@@ -50,7 +50,7 @@ SOURCE_LAYER = "cga:InteriorRole"
 
 
 class WorkingTreeConfiguration(NamedTuple):
-    """The working tree's ``weft.toml`` as a derivation that fell back to it read it."""
+    """The working tree's ``weft.toml`` as a derivation that read settings from it read it."""
 
     blob: str
     """The object id ``git add`` would give the file in an index read from the tree of
@@ -85,7 +85,8 @@ class Version(NamedTuple):
     """The project's policy shapes as :attr:`configuration` selects them, or ``None``
     when it selects none."""
     working_tree: WorkingTreeConfiguration | None = None
-    """The working tree's ``weft.toml`` as read, when :attr:`configured_at` is ``None``;
+    """The working tree's ``weft.toml`` as read, when :attr:`configured_at` is ``None``
+    or the ref's ``[model]`` settings were read from that file (decision 0021);
     otherwise ``None``."""
 
 
@@ -414,7 +415,7 @@ def checked_inputs(
         weft.configuration.ConfigurationError: The sources the configurations
             name are malformed as :func:`configured_sources` states.
         ValueError: The versions are not one per recorded ref, a version gives
-            both or neither of ``configured_at`` and ``working_tree``, or the
+            neither ``configured_at`` nor ``working_tree``, or the
             sources are not exactly those :func:`configured_sources` returns,
             each resolved against the ref it names.
     """
@@ -425,12 +426,12 @@ def checked_inputs(
     unrecorded = sorted(
         version.ref.full_name
         for version in versions
-        if (version.configured_at is None) == (version.working_tree is None)
+        if version.configured_at is None and version.working_tree is None
     )
     if unrecorded:
         raise ValueError(
-            f"the versions of {unrecorded} do not give exactly one of a configuration "
-            "commit and the working tree's configuration file"
+            f"the versions of {unrecorded} give neither a configuration commit nor the "
+            "working tree's configuration file"
         )
     expected = {
         (source, None if version is None else version.ref)
@@ -460,7 +461,7 @@ def version_context(version: Version, holon: URIRef) -> Graph:
         context.add((holon, MODEL.configurationDiffersFromHead, Literal(differs)))
         if version.working_tree.head is not None:
             context.add((holon, MODEL.workingTreeHead, Literal(version.working_tree.head)))
-    else:
+    if version.configured_at is not None:
         context.add((holon, MODEL.configurationCommit, Literal(version.configured_at)))
     context.add((holon, MODEL.weftVersion, Literal(__version__)))
     context.add((holon, MODEL.profileVersion, Literal(profile.VERSION)))

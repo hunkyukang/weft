@@ -6,7 +6,7 @@ A model of a pump skid that uses every stereotype and every trace property of th
 |---|---|
 | `plant.sysml` | `Plant`: the Component, Interface, and Process stereotypes on the skid's parts, ports, interfaces, and action, among them a part usage (CMP-008) that the Component metadata annotates directly and whose type it does not |
 | `requirements.sysml` | `PlantRequirements`: requirements linked by `satisfy`, `verify`, a derivation connection, a refinement, a `trace` dependency, and `TraceLinks` metadata, two `satisfy` claims on SYS-001, one that sysml-toolkit's `verify` decides satisfied and one it decides violated, a concern usage (SYS-007) that a verification case verifies, a requirement (SYS-005) that frames it, and a verification case definition (VER-003) whose `TraceLinks` metadata names a test, which the derivation emits as `oslc_qm:usesTestScript` (decision 0018) |
-| `weft.toml` | The project's base, its repository, the branch `main`, the key kinds the trace metadata uses, and the two source holons below |
+| `weft.toml` | The project's base, its repository, the branch `main`, the `[model]` table that selects the two SysML files and states the profile (decision 0021), the key kinds the trace metadata uses, and the two source holons below |
 | `issues.csv` | An issue snapshot as `weft sync issues` writes it, cut by hand to five of this repository's issues and pull requests, among them issue 21, which SYS-001 names by `trackedBy` |
 | `pump/test_mass.py`, `skid/test_transfer.py`, `pytest.ini` | Four pytest tests, three of them marked with the requirements they validate by `@pytest.mark.requirement` |
 | `tests.csv` | The test inventory the pytest plugin writes for those tests |

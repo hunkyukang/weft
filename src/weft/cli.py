@@ -8,9 +8,11 @@ ref, and with ``--compare`` what differs from another ref, as Markdown or
 JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
 the MCP service on a project's checkout over standard input and output (decision
 0017); it needs the extra ``weft[mcp]``. Neither makes a network request.
-``weft sync issues`` reads the state of the project's issues from GitHub and
-writes it as a snapshot file into the checkout (R5.4); it is a command that
-makes network requests, and validation and reports make none.
+``weft init`` writes a project's first ``weft.toml``, and ``weft library`` finds
+and installs the standard library (decision 0021). ``weft sync issues`` reads the
+state of the project's issues from GitHub and writes it as a snapshot file into
+the checkout (R5.4). ``weft library install`` and ``weft sync issues`` are the
+commands that make network requests, and validation and reports make none.
 """
 
 from __future__ import annotations
@@ -19,22 +21,80 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, TypeVar
 
-from weft import profile
-from weft.configuration import ISSUES_ADAPTER, Configuration, RecordedRef, read_configuration
+from weft import standard_library
+from weft.configuration import (
+    CONFIGURATION_FILE,
+    ISSUES_ADAPTER,
+    Configuration,
+    ConfigurationError,
+    ModelSettings,
+    RecordedRef,
+    read_configuration,
+)
+from weft.refs import RefError, git, top_level
 from weft.report import as_data, compare, render_comparison, render_report, report
+from weft.settings import (
+    Selection,
+    discover,
+    initial_configuration,
+    library_configurations,
+    read_project,
+)
+from weft.standard_library import LibraryError
 
-LIBRARY_VARIABLE = "WEFT_SYSML_LIBRARY"
-"""The environment variable that names the standard library directory by default."""
+DEFAULT_SOURCES = ("*.sysml",)
+"""The source patterns ``weft init`` writes when it is given none."""
+
+Checked = TypeVar("Checked")
 
 
 class CommandError(ValueError):
-    """The command cannot run on what it was given."""
+    """The command cannot run on what it was given.
+
+    The message holds one problem per line.
+    """
+
+    problems: tuple[str, ...]
+    """Each problem found, in the order found."""
+
+    def __init__(self, *problems: str) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+class Preconditions:
+    """The problems found so far among the checks a command makes before it runs."""
+
+    def __init__(self) -> None:
+        self.problems: list[str] = []
+
+    @contextmanager
+    def checking(self) -> Iterator[None]:
+        """Record the problems of a precondition failure the block raises, and go on."""
+        try:
+            yield
+        except (CommandError, ConfigurationError) as error:
+            self.problems.extend(error.problems)
+        except LibraryError as error:
+            self.problems.append(str(error))
+
+    def attempt(self, check: Callable[[], Checked]) -> Checked | None:
+        """Return what ``check`` returns, or ``None`` when it fails as :meth:`checking` records."""
+        with self.checking():
+            return check()
+        return None
+
+    def error(self) -> CommandError:
+        """Return the error that holds every problem recorded."""
+        return CommandError(*self.problems)
 
 
 def recorded(configuration: Configuration, name: str) -> RecordedRef:
@@ -57,30 +117,45 @@ def recorded(configuration: Configuration, name: str) -> RecordedRef:
 def add_project_options(command: argparse.ArgumentParser) -> None:
     """Add the options that name a project and its sources to ``command``."""
     command.add_argument(
-        "--configuration", type=Path, required=True, help="the project's weft.toml"
+        "--configuration",
+        type=Path,
+        help=(
+            f"the project's {CONFIGURATION_FILE} (default: the one in the working directory "
+            "or the nearest directory above it in the git working tree)"
+        ),
     )
     command.add_argument(
         "--root",
         type=Path,
-        default=Path(),
-        help="the project's root directory, in a git working tree (default: .)",
+        help=(
+            "the project's root directory, in a git working tree "
+            "(default: the configuration file's directory)"
+        ),
     )
     command.add_argument(
         "--sources",
         action="append",
-        required=True,
         metavar="PATTERN",
-        help="a pattern relative to the root that selects the model's sources; repeatable",
+        help=(
+            "a pattern relative to the root that selects the model's sources; repeatable "
+            "(default: model.sources of the configuration)"
+        ),
     )
     command.add_argument(
         "--library",
         type=Path,
-        help=f"the standard library directory (default: ${LIBRARY_VARIABLE})",
+        help=(
+            f"the standard library directory (default: ${standard_library.VARIABLE}, then "
+            "the directory weft library install fills)"
+        ),
     )
     command.add_argument(
         "--profile",
-        action="store_true",
-        help="derive with the WeftProfile library package the Weft package ships",
+        action=argparse.BooleanOptionalAction,
+        help=(
+            "derive with, or without, the WeftProfile library package the Weft package "
+            "ships (default: model.profile of the configuration)"
+        ),
     )
 
 
@@ -123,43 +198,115 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     add_project_options(serving)
+    starting = commands.add_parser(
+        "init",
+        help=f"write a project's first {CONFIGURATION_FILE} in the working directory",
+        description=(
+            f"Write {CONFIGURATION_FILE} in the working directory, with the project's base "
+            "and repository, the model's sources, and the current branch as the recorded "
+            "ref marked current. An existing file is not written over."
+        ),
+    )
+    starting.add_argument(
+        "--base", required=True, help="the project's base, an absolute IRI ending in / or #"
+    )
+    starting.add_argument("--repository", required=True, help="the IRI of the project's repository")
+    starting.add_argument(
+        "--sources",
+        action="append",
+        metavar="PATTERN",
+        help=(
+            "a pattern relative to the working directory that selects the model's sources; "
+            f"repeatable (default: {' '.join(DEFAULT_SOURCES)})"
+        ),
+    )
+    starting.add_argument(
+        "--profile",
+        action="store_true",
+        help="state that the model uses the WeftProfile library package",
+    )
+    library = commands.add_parser(
+        "library",
+        help="find or install the SysML v2 standard library",
+        description="Find or install the SysML v2 standard library a derivation resolves against.",
+    )
+    actions = library.add_subparsers(dest="action", required=True)
+    actions.add_parser(
+        "install",
+        help="check out the pinned standard library into the per-user directory",
+        description=(
+            f"Check out {standard_library.DIRECTORY} of {standard_library.REPOSITORY} at the "
+            "pinned commit into the per-user directory, over the network, and print the "
+            "library's directory."
+        ),
+    )
+    actions.add_parser(
+        "path",
+        help="print the standard library directory a command would use",
+        description=(
+            f"Print the standard library directory: the one ${standard_library.VARIABLE} "
+            "names, or the one weft library install fills."
+        ),
+    )
     add_sync_command(commands)
     return command
 
 
-def library_directory(arguments: argparse.Namespace) -> Path:
-    """Return the standard library directory ``--library`` or ``$WEFT_SYSML_LIBRARY`` names.
+class Located(NamedTuple):
+    """Where a project is."""
+
+    configuration_file: Path
+    """The project's ``weft.toml``."""
+    root: Path
+    """The project's root directory."""
+
+
+def locate(arguments: argparse.Namespace) -> Located:
+    """Return the configuration file and the root directory a command runs on.
+
+    The configuration file is the one ``--configuration`` names, made
+    absolute, else the one ``weft.settings.discover`` finds from the working
+    directory. The root is the one ``--root`` names, else the configuration
+    file's directory.
 
     Raises:
-        CommandError: Neither names one, or it is not a directory.
+        weft.configuration.ConfigurationError: ``--configuration`` is not
+            given and no configuration file is found.
     """
-    library = arguments.library or os.environ.get(LIBRARY_VARIABLE)
-    if not library:
-        raise CommandError(f"give --library or set {LIBRARY_VARIABLE}")
-    if not Path(library).is_dir():
-        raise CommandError(f"the standard library directory {library} is not a directory")
-    return Path(library)
+    given = arguments.configuration
+    file = discover(Path.cwd()) if given is None else given.absolute()
+    return Located(file, arguments.root or file.parent)
+
+
+def selection(arguments: argparse.Namespace) -> Selection:
+    """Return the model settings ``--sources`` and ``--profile`` give."""
+    sources = None if arguments.sources is None else tuple(arguments.sources)
+    return Selection(sources, arguments.profile)
 
 
 def run_report(arguments: argparse.Namespace) -> str:
     """Return the output of ``weft report``.
 
     Each ref is derived with the configuration at its commit, and with the
-    configuration ``--configuration`` names when its commit holds none, so an
+    working tree's configuration when its commit holds none, so an
     uncommitted edit to a ref's shapes, library package bases, or paired
-    sources changes only the refs whose commits hold no configuration. The
-    recorded refs, the ``[source]`` tables' refs, the project base the holons
-    are minted under, and the key-kind bases of the test reports are read from
-    the file ``--configuration`` names for every ref. Each source holon is read as the
-    configuration that pairs it with a ref names it, and a test report as the
-    configuration ``--configuration`` names it
+    sources changes only the refs whose commits hold no configuration. Each
+    ref's sources and profile use are those ``weft.versions.derive_ref``
+    settles. The recorded refs, the ``[source]`` tables' refs, the project
+    base the holons are minted under, and the key-kind bases of the test
+    reports are read from the working tree's configuration for every ref.
+    Each source holon is read as the configuration that pairs it with a ref
+    names it, and a test report as the working tree's configuration names it
     (``weft.holons.configured_sources``).
 
     Raises:
-        CommandError: No standard library directory is given or it is not a
-            directory, or a ref is not recorded.
-        weft.configuration.ConfigurationError: A configuration is invalid, or
-            its sources are malformed.
+        CommandError: The command cannot start; the error holds each of: no
+            standard library directory is found, no configuration file is
+            found, the configuration is invalid, no source pattern is given
+            or configured, the configuration names no repository, and a ref
+            is not recorded.
+        weft.configuration.ConfigurationError: A configuration at a commit is
+            invalid, or its sources are malformed.
         weft.refs.RefError: A ref, a configuration, or a source file cannot be
             read from the checkout.
         weft.toolkit.ToolkitError: The toolkit cannot export the sources.
@@ -170,23 +317,32 @@ def run_report(arguments: argparse.Namespace) -> str:
     from weft.adapters import SourceGraph
     from weft.holons import build_holons
     from weft.sources import read_sources
-    from weft.versions import derive_versions
+    from weft.versions import derive_refs
 
-    library = library_directory(arguments)
-    libraries = [profile.CONFIGURATION] if arguments.profile else []
-    configuration = read_configuration(arguments.configuration, *libraries)
+    checks = Preconditions()
+    selected = selection(arguments)
+    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    located = checks.attempt(lambda: locate(arguments))
+    own = None
+    if located is not None:
+        file = located.configuration_file
+        own = checks.attempt(lambda: read_configuration(file))
+    if own is not None:
+        stated = own
+        checks.attempt(lambda: selected.over(stated.model, str(file)))
+        checks.attempt(stated.repository_iri)
+        checks.attempt(lambda: recorded(stated, arguments.ref))
+        if arguments.compare is not None:
+            checks.attempt(lambda: recorded(stated, arguments.compare))
+    if library is None or located is None or checks.problems:
+        raise checks.error()
+    configuration, _ = read_project(located.configuration_file, selected)
     ref = recorded(configuration, arguments.ref)
     base_ref = None if arguments.compare is None else recorded(configuration, arguments.compare)
-    versions = derive_versions(
-        arguments.root,
-        configuration,
-        arguments.configuration,
-        arguments.sources,
-        library,
-        [profile.source()] if arguments.profile else [],
-        libraries,
+    versions = derive_refs(
+        located.root, configuration, located.configuration_file, selected, library
     )
-    sources = read_sources(arguments.root, configuration, versions)
+    sources = read_sources(located.root, configuration, versions)
     for source in sources:
         if isinstance(source.graph, SourceGraph):
             for unresolved in source.graph.unresolved:
@@ -229,45 +385,156 @@ def one_line(message: str) -> str:
 def run_mcp(arguments: argparse.Namespace) -> str:
     """Serve the MCP service's tools until the client closes the connection, and return ``""``.
 
+    The service reads the model settings ``--sources`` and ``--profile`` do
+    not give from the configuration at each call.
+
     Raises:
-        CommandError: The MCP Python SDK is not installed, no standard library
-            directory is given or it is not a directory, or ``--root`` is not
-            in a git working tree.
+        CommandError: The MCP Python SDK is not installed; or the error holds
+            each of: no standard library directory is found, and no
+            configuration file is found; or the root is not in a git working
+            tree.
     """
     if importlib.util.find_spec("mcp") is None:
         raise CommandError("weft mcp needs the MCP Python SDK; install the extra weft[mcp]")
-    from weft.refs import RefError, top_level
     from weft.service import Project, serve
 
-    project = Project(
-        arguments.root,
-        arguments.configuration,
-        tuple(arguments.sources),
-        library_directory(arguments),
-        arguments.profile,
-    )
+    checks = Preconditions()
+    selected = selection(arguments)
+    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    located = checks.attempt(lambda: locate(arguments))
+    if library is None or located is None:
+        raise checks.error()
     try:
-        top_level(arguments.root)
+        top_level(located.root)
     except RefError as error:
         raise CommandError(str(error)) from error
-    serve(project)
+    serve(
+        Project(
+            located.root, located.configuration_file, selected.sources, library, selected.profile
+        )
+    )
     return ""
+
+
+def current_branch(directory: Path) -> str:
+    """Return the name of the branch ``HEAD`` names in the working tree that holds ``directory``.
+
+    Raises:
+        CommandError: ``directory`` is not in a git working tree, and the
+            message names ``git init`` unless ``directory`` is in a bare
+            repository or a repository's own directory; or ``HEAD`` names no
+            branch.
+    """
+    try:
+        top_level(directory)
+    except RefError as error:
+        try:
+            inside = git(directory, "rev-parse", "--is-inside-git-dir").strip() == b"true"
+        except RefError:
+            inside = False
+        if inside:
+            raise CommandError(
+                f"{directory} is inside a git repository's own directory or a bare "
+                "repository, which has no working tree"
+            ) from error
+        raise CommandError(
+            f"{directory} is not in a git working tree; run git init first"
+        ) from error
+    try:
+        return git(directory, "symbolic-ref", "--quiet", "--short", "HEAD").decode().strip()
+    except RefError as error:
+        raise CommandError(
+            f"HEAD names no branch in {directory}; weft init records the current branch"
+        ) from error
+
+
+SCP_LIKE_REMOTE = re.compile(
+    r"(?P<host>[^/:@\s]+@(?:\[[^\]\s]+\]|[^/:\[\s]+)):(?P<absolute>/)?(?P<path>[^/\s]\S*)"
+)
+"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI.
+
+git reads a ``path`` that starts with neither ``/`` nor ``~`` from the remote
+user's home directory."""
+
+
+def run_init(arguments: argparse.Namespace) -> str:
+    """Write ``weft.toml`` in the working directory, and return what ``weft init`` prints.
+
+    Raises:
+        CommandError: The error holds each of: the file exists, the working
+            directory is not in a git working tree or ``HEAD`` names no
+            branch, the repository is given as ``user@host:path``, and a
+            value ``weft.settings.initial_configuration`` refuses.
+        OSError: The file cannot be written.
+    """
+    directory = Path.cwd()
+    target = directory / CONFIGURATION_FILE
+    checks = Preconditions()
+    if target.exists():
+        checks.problems.append(f"{target} exists; weft init does not write over it")
+    branch = checks.attempt(lambda: current_branch(directory))
+    repository = arguments.repository
+    remote = SCP_LIKE_REMOTE.fullmatch(repository)
+    if remote is not None:
+        home = "" if remote["absolute"] or remote["path"].startswith("~") else "~/"
+        repository = f"ssh://{remote['host'].replace('%', '%25')}/{home}{remote['path']}"
+        checks.problems.append(
+            f"--repository {arguments.repository} is git's short form of an SSH remote and "
+            f"not an IRI; give {repository} or the https:// form"
+        )
+    sources = arguments.sources or DEFAULT_SOURCES
+    text = checks.attempt(
+        lambda: initial_configuration(
+            arguments.base,
+            repository,
+            sources,
+            arguments.profile,
+            branch or "main",
+            str(target),
+        )
+    )
+    if text is None or checks.problems:
+        raise checks.error()
+    with target.open("x", encoding="utf-8", newline="\n") as file:
+        file.write(text)
+    return (
+        f"wrote {target}\n"
+        f"weft reads the files git tracks: add {CONFIGURATION_FILE} and the sources "
+        f"{' '.join(sources)} with git add, and commit them before weft report {branch}"
+    )
+
+
+def run_library(arguments: argparse.Namespace) -> str:
+    """Return the standard library directory, after installing it for ``weft library install``.
+
+    Raises:
+        weft.standard_library.LibraryError: ``weft library path`` finds no directory.
+        weft.refs.RefError: ``weft library install`` cannot check the library out.
+        OSError: The per-user directory cannot be created.
+    """
+    if arguments.action == "install":
+        return str(standard_library.install())
+    return str(standard_library.resolve())
 
 
 def run_sync(arguments: argparse.Namespace) -> str:
     """Write the issue snapshot of ``weft sync issues``, and return what was written.
 
     The snapshot goes to the path, from the top level of the repository, of
-    each ``[source.<name>]`` table of the file ``--configuration`` names whose
-    adapter is ``issues`` and that names no ``at`` commit. A file that cannot
+    each ``[source.<name>]`` table of the project's configuration whose
+    adapter is ``issues`` and that names no ``at`` commit. The configuration
+    and the root are found as for ``weft report``, and the configuration is
+    combined with the profile's when ``--profile``, or else the ``[model]``
+    table's ``profile`` key, states that the model uses it. A file that cannot
     be written whole keeps its earlier content.
 
     Raises:
-        CommandError: ``--root`` is not in a git working tree, or no such
+        CommandError: The root is not in a git working tree, or no such
             table names a path.
-        weft.configuration.ConfigurationError: The configuration is invalid,
-            sets no ``issue`` key-kind base, or pairs two issue snapshots with
-            one ref, which ``weft.holons.configured_sources`` refuses.
+        weft.configuration.ConfigurationError: No configuration file is
+            found, the configuration is invalid, sets no ``issue`` key-kind
+            base, or pairs two issue snapshots with one ref, which
+            ``weft.holons.configured_sources`` refuses.
         weft.issues.SyncError: The ``issue`` key-kind base names no repository
             on github.com, or GitHub cannot be read.
         OSError: A configuration file cannot be read, or a snapshot cannot be written.
@@ -275,10 +542,14 @@ def run_sync(arguments: argparse.Namespace) -> str:
     from weft import issues
     from weft.adapters import ISSUE_KIND
     from weft.holons import refuse_two_issue_snapshots
-    from weft.refs import RefError, top_level
 
-    libraries = [profile.CONFIGURATION] if arguments.profile else []
-    configuration = read_configuration(arguments.configuration, *libraries)
+    located = locate(arguments)
+    file = located.configuration_file
+    stated = read_configuration(file).model or ModelSettings()
+    uses_profile = stated.profile if arguments.profile is None else arguments.profile
+    configuration = read_configuration(
+        file, *library_configurations(ModelSettings(profile=uses_profile))
+    )
     paths = sorted(
         {
             source.path
@@ -288,7 +559,7 @@ def run_sync(arguments: argparse.Namespace) -> str:
     )
     if not paths:
         raise CommandError(
-            f"{arguments.configuration} names no snapshot to write: no [source.<name>] table "
+            f"{file} names no snapshot to write: no [source.<name>] table "
             f'has adapter = "{ISSUES_ADAPTER}" and no "at"'
         )
     refuse_two_issue_snapshots(
@@ -297,7 +568,7 @@ def run_sync(arguments: argparse.Namespace) -> str:
         if (ref := configuration.recorded_ref(source)) is not None
     )
     try:
-        top = top_level(arguments.root)
+        top = top_level(located.root)
     except RefError as error:
         raise CommandError(str(error)) from error
     issue_base = configuration.key_base(ISSUE_KIND)
@@ -323,6 +594,8 @@ def run_sync(arguments: argparse.Namespace) -> str:
 COMMANDS: dict[str, Callable[[argparse.Namespace], str]] = {
     "report": run_report,
     "mcp": run_mcp,
+    "init": run_init,
+    "library": run_library,
     "sync": run_sync,
 }
 """The function that runs each subcommand and returns its output."""
@@ -333,7 +606,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         0 on success, and 1 when the command fails; the error is written to
-        standard error.
+        standard error, one line per problem.
     """
     arguments = parser().parse_args(argv)
     from weft.toolkit import ToolkitError
@@ -343,6 +616,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except OSError as error:
         described = f"{error.filename}: {error.strerror}" if error.filename else str(error)
         print(f"weft: {one_line(described)}", file=sys.stderr)
+        return 1
+    except (CommandError, ConfigurationError) as error:
+        for problem in error.problems:
+            print(f"weft: {one_line(problem)}", file=sys.stderr)
         return 1
     except (ValueError, ToolkitError) as error:
         print(f"weft: {one_line(str(error))}", file=sys.stderr)
