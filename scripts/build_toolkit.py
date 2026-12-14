@@ -419,6 +419,10 @@ def third_party_notices(
 ) -> tuple[str, dict[str, bytes]]:
     """Return the index of the wheel's crates and their license files by path under ``licenses``.
 
+    Prints one summary line of the comparison: the SBOM components, the crates
+    with license files, the license files, and each file accepted by its
+    recorded SHA-256.
+
     Raises:
         SystemExit: A crate's declared license is not permitted, cargo does not
             know the crate, its package holds no license file, one of its license
@@ -486,6 +490,17 @@ def third_party_notices(
             files[f"third-party/{name}-{version}/{path.name}"] = path.read_bytes()
     if refused:
         sys.exit("\n\n".join(refused))
+    reviewed = sorted(
+        path
+        for path, content in files.items()
+        if hashlib.sha256(content).hexdigest() in REVIEWED_FILES
+    )
+    print(
+        f"license check: {len(components)} SBOM components, "
+        f"{len({path.split('/')[1] for path in files})} crates with license files, "
+        f"{len(files)} license files, {len(reviewed)} accepted by recorded SHA-256"
+        + "".join(f"\n  reviewed: {path}" for path in reviewed)
+    )
     return "\n".join(index) + "\n", files
 
 

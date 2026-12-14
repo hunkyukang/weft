@@ -924,7 +924,7 @@ def test_the_refusal_names_the_unrecorded_line_and_the_refused_character(build):
     assert "copyleft 1.2.0 declares the license 'GPL-3.0-only'" in message
 
 
-def test_a_crate_whose_files_are_reviewed_or_permitted_texts_is_carried(build, monkeypatch):
+def test_a_crate_whose_files_are_reviewed_or_permitted_texts_is_carried(build, monkeypatch, capsys):
     third_party = b"Portions are under another license that covers only the examples.\n"
     monkeypatch.setitem(
         build.module.REVIEWED_FILES, hashlib.sha256(third_party).hexdigest(), frozenset()
@@ -934,6 +934,11 @@ def test_a_crate_whose_files_are_reviewed_or_permitted_texts_is_carried(build, m
         {"LICENSE-MIT": MIT_TEXT, "LICENSE-THIRD-PARTY": third_party},
     )
     assert build.main() == 0
+    assert (
+        "license check: 3 SBOM components, 2 crates with license files, 3 license files, "
+        "1 accepted by recorded SHA-256\n"
+        "  reviewed: third-party/portions-1.2.0/LICENSE-THIRD-PARTY\n"
+    ) in capsys.readouterr().out
 
 
 def test_a_wheel_without_an_sbom_stops_the_build(build):
