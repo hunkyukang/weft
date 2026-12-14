@@ -871,7 +871,7 @@ def test_a_run_that_completes_writes_a_dependency_warning_as_one_line(configured
     committed_policy(configured, INVALID_COMMENT)
     running = run_main(configured, *arguments)
     output, error = running.communicate()
-    assert (running.returncode, error.decode()) == (0, f"{INVALID_COMMENT_LINE}\n")
+    assert (running.returncode, error.decode().splitlines()) == (0, [INVALID_COMMENT_LINE])
     assert output
     traced = run_main(configured, "--traceback", *arguments)
     output, error = traced.communicate()
@@ -887,7 +887,7 @@ def test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validat
     committed_policy(configured, UNLOADED)
     running = run_main(configured, *arguments)
     output, error = running.communicate()
-    assert (running.returncode, error.decode()) == (0, f"{UNLOADED_LINE}\n")
+    assert (running.returncode, error.decode().splitlines()) == (0, [UNLOADED_LINE])
     if "--json" in arguments:
         assert json.loads(output)["passed"] is True
     else:

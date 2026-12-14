@@ -882,7 +882,7 @@ def write_warning(line: str) -> None:
         return
     written.add(line)
     try:
-        sys.stderr.write(line + "\n")
+        print(line, file=sys.stderr)
     except OSError:
         pass
 
