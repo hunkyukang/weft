@@ -46,14 +46,14 @@ The old line's `read-in` entry is removed when no crate of the build carries it 
 | `pixi run -e dev test` | Runs the test suite, with coverage and reports under `build/reports/` |
 | `pixi run -e dev spec-validate` | Translates `docs/SPEC.md` with specl, failing on any parser warning, and validates the graph against specl's shapes |
 | `pixi run -e dev spec-score` | Reports the specification's maturity and implementation progress |
-| `pixi run -e dev build_html_docs` | Stages the specification graph (`spec-publish`), generates the API reference, and builds the documentation into `build/docs/` |
+| `pixi run -e dev build_html_docs` | Stages the specification graph (`spec-publish`), generates the API reference (`autogen`), the `weft.toml` reference, and the model pages (`generated-pages`), and builds the documentation into `build/docs/` |
 | `pixi run -e dev toolkit` | Rebuilds and reinstalls the toolkit bindings after a pin or a patch changes |
 
 The tools are [pyproject-fmt](https://pyproject-fmt.readthedocs.io/), [ssort](https://github.com/bwhmather/ssort), [ruff](https://docs.astral.sh/ruff/), and [mypy](https://mypy-lang.org/). Tests live in `src/weft/test/` and run as part of the installed package (`pytest --pyargs weft`); a test that reads repository files marks itself with `needs_checkout` from `weft.test._checkout`, so it skips against an installed wheel.
 
 ## Documentation
 
-The documentation is built with Sphinx and MyST from `docs/`: every decision record, plan, review, and outreach draft is a page, and the API reference is generated from the package's docstrings into `docs/auto/`, which is not committed. Docstrings follow the Google convention and state a public interface's contract (AGENTS.md rule 14). CI builds the documentation on every pull request and publishes it to GitHub Pages from `main`.
+The documentation is built with Sphinx and MyST from `docs/`: every decision record, plan, review, and outreach draft is a page, and the API reference is generated from the package's docstrings into `docs/auto/`, which is not committed. Docstrings follow the Google convention and state a public interface's contract (AGENTS.md rule 14). `scripts/build_docs_pages.py` generates two more sets of pages that are not committed: `docs/weft-toml.md`, the reference of `weft.toml`, from `weft.configuration.SCHEMA`, and `docs/models/`, the pages `weft docs` writes for each directory of `models/` that holds a `weft.toml`, at the checkout's `HEAD`. The model pages need the sysml-toolkit bindings, a standard library, and the commits the models' tags record; without one of them the Models page states what is absent and the rest of the documentation builds. The build makes no network request for them. CI builds the documentation on every pull request and publishes it to GitHub Pages from `main`. The CI job installs the bindings and the standard library and sets `WEFT_DOCS_REQUIRE_MODELS`, with which the script fails when a model's pages are not generated.
 
 ## Pull requests
 

@@ -22,6 +22,7 @@ from rdflib import Graph
 from weft.configuration import (
     Configuration,
     ConfigurationError,
+    ModelSettings,
     RecordedRef,
     parse_configuration,
     shapes_setting,
@@ -520,6 +521,62 @@ def derive_versions(
     ]
 
 
+def settled_model(
+    own: Configuration | None,
+    root: Path,
+    commit: str,
+    selection: Selection,
+    configuration: Configuration,
+    configuration_file: str | Path,
+) -> ModelSettings:
+    """Return the model settings of :func:`model_at`, given ``own``, the configuration at
+    ``commit`` as :func:`configuration_at` returns it.
+
+    Raises:
+        weft.configuration.ConfigurationError: As :func:`model_at` states.
+        weft.refs.RefError: ``configuration_file`` is refused as
+            :func:`configuration_path` states.
+    """
+    if own is None or own.model is None:
+        return selection.over(configuration.model, str(configuration_file))
+    return selection.over(own.model, f"{commit}:{configuration_path(root, configuration_file)}")
+
+
+def model_at(
+    root: Path,
+    commit: str,
+    selection: Selection,
+    configuration: Configuration,
+    configuration_file: str | Path,
+) -> ModelSettings:
+    """Return the model settings a ref is derived with at ``commit`` (decision 0021).
+
+    The settings are those of the ``[model]`` table of the configuration at
+    ``commit``, or of ``configuration`` when ``commit`` holds no configuration
+    file or its file holds no ``[model]`` table, each replaced by the one
+    ``selection`` gives.
+
+    Args:
+        root: The project's root directory, inside a git working tree.
+        commit: The full hash of the commit.
+        selection: The model settings the command line gives.
+        configuration: The project's configuration, read from the working tree.
+        configuration_file: The path of the working tree's ``weft.toml``, as
+            :func:`configuration_path` takes it.
+
+    Raises:
+        weft.configuration.ConfigurationError: Neither the settings nor
+            ``selection`` names a source pattern; the message names the
+            configuration that holds the settings. Or the configuration at
+            ``commit`` is invalid.
+        weft.refs.RefError: ``configuration_file`` is refused as
+            :func:`configuration_path` states, or the configuration cannot be
+            read at ``commit``.
+    """
+    own = configuration_at(root, commit, configuration_file)
+    return settled_model(own, root, commit, selection, configuration, configuration_file)
+
+
 def derive_ref(
     root: Path,
     ref: RecordedRef,
@@ -531,11 +588,9 @@ def derive_ref(
 ) -> Version:
     """Derive ``ref`` at ``commit`` with the model settings of that commit (decision 0021).
 
-    The settings are those of the ``[model]`` table of the configuration at
-    ``commit``, or of ``configuration`` when ``commit`` holds no configuration
-    file or its file holds no ``[model]`` table, each replaced by the one
-    ``selection`` gives. The version is the one :func:`derive_version` returns
-    for those sources and the packaged library packages those settings use.
+    The settings are those :func:`model_at` returns. The version is the one
+    :func:`derive_version` returns for those sources and the packaged library
+    packages those settings use.
     When ``commit`` holds a configuration file with no ``[model]`` table and a
     setting is taken from the ``[model]`` table of ``configuration``, the
     version also records the working tree's configuration file as
@@ -562,12 +617,7 @@ def derive_ref(
         weft.normative.DerivationError: As :func:`derive_version` states.
     """
     own = configuration_at(root, commit, configuration_file)
-    if own is None or own.model is None:
-        model = selection.over(configuration.model, str(configuration_file))
-    else:
-        model = selection.over(
-            own.model, f"{commit}:{configuration_path(root, configuration_file)}"
-        )
+    model = settled_model(own, root, commit, selection, configuration, configuration_file)
     version = derive_version(
         root,
         ref,

@@ -1,0 +1,13 @@
+# Question: which namespace owns each element? (Model documentation, the
+# package whose page lists an element: the nearest package among its owners.)
+# Expected columns: ?element ?owner
+#
+# Normative graph: tk:owningNamespace.
+
+PREFIX tk: <https://example.org/weft/toolkit-vocab#>
+
+SELECT ?element ?owner
+WHERE {
+  ?element tk:owningNamespace ?owner .
+}
+ORDER BY ?element ?owner

@@ -717,6 +717,6 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
     assert synchronized.datatype == DATE_TIME
     lines = render_report(report(dataset, base, configuration.current_ref())).splitlines()
     time = synchronized.toPython().strftime("%Y-%m-%dT%H:%M:%SZ")
-    assert f"Issue state as synchronized at `{time}` (source holon issues-main)." in lines
+    assert f"Issue state as synchronized at {time} (source holon issues-main)." in lines
     (row,) = [line for line in lines if line.startswith("| SYS-001 |")]
     assert f"{configuration.key_base('issue')}21 (trackedBy, closed: completed)" in row

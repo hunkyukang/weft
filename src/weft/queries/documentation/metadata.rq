@@ -1,0 +1,20 @@
+# Question: which metadata definitions of the model and its library packages
+# annotate each element? (Model documentation, the stereotypes of each row.)
+# Expected columns: ?element ?definition ?name
+#   A metadata definition of the standard library is not in the normative
+#   graph and has no solution.
+#
+# Normative graph: sysml:MetadataUsage, tk:metadataDefinition,
+# tk:annotatedElement, tk:declaredName.
+
+PREFIX sysml: <https://www.omg.org/spec/SysML/20250201/>
+PREFIX tk: <https://example.org/weft/toolkit-vocab#>
+
+SELECT DISTINCT ?element ?definition ?name
+WHERE {
+  ?usage a sysml:MetadataUsage ;
+      tk:metadataDefinition ?definition ;
+      tk:annotatedElement ?element .
+  ?definition tk:declaredName ?name .
+}
+ORDER BY ?element ?name ?definition

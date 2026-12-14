@@ -66,6 +66,21 @@ This specification states what Weft builds, as requirements with acceptance crit
   - constrains: Derivation, Validation, IntentRunner
   - acceptance: Given a checkout and an installed package with network access disabled, when the full test suite runs, then every test that derives, validates, or runs an intent passes.
 
+- R1.6 The documentation build MUST include the pages `weft docs` writes for each directory of `models/` that holds a `weft.toml`, at the commit the documentation is built from, with no network request. When the bindings, a standard library, git, or a recorded commit is absent, the build MUST state what is absent on the models' index page and MUST build every other page; and CI MUST fail when a model's pages are not generated (zwelz3/weft#156; AGENTS.md rule 9).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Repository
+  - acceptance: Given a checkout with the bindings and a standard library, when the pages are generated, then the profile corpus has an index at the checkout's `HEAD` and one page per package.
+  - acceptance: Given an environment without the bindings, when the pages are generated, then the models' index page states that the bindings are not installed, the `weft.toml` reference is written, the script exits with status 0, and with `WEFT_DOCS_REQUIRE_MODELS` set it exits with status 1.
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_a_model_is_a_directory_of_models_that_holds_a_configuration
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_the_index_lists_each_generated_model_and_states_each_note
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_without_the_bindings_the_index_says_so_and_the_other_pages_build
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_without_a_standard_library_the_index_names_the_ways_to_get_one
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_the_pages_of_the_profile_corpus_are_those_of_the_checkouts_head
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_a_recorded_commit_the_history_lacks_is_named_and_the_other_pages_build
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_without_git_the_index_says_so
+  - verifiedBy: src/weft/test/test_build_docs_pages.py::test_the_clone_is_at_the_checkouts_head_with_each_recorded_branch_at_it
+
 ## R2 Normative graph
 
 - R2.1 Weft MUST derive the normative graph from sysml-toolkit's JSON for a project, typing each element by the class IRI the toolkit's own JSON Schema gives its metaclass.
@@ -502,6 +517,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
   - verifiedBy: src/weft/test/test_report.py::test_a_result_is_a_latest_result_unless_another_of_the_test_started_later
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result
+  - verifiedBy: src/weft/test/test_report.py::test_a_results_commit_is_labeled_by_its_short_hash_lengthened_until_two_labels_differ
   - verifiedBy: src/weft/test/test_report.py::test_a_subrequirement_of_a_satisfied_requirement_is_satisfied_through_it
   - verifiedBy: src/weft/test/test_report.py::test_the_method_is_read_wherever_the_profile_accepts_it
   - verifiedBy: src/weft/test/test_report.py::test_a_usage_of_a_verification_case_is_listed_with_the_case
@@ -542,6 +558,59 @@ This specification states what Weft builds, as requirements with acceptance crit
   - implementation: not-started
   - constrains: Reports
   - acceptance: Given the registry, when the maturity report runs, then every registered query reports a value for the corpus model.
+
+- R8.4 `weft docs REF --output DIR` MUST write the documentation of a recorded ref as Markdown pages: an index; the traceability matrix and the gap analysis as `weft report REF` renders them; one page per package that lists each element the package declares by name, and one page for the named elements no package owns, with its metaclass, short name, annotating metadata definitions, documentation, and links (a requirement's satisfying elements, verification cases, issues, commits, tests, and decision records; an element's satisfied requirements; an interface's ends); and the PlantUML text of each of sysml-toolkit's tree, interconnection, state, action, sequence, and case views that the model has content for. It MUST read the package pages by SELECT queries over the ref's normative graph, projection, and report graph, MUST read the ref at its commit, MUST NOT render an image or make a network request, MUST write every value it reads from the model, the configuration, or git (a name, a short name, a qualified name, a trace key, documentation text, a ref name) as text on one line, with each run of whitespace, line breaks among it, as one space, and with a numeric character reference for each ASCII character `weft.markdown.ACTIVE` lists (the ampersand, the angle brackets, the backtick, the tilde, the vertical bar, the backslash, the braces, the asterisk, the square brackets, the number sign, and the dollar sign), for an underscore that does not stand between two letters or digits, for the value's first character when it is ASCII punctuation, and for the `.` or `)` that follows the value's leading digits, MUST write no such value inside a Markdown code span other than a git object id that is hexadecimal digits alone, MUST write a link's destination between `<` and `>` with every character outside those of an IRI percent-encoded and MUST link a value only when it is an `http` or `https` IRI, and MUST write the PlantUML text in a fenced code block whose fence is longer than every run of backticks in the text, so that a CommonMark or MyST parser reads no markup, no HTML element, and no directive in a value, no text closes the block, and each table row is one record. It MUST state no date of the run, no hash of the commit it documents, and no object id of the working tree's configuration file, so that a second run on an unchanged model with the same configuration writes the same bytes at any commit. It MUST list the pages it writes in the file `.weft-docs` of the output directory, MUST remove a page that file lists from an earlier run and the run does not write, MUST remove no other file and no file outside the output directory, and MUST write no file when the path of a page or of `.weft-docs`, or a directory on the way to it below the output directory, is a symbolic link (zwelz3/weft#156).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Reports, Cli
+  - acceptance: Given the profile corpus, when its pages are rendered, then there is one page per package, the requirement `SYS-001` is listed with its text, its satisfying elements, its verification case, its issue, its commit, its tests, and its decision record, and the interface usage `Skid::supply` with its two ends and the features they connect.
+  - acceptance: Given the stand-in model, when its pages are rendered, then the page of `ComCcsds` lists `ComCcsds.comQueue` with the requirements it satisfies, and the traceability page is the text `weft report` renders without the sentence that states the commit.
+  - acceptance: Given a project in a git repository, when `weft docs` runs, its pages are committed, and it runs again, then the second run changes no file, and an uncommitted edit to a source changes no page.
+  - acceptance: Given a model with no package whose documentation holds `<script>`, when its pages are rendered, then its named elements are listed on one page and no page holds `<script>`.
+  - acceptance: Given a model whose package documentation is `~~~{raw} html`, whose short name and element name hold a line break and `<script>`, whose documentation text holds a code span, a backslash before `<script>`, and a final backslash, and whose trace key holds a line break, when `weft docs` and `weft report` run, then each element is one table row, and markdown-it-py and MyST read no HTML other than the `<br>` between the values of a cell, no code block, and no directive on any page or in the report.
+  - acceptance: Given every string of up to two characters over an alphabet that holds LF, CR, and the ASCII punctuation Markdown reads as markup, every string of three over a shorter one, and 1,500 longer ones, when each is written in a paragraph, a heading, a sentence, a link, and a table cell, then markdown-it-py with tables, and MyST with its default configuration and with every syntax extension but `smartquotes`, `replacements`, and `linkify`, read each as its text with whitespace as one space, and each table has one row per record.
+  - acceptance: Given a recorded ref whose name holds `<script>` and a line break, when its pages are rendered, then the title of the index, of the traceability page, and of the views page holds the name as text on one line.
+  - acceptance: Given PlantUML text that holds a line of three backticks and a line of four, when the views page is rendered, then the block's fence is five backticks and the block ends where the text ends.
+  - acceptance: Given an output directory in which `index.md`, `packages`, or `.weft-docs` is a symbolic link, when the pages are written, then the run is refused with a message that names the link, and no file is written or removed.
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_configuration_read_from_the_working_tree_is_stated_without_an_object_id
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_package_page_lists_each_named_element_with_its_kind_and_metadata
+  - verifiedBy: src/weft/test/test_documentation.py::test_an_interface_is_listed_with_its_ends
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_requirement_is_listed_with_its_text_and_its_links
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_corpus_uses_every_relation_and_both_kinds_of_end
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_views_page_holds_the_plantuml_text_of_each_view_with_content
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_pages_are_the_same_on_a_second_run
+  - verifiedBy: src/weft/test/test_documentation.py::test_writing_removes_only_the_pages_an_earlier_run_wrote
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_listed_path_that_a_link_takes_outside_or_that_is_a_directory_is_left
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_manifest_that_is_not_utf_8_is_named
+  - verifiedBy: src/weft/test/test_documentation.py::test_no_text_of_a_model_is_markup_on_a_page_or_in_a_report
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_ref_name_is_text_in_the_title_of_each_page
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_plantuml_text_cannot_close_its_code_block
+  - verifiedBy: src/weft/test/test_documentation.py::test_no_page_is_written_through_a_symbolic_link
+  - verifiedBy: src/weft/test/test_report.py::test_no_text_of_a_report_or_a_comparison_is_markup
+  - verifiedBy: src/weft/test/test_report.py::test_a_results_commit_is_text_in_its_label_and_linked_only_when_it_is_an_http_iri
+  - verifiedBy: src/weft/test/test_markdown.py::test_a_value_is_read_as_its_text_on_every_kind_of_line
+  - verifiedBy: src/weft/test/test_markdown.py::test_a_table_has_one_row_per_record_whatever_a_cell_holds
+  - verifiedBy: src/weft/test/test_markdown.py::test_myst_reads_no_directive_no_role_and_no_html_in_a_value
+  - verifiedBy: src/weft/test/test_markdown.py::test_text_writes_one_line_and_a_reference_for_each_markup_character
+  - verifiedBy: src/weft/test/test_markdown.py::test_a_code_span_holds_a_git_object_id_and_no_other_text
+  - verifiedBy: src/weft/test/test_markdown.py::test_a_link_destination_holds_nothing_that_ends_it_and_only_http_is_linked
+  - verifiedBy: src/weft/test/test_markdown.py::test_a_fence_is_longer_than_every_run_of_backticks_in_its_content
+  - verifiedBy: src/weft/test/test_markdown.py::test_a_page_refuses_a_line_no_writer_function_made
+  - verifiedBy: src/weft/test/test_markdown.py::test_a_writer_makes_markdown_only_by_the_functions_that_escape_a_value
+  - verifiedBy: src/weft/test/test_markdown.py::test_every_function_that_returns_a_page_returns_what_page_assembled
+  - verifiedBy: src/weft/test/test_markdown.py::test_the_pages_of_a_ref_are_what_those_functions_return
+  - verifiedBy: src/weft/test/test_documentation.py::test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base
+  - verifiedBy: src/weft/test/test_documentation.py::test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escaped
+  - verifiedBy: src/weft/test/test_documentation.py::test_page_file_names_are_distinct_without_case
+  - verifiedBy: src/weft/test/test_documentation.py::test_every_documentation_query_selects_the_columns_its_header_states
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_fprime_model_has_a_page_per_package_and_its_components_links
+  - verifiedBy: src/weft/test/test_documentation.py::test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing
+  - verifiedBy: src/weft/test/test_documentation.py::test_weft_docs_reads_the_commit_and_not_the_working_tree
+  - verifiedBy: src/weft/test/test_documentation.py::test_weft_docs_states_every_problem_that_stops_it_at_once
+  - verifiedBy: src/weft/test/test_documentation.py::test_the_model_is_read_by_the_documentation_queries_and_no_other
+  - verifiedBy: src/weft/test/test_guide.py::test_the_documentation_of_the_guides_project_lists_its_elements_and_links
 
 ## R9 MCP service
 
@@ -725,6 +794,30 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_cli.py::test_report_states_every_problem_that_stops_it_at_once
   - verifiedBy: src/weft/test/test_cli.py::test_report_states_every_problem_of_the_configuration_at_once
   - verifiedBy: src/weft/test/test_cli.py::test_init_reports_every_value_it_refuses
+
+- R10.7 One declarative description of `weft.toml` MUST state every table and key with its type, whether it is required, its default, and its meaning; the reader MUST refuse a table or a key the description does not name; and the reference page of `weft.toml` MUST be generated from the description, with the precedence of command-line options over the `[model]` table (zwelz3/weft#156).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Cli
+  - acceptance: Given a `weft.toml` that uses every key of the description, when it is read, then it is accepted, and a table or a key outside the description is refused by name.
+  - acceptance: Given a key added to the description, when the page is generated and a file that uses the key is read, then the page has the key's row and the reader accepts the key.
+  - verifiedBy: src/weft/test/test_reference.py::test_a_file_that_uses_every_key_of_the_schema_is_accepted
+  - verifiedBy: src/weft/test/test_reference.py::test_the_reader_refuses_a_table_and_a_key_the_schema_does_not_name
+  - verifiedBy: src/weft/test/test_reference.py::test_every_key_the_reader_names_is_a_key_of_the_schema
+  - verifiedBy: src/weft/test/test_reference.py::test_the_page_states_every_table_and_key_with_its_type_requirement_and_default
+  - verifiedBy: src/weft/test/test_reference.py::test_a_key_added_to_the_schema_is_accepted_and_is_on_the_page
+
+- R10.8 The documentation MUST hold a getting-started guide that starts a project, builds a first model with the profile, checks and validates it, reports on it, generates its documentation, and connects an agent to the MCP service; and a test MUST run every command and write every model fragment the guide shows, in a new git repository, and compare the output the guide quotes with the output of the command (zwelz3/weft#156).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Cli
+  - acceptance: Given the guide's pages in the order the site lists them, when each command is run and each model fragment written in a new git repository, then every command writes the lines the guide quotes, and exits with status 0 or with the status the guide states for it.
+  - acceptance: Given the guide's troubleshooting page, when the page is followed in page order, with the commands it gives before its first section run again before each section to return the project to the tag the page creates, then each command writes the message and exits with the status the section quotes.
+  - verifiedBy: src/weft/test/test_guide.py::test_every_command_and_model_of_the_guide_runs_and_writes_what_the_guide_quotes
+  - verifiedBy: src/weft/test/test_guide.py::test_the_guides_pages_are_the_pages_the_site_lists
+  - verifiedBy: src/weft/test/test_guide.py::test_every_example_file_is_shown_by_the_guide
+  - verifiedBy: src/weft/test/test_guide.py::test_the_agent_configuration_starts_the_service_on_the_guides_project
+  - verifiedBy: src/weft/test/test_guide.py::test_each_keyword_the_guide_names_is_refused_as_a_name
 
 ## R11 Toolkit identity patch series
 

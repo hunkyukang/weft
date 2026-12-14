@@ -15,6 +15,7 @@ from weft.adapters import Document, read_issues, read_test_inventory, read_test_
 from weft.cli import main, one_line
 from weft.configuration import CONFIGURATION_FILE, RecordedRef, read_configuration
 from weft.holons import WorkingTreeConfiguration, source_holon
+from weft.markdown import cell
 from weft.normative import derive, element_iris, escape_name
 from weft.projection import project
 from weft.report import (
@@ -81,8 +82,10 @@ FIRST_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SECOND_COMMIT = "89abcdef0123456789abcdef0123456789abcdef"
 FIRST_RUN = f"failed at {FIXTURE_BASE}commit/{FIRST_COMMIT}"
 SECOND_RUN = f"passed at {FIXTURE_BASE}commit/{SECOND_COMMIT}"
+SECOND_RUN_LINK = f"passed at [89abcde](<{FIXTURE_BASE}commit/{SECOND_COMMIT}>)"
 FIXTURE_INVENTORY = b"test,requirements\npump.test_mass,\npump.test_other,\n"
 FPRIME_RUN = f"passed at https://github.com/nasa/fprime/commit/{RESULTS_COMMIT}"
+FPRIME_RUN_LINK = f"passed at [fa2fe56](<https://github.com/nasa/fprime/commit/{RESULTS_COMMIT}>)"
 CORPUS_RUN = (
     "passed at https://github.com/zwelz3/weft/commit/794dd92495eda5ecfe7b0a0754f0aa39e3721d3e"
 )
@@ -196,19 +199,24 @@ def matrix_line(rendered, label):
 
 
 @needs_checkout
-def test_svc_comqueue_013s_row_lists_its_satisfying_component_and_its_five_tests(fprime_reports):
+def test_svc_comqueue_013s_row_lists_its_satisfying_component_and_its_five_tests(
+    fprime_holons, fprime_reports
+):
     main_report = fprime_reports["main"]
     row = row_of(main_report.rows, SVC_COMQUEUE_013)
     assert [claim.element.label for claim in row.satisfied_by] == [COM_QUEUE]
     assert {link.target.label for link in row.tests} == TAGGED_TESTS
     assert {link.basis for link in row.tests} == {"tag"}
     assert row.methods == ("test",)
-    rendered = render_report(main_report)
+    assert {report.cell_value(link) for link in row.tests} == {
+        f"{test} (tag, {FPRIME_RUN})" for test in TAGGED_TESTS
+    }
+    rendered = render_report(main_report, fprime_holons[0].key_bases)
     line = matrix_line(rendered, SVC_COMQUEUE_013)
     assert f"| {COM_QUEUE} |" in line
     assert report.ALL_UNDECIDED in rendered.splitlines()
     for test in TAGGED_TESTS:
-        assert f"{test} (tag, {FPRIME_RUN})" in line
+        assert f"{test} (tag, {FPRIME_RUN_LINK})" in line
     assert main_report.inventories == ("test-inventory-433db6e",)
     assert main_report.results == ("test-results-fa2fe56",)
     assert "uninventoried-test" not in by_kind(main_report.gaps)
@@ -398,7 +406,7 @@ def test_a_report_states_the_synchronization_time_or_that_no_issue_is_synchroniz
     )
     lines = render_report(synchronized).splitlines()
     assert lines[3] == (
-        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main)."
+        f"Issue state as synchronized at {SYNCHRONIZED_AT} (source holon issues-main)."
     )
     assert NOT_COMPUTED not in lines
     for kind in ISSUE_GAP_KINDS:
@@ -765,7 +773,7 @@ def test_the_lines_under_a_title_state_the_working_tree_file_and_the_synchroniza
     assert render_report(derived).splitlines()[2:5] == [
         f"Commit `{'a' * 40}`. The `[model]` settings were read from {sentence} "
         "Source holons: issues-v1.",
-        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-v1).",
+        f"Issue state as synchronized at {SYNCHRONIZED_AT} (source holon issues-v1).",
         "",
     ]
     later = "2026-12-14T09:00:00Z"
@@ -782,9 +790,9 @@ def test_the_lines_under_a_title_state_the_working_tree_file_and_the_synchroniza
     assert render_comparison(compare(derived, other)).splitlines()[2:6] == [
         f"From commit `{'a' * 40}` to commit `{'b' * 40}`. The `[model]` settings of "
         f"refs/tags/v1 were read from {sentence}",
-        f"Issue state of refs/tags/v1 as synchronized at `{SYNCHRONIZED_AT}` "
+        f"Issue state of refs/tags/v1 as synchronized at {SYNCHRONIZED_AT} "
         "(source holon issues-v1).",
-        f"Issue state of refs/heads/main as synchronized at `{later}` (source holon issues-main).",
+        f"Issue state of refs/heads/main as synchronized at {later} (source holon issues-main).",
         "",
     ]
     data = json.loads(json.dumps(as_data(derived)))
@@ -951,14 +959,14 @@ def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
     lines = capsys.readouterr().out.splitlines()
     assert lines[2].endswith("Source holons: issues-main.")
     assert lines[3] == (
-        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main)."
+        f"Issue state as synchronized at {SYNCHRONIZED_AT} (source holon issues-main)."
     )
     assert NOT_COMPUTED not in lines
     for label, states in FIXTURE_ISSUE_STATES.items():
         (line,) = [line for line in lines if line.startswith(f"| {label} |")]
         for state in states:
             assert f"(trackedBy, {state})" in line
-    assert f"| [issue:1]({ISSUE}1) (trackedBy, open) |" in matrix_line("\n".join(lines), "GAP-1")
+    assert f"| [issue:1](<{ISSUE}1>) (trackedBy, open) |" in matrix_line("\n".join(lines), "GAP-1")
     for kind in ISSUE_GAP_KINDS:
         (expected,) = FIXTURE_ISSUE_GAPS[kind.name]
         assert f"| {kind.title} | 1 | {expected.replace(ISSUE, 'issue:')} |" in lines
@@ -1000,10 +1008,10 @@ def test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result(
     assert main(report_arguments(directory, library)) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[2].endswith("Source holons: inventory.")
-    assert f"pump.test_mass (validatedBy, inventoried, {SECOND_RUN})" in matrix_line(
+    assert f"pump.test_mass (validatedBy, inventoried, {SECOND_RUN_LINK})" in matrix_line(
         "\n".join(lines), "GAP-1"
     )
-    assert f"| [{TEST_FLOW_KEY}]({TEST_FLOW}) (validatedBy, not inventoried, no result) |" in (
+    assert f"| [{TEST_FLOW_KEY}](<{TEST_FLOW}>) (validatedBy, not inventoried, no result) |" in (
         matrix_line("\n".join(lines), "GAP-6")
     )
     (kind,) = TEST_GAP_KINDS
@@ -1054,7 +1062,7 @@ def test_a_ref_with_working_tree_model_settings_and_an_issue_snapshot_states_bot
         f"Commit `{head}`. The `[model]` settings were read from the working tree's "
         f"`weft.toml`, object id `{blob}`, which `HEAD` (`{head}`) does not hold. "
         "Source holons: issues-main.",
-        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main).",
+        f"Issue state as synchronized at {SYNCHRONIZED_AT} (source holon issues-main).",
     ]
     assert main([*arguments, "--json"]) == 0
     data = json.loads(capsys.readouterr().out)["report"]
@@ -1067,7 +1075,7 @@ def test_a_ref_with_working_tree_model_settings_and_an_issue_snapshot_states_bot
     assert (
         comparison[3:5]
         == [
-            f"Issue state of refs/heads/main as synchronized at `{SYNCHRONIZED_AT}` "
+            f"Issue state of refs/heads/main as synchronized at {SYNCHRONIZED_AT} "
             "(source holon issues-main).",
         ]
         * 2
@@ -1178,8 +1186,8 @@ def test_one_line_keeps_the_first_line_and_counts_the_rest():
 
 
 def test_a_table_cell_escapes_the_column_separator():
-    assert report.markdown_cell(["a|b", "c"]) == "a\\|b<br>c"
-    assert report.markdown_cell([]) == "none"
+    assert cell(["a|b", "c"]) == "a&#124;b<br>c"
+    assert cell([]) == "none"
 
 
 def test_two_violated_claims_on_one_requirement_are_two_gaps_across_refs():
@@ -1199,6 +1207,37 @@ def test_two_violated_claims_on_one_requirement_are_two_gaps_across_refs():
     comparison = compare(base, other)
     assert [gap.element for gap in comparison.opened] == [second]
     assert [gap.element for gap in comparison.closed] == [first]
+
+
+def test_no_text_of_a_report_or_a_comparison_is_markup():
+    hostile = "`x\n<script>alert(1)</script>` | ~~~{raw} html \\"
+    written = (
+        "&#96;x &#60;script&#62;alert(1)&#60;/script&#62;&#96; &#124; "
+        "&#126;&#126;&#126;&#123;raw&#125; html &#92;"
+    )
+    requirement = report.Labeled("urn:r", f"R {hostile}")
+    component = report.Labeled("urn:c", f"C {hostile}")
+    base = Report("refs/tags/v1", "a" * 40, (), (), (), ())
+    other = Report(
+        f"refs/heads/{hostile}",
+        "b" * 40,
+        (f"S {hostile}",),
+        (),
+        (report.Component(component, (requirement,), ()),),
+        (report.Gap("violated-claim", requirement, component),),
+    )
+    rendered = render_report(other)
+    assert rendered.splitlines()[0] == f"# Traceability of refs/heads/{written}"
+    assert f"Commit `{'b' * 40}`. Source holons: S {written}." in rendered.splitlines()
+    assert f"| C {written} | R {written} |" in rendered.splitlines()
+    compared = render_comparison(compare(base, other))
+    assert compared.splitlines()[0] == f"# Comparison of refs/tags/v1 with refs/heads/{written}"
+    assert f"| new | C {written} | |" in compared.splitlines()
+    for text in (rendered, compared):
+        assert "<script" not in text and "`x" not in text and "~~~" not in text
+        lines = text.splitlines()
+        assert len(lines) == len(text.split("\n")) - 1
+        assert all(line.endswith("|") for line in lines if line.startswith("|"))
 
 
 def numbered_graph(*identifiers):
@@ -1257,6 +1296,7 @@ KEY_BASES = {
     "issue": "https://example.org/numbered/issue/",
     "test": "https://example.org/numbered/test/",
     "decision": "https://example.org/numbered/issue/decision/",
+    "commit": "https://example.org/numbered/commit/",
 }
 
 
@@ -1277,8 +1317,8 @@ def test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keep
     ]
     assert [link.target.label for link in row.issues] == ["decision:0016", elsewhere, "issue:42"]
     line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
-    assert f"[test:src/x/test_y.py::test_z\\[a\\]]({test}) (validatedBy)" in line
-    assert f"[decision:0016]({decision}) (trackedBy)<br>{elsewhere} (trackedBy)" in line
+    assert f"[test:src/x/test_y.py::test_z&#91;a&#93;](<{test}>) (validatedBy)" in line
+    assert f"[decision:0016](<{decision}>) (trackedBy)<br>{elsewhere} (trackedBy)" in line
     assert "%2F" not in line.replace(test, "")
     data = as_data(fixture_report(analysis))
     assert data["rows"][0]["tests"][0]["target"]["iri"] == test
@@ -1288,14 +1328,14 @@ def test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keep
 @pytest.mark.parametrize(
     ("name", "text"),
     [
-        ("a\\", "test:a\\\\"),
-        ("pkg/__init__.py::test_x", "test:pkg/\\_\\_init\\_\\_.py::test_x"),
-        ("_a_", "test:\\_a\\_"),
-        ("a*b*", "test:a\\*b\\*"),
-        ("`a`", "test:\\`a\\`"),
-        ("a<b>&amp;", "test:a\\<b>\\&amp;"),
-        ("a|b", "test:a\\|b"),
-        ("~~a~~", "test:\\~\\~a\\~\\~"),
+        ("a\\", "test:a&#92;"),
+        ("pkg/__init__.py::test_x", "test:pkg/&#95;&#95;init&#95;&#95;.py::test_x"),
+        ("_a_", "test:&#95;a&#95;"),
+        ("a*b*", "test:a&#42;b&#42;"),
+        ("`a`", "test:&#96;a&#96;"),
+        ("a<b>&amp;", "test:a&#60;b&#62;&#38;amp;"),
+        ("a|b", "test:a&#124;b"),
+        ("~~a~~", "test:&#126;&#126;a&#126;&#126;"),
     ],
 )
 def test_a_key_is_the_literal_text_of_its_markdown_link(name, text):
@@ -1303,7 +1343,7 @@ def test_a_key_is_the_literal_text_of_its_markdown_link(name, text):
     test = KEY_BASES["test"] + escape_name(name)
     graph.add((NUMBERED["requirement/R1"], OSLC_RM.validatedBy, URIRef(test)))
     line = matrix_line(render_report(fixture_report(analyze(graph, KEY_BASES)), KEY_BASES), "R1")
-    assert f"| [{text}]({test}) (validatedBy) |" in line
+    assert f"| [{text}](<{test}>) (validatedBy) |" in line
 
 
 def test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri():
@@ -1332,8 +1372,8 @@ def test_weft_report_renders_the_models_trace_keys(library, tmp_path, capsys):
     assert main(report_arguments(directory, library)) == 0
     line = matrix_line(capsys.readouterr().out, "GAP-1")
     base = "https://example.org/weft/gap-fixture/"
-    assert f"| [issue:1]({base}issue/1) (trackedBy) |" in line
-    assert f"| [test:pump.test_mass]({base}test/pump%2Etest_mass) (validatedBy) |" in line
+    assert f"| [issue:1](<{base}issue/1>) (trackedBy) |" in line
+    assert f"| [test:pump.test_mass](<{base}test/pump%2Etest_mass>) (validatedBy) |" in line
 
 
 def headings(rendered, first):
@@ -1422,10 +1462,10 @@ def test_a_synchronized_issue_is_its_key_linked_to_its_iri_with_its_state_in_num
     ]
     line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
     assert (
-        f"| [issue:9]({base}9) (trackedBy, closed: not_planned)<br>"
-        f"[issue:10]({base}10) (trackedBy, open)<br>"
-        f"[issue:20]({base}20) (trackedBy, not synchronized)<br>"
-        f"[issue:100]({base}100) (trackedBy, not synchronized) |"
+        f"| [issue:9](<{base}9>) (trackedBy, closed: not_planned)<br>"
+        f"[issue:10](<{base}10>) (trackedBy, open)<br>"
+        f"[issue:20](<{base}20>) (trackedBy, not synchronized)<br>"
+        f"[issue:100](<{base}100>) (trackedBy, not synchronized) |"
     ) in line
     unsynchronized = [gap for gap in analysis.gaps if gap.kind == "unsynchronized-issue"]
     assert [report.gap_text(gap) for gap in unsynchronized] == [
@@ -1448,8 +1488,8 @@ def test_a_state_reason_that_holds_the_column_separator_stays_in_its_cell():
     synchronized_issue(graph, 9, "closed", "moved | elsewhere")
     analysis = analyze(graph, KEY_BASES, issues_synchronized=True)
     line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
-    issue = f"[issue:9]({KEY_BASES['issue']}9)"
-    assert f"| {issue} (trackedBy, closed: moved \\| elsewhere) |" in line
+    issue = f"[issue:9](<{KEY_BASES['issue']}9>)"
+    assert f"| {issue} (trackedBy, closed: moved &#124; elsewhere) |" in line
     assert line.count(" | ") == matrix_line(
         render_report(fixture_report(analyze(tracked_graph(9), KEY_BASES)), KEY_BASES), "R1"
     ).count(" | ")
@@ -1521,10 +1561,10 @@ def test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and
     ]
     rendered = render_report(fixture_report(analysis)._replace(inventories=("tests",)), KEY_BASES)
     assert (
-        f"| suite.case2 (validatedBy, inventoried, failed at {NUMBERED}commit/c1)<br>"
-        f"[test:suite.case9]({nine}) (validatedBy, not inventoried, no result)<br>"
-        f"[test:suite.case10]({ten}) (validatedBy, not inventoried, "
-        f"passed at {NUMBERED}commit/c1) |"
+        f"| suite.case2 (validatedBy, inventoried, failed at [c1](<{NUMBERED}commit/c1>))<br>"
+        f"[test:suite.case9](<{nine}>) (validatedBy, not inventoried, no result)<br>"
+        f"[test:suite.case10](<{ten}>) (validatedBy, not inventoried, "
+        f"passed at [c1](<{NUMBERED}commit/c1>)) |"
     ) in matrix_line(rendered, "R1")
     (kind,) = TEST_GAP_KINDS
     assert (
@@ -1577,15 +1617,15 @@ def test_one_report_states_issue_state_and_test_results_without_a_network_reques
     lines = capsys.readouterr().out.splitlines()
     assert lines[2].endswith("Source holons: inventory, issues-main.")
     assert lines[3] == (
-        f"Issue state as synchronized at `{SYNCHRONIZED_AT}` (source holon issues-main)."
+        f"Issue state as synchronized at {SYNCHRONIZED_AT} (source holon issues-main)."
     )
     assert NOT_COMPUTED not in lines
     first = matrix_line("\n".join(lines), "GAP-1")
-    assert f"| [issue:1]({ISSUE}1) (trackedBy, open) |" in first
-    assert f"| pump.test_mass (validatedBy, inventoried, {SECOND_RUN}) |" in first
+    assert f"| [issue:1](<{ISSUE}1>) (trackedBy, open) |" in first
+    assert f"| pump.test_mass (validatedBy, inventoried, {SECOND_RUN_LINK}) |" in first
     assert (
-        f"| [issue:6]({ISSUE}6) (trackedBy, closed: completed) | none | "
-        f"[{TEST_FLOW_KEY}]({TEST_FLOW}) (validatedBy, not inventoried, no result) |"
+        f"| [issue:6](<{ISSUE}6>) (trackedBy, closed: completed) | none | "
+        f"[{TEST_FLOW_KEY}](<{TEST_FLOW}>) (validatedBy, not inventoried, no result) |"
     ) in matrix_line("\n".join(lines), "GAP-6")
     expected = {
         kind.title: next(iter(FIXTURE_ISSUE_GAPS[kind.name])).replace(ISSUE, "issue:")
@@ -1630,12 +1670,13 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
     )
     other = fixture_report(analyze(after, KEY_BASES, **state, results=after_results))
     comparison = compare(base, other)
-    rendered = render_comparison(comparison).splitlines()
+    rendered = render_comparison(comparison, KEY_BASES).splitlines()
     assert (
         "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
         "-issue:9 (trackedBy, open)<br>"
-        f"Tests: +suite.case10 (validatedBy, inventoried, passed at {NUMBERED}commit/c2), "
-        f"-test:suite.case10 (validatedBy, not inventoried, failed at {NUMBERED}commit/c1) |"
+        f"Tests: +suite.case10 (validatedBy, inventoried, passed at [c2](<{NUMBERED}commit/c2>)), "
+        "-test:suite.case10 (validatedBy, not inventoried, "
+        f"failed at [c1](<{NUMBERED}commit/c1>)) |"
     ) in rendered
     (kind,) = TEST_GAP_KINDS
     assert f"| closed | {kind.title} | R1 validated by test:suite.case10 |" in rendered
@@ -1647,3 +1688,83 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
         "iri": str(numbered_test("suite.case10")),
         "label": "test:suite.case10",
     }
+
+
+def numbered_commit(identifier):
+    return KEY_BASES["commit"] + escape_name(identifier)
+
+
+@pytest.mark.parametrize(
+    ("identifiers", "labels"),
+    [
+        (["0123456789abcdef"], ["0123456"]),
+        (["0123456789abcdef", "0123456fedcba987"], ["01234567", "0123456f"]),
+        (["0123456789", "01234567"], ["012345678", "01234567"]),
+        (["0123456789abcdef", "fedcba9876543210"], ["0123456", "fedcba9"]),
+        (["012345"], ["012345"]),
+        (["0123456789ABCDEF"], ["0123456789ABCDEF"]),
+        (["g123456789"], ["g123456789"]),
+        (["c1"], ["c1"]),
+    ],
+)
+def test_a_results_commit_is_labeled_by_its_short_hash_lengthened_until_two_labels_differ(
+    identifiers, labels
+):
+    graph = validated_graph(*(f"suite.case{index}" for index in range(len(identifiers))))
+    results = Graph()
+    for index, identifier in enumerate(identifiers):
+        result = URIRef(f"{numbered_test(f'suite.case{index}')}/result/{index}")
+        results.add((result, TEST.resultOf, numbered_test(f"suite.case{index}")))
+        results.add((result, TEST.outcome, Literal("passed")))
+        results.add((result, TEST.ranAt, URIRef(numbered_commit(identifier))))
+    (row,) = analyze(graph, KEY_BASES, results=results).rows
+    commits = report.result_commits([row])
+    assert report.commit_labels(commits, KEY_BASES) == {
+        numbered_commit(identifier): label
+        for identifier, label in zip(identifiers, labels, strict=True)
+    }
+    assert report.commit_labels(commits, {}) == {commit: commit for commit in commits}
+    rendered = render_report(fixture_report(analyze(graph, KEY_BASES, results=results)), KEY_BASES)
+    for identifier, label in zip(identifiers, labels, strict=True):
+        assert f"passed at [{label}](<{numbered_commit(identifier)}>)" in rendered
+
+
+@pytest.mark.parametrize(
+    ("commit", "written"),
+    [
+        (
+            numbered_commit("a](javascript:alert(1))"),
+            "[a&#93;(javascript:alert(1))]"
+            "(<https://example.org/numbered/commit/a%5D%28javascript%3Aalert%281%29%29>)",
+        ),
+        (
+            numbered_commit("<b>[c]"),
+            "[&#60;b&#62;&#91;c&#93;](<https://example.org/numbered/commit/%3Cb%3E%5Bc%5D>)",
+        ),
+        (numbered_commit("x)y(z"), "[x)y(z](<https://example.org/numbered/commit/x%29y%28z>)"),
+        (numbered_commit("a" * 300), "[aaaaaaa](<https://example.org/numbered/commit/" + "a" * 300),
+        (numbered_commit("z" * 300), f"[{'z' * 300}](<https://example.org/numbered/commit/"),
+        (
+            numbered_commit(""),
+            "[https://example.org/numbered/commit/](<https://example.org/numbered/commit/>)",
+        ),
+        ("javascript:alert(1)", "passed at javascript:alert(1))"),
+        ("urn:commit:0123456789abcdef", "passed at 0123456)"),
+    ],
+)
+def test_a_results_commit_is_text_in_its_label_and_linked_only_when_it_is_an_http_iri(
+    commit, written
+):
+    bases = {**KEY_BASES, "commit": "urn:commit:"} if commit.startswith("urn:") else KEY_BASES
+    test = report.Link(
+        report.Labeled("https://example.org/numbered/test/t", "t"),
+        "tag",
+        f"passed at {commit}",
+        (report.Result("passed", commit),),
+    )
+    labels = report.commit_labels([commit], bases)
+    value = report.matrix_value(test, bases, commits=labels)
+    assert written in value
+    assert value.startswith("t (tag, passed at ")
+    assert "](javascript" not in value
+    assert "<" not in value.replace("(<", "")
