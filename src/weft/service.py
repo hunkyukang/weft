@@ -1205,6 +1205,10 @@ def working_tree_policy(
     ``policy`` is returned unchanged when it is ``None``, when it declares a
     severity for the working tree's holon, when no ref is recorded, or when it
     declares none for the current ref's holon. A restated graph is a new graph.
+
+    Raises:
+        ServiceError: ``policy`` declares more than one severity for the
+            current ref's holon and none for the working tree's.
     """
     if policy is None or not configuration.refs:
         return policy
@@ -1212,12 +1216,18 @@ def working_tree_policy(
     if (holon, CGA.untargetedTypeSeverity, None) in policy:
         return policy
     current = URIRef(version_holon(base, configuration.current_ref()))
-    declared = policy.value(current, CGA.untargetedTypeSeverity)
-    if declared is None:
+    declared = sorted(set(policy.objects(current, CGA.untargetedTypeSeverity)), key=str)
+    if not declared:
         return policy
+    if len(declared) > 1:
+        raise ServiceError(
+            f"the shapes cannot be applied to the {WORKING_TREE}: the policy declares "
+            f"{len(declared)} values of cga:untargetedTypeSeverity for {current}, the holon of "
+            f"the current ref: {', '.join(str(value) for value in declared)}"
+        )
     restated = Graph()
     restated += policy
-    restated.add((holon, CGA.untargetedTypeSeverity, declared))
+    restated.add((holon, CGA.untargetedTypeSeverity, declared[0]))
     return restated
 
 
