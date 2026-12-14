@@ -9,15 +9,22 @@ JSON. ``weft docs`` writes the documentation of one ref as Markdown pages:
 the same matrix and gap analysis, one page per package, and the PlantUML text
 of the model's views. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
 the MCP service on a project's checkout over standard input and output (decision
-0017); it needs the extra ``weft[mcp]``. ``weft check`` and ``weft validate``
-run the service's ``check`` and ``validate`` without the MCP Python SDK.
-``weft init`` writes a project's first ``weft.toml``, and ``weft library``
-finds and installs the standard library (decision 0021). Only
-``weft library install`` makes a network request.
+0017); it needs the extra ``mdd-weft[mcp]`` and makes no network request.
+``weft check`` and ``weft validate`` run the service's ``check`` and
+``validate`` without the MCP Python SDK.
+``weft init`` writes a project's first ``weft.toml``, and ``weft library`` finds
+and installs the standard library (decision 0021). ``weft sync issues`` reads the
+state of the project's issues from GitHub and writes it as a snapshot file into
+the checkout (R5.4). ``weft library install`` and ``weft sync issues`` are the
+commands that make network requests, and validation, checks, and reports make none.
 
 ``weft check`` and ``weft validate`` exit with status 0 when the model passes,
 1 when it does not, and 2 when the command cannot run. Every other command
-exits with 0 on success and 1 on failure.
+exits with 0 on success and 1 on failure. A command that cannot run writes
+one line per problem, and ``weft --traceback`` raises the exception instead,
+which exits with 1. Without ``--traceback``, while a command other than ``weft mcp``
+runs, each warning a dependency logs is written as one line on standard error,
+``weft: LEVEL from LOGGER: MESSAGE``, and no traceback is written.
 """
 
 from __future__ import annotations
@@ -25,19 +32,26 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import logging
+import os
 import re
 import sys
+import threading
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from weft import standard_library
 from weft.configuration import (
     CONFIGURATION_FILE,
+    ISSUES_ADAPTER,
     Configuration,
     ConfigurationError,
+    ModelSettings,
     RecordedRef,
     read_configuration,
 )
@@ -47,6 +61,7 @@ from weft.settings import (
     Selection,
     discover,
     initial_configuration,
+    library_configurations,
     packaged_sources,
     read_project,
 )
@@ -177,9 +192,31 @@ def add_project_options(command: argparse.ArgumentParser) -> None:
     )
 
 
+def add_sync_command(commands: Any) -> None:
+    """Add the ``sync`` subcommand to the subparsers ``commands``."""
+    syncing = commands.add_parser(
+        "sync",
+        help="write a snapshot of the project's issues into the checkout",
+        description=(
+            "Read the state of every issue and pull request of the repository on github.com "
+            'whose issues key-kind."issue".base names (https://github.com/{owner}/{name}/issues/) '
+            "from GitHub's REST API, and write it to the path of each [source.<name>] table "
+            'whose adapter is "issues" and that sets no "at". Sends the token of '
+            "$GITHUB_TOKEN or $GH_TOKEN when one is set."
+        ),
+    )
+    syncing.add_argument("system", choices=[ISSUES_ADAPTER], help="what to synchronize")
+    add_project_options(syncing)
+
+
 def parser() -> argparse.ArgumentParser:
     """Return the parser of the ``weft`` command's arguments."""
     command = argparse.ArgumentParser(prog="weft", description=__doc__.splitlines()[0])
+    command.add_argument(
+        "--traceback",
+        action="store_true",
+        help="raise the exception that stops a command, with its traceback, in place of one line",
+    )
     commands = command.add_subparsers(dest="command", required=True)
     reporting = commands.add_parser(
         "report",
@@ -217,7 +254,7 @@ def parser() -> argparse.ArgumentParser:
         help="serve the MCP service's tools over standard input and output",
         description=(
             "Serve the MCP service's capture tools, validate, and serve tools on a project's "
-            "checkout over standard input and output. Requires the extra weft[mcp]."
+            "checkout over standard input and output. Requires the extra mdd-weft[mcp]."
         ),
     )
     add_project_options(serving)
@@ -307,6 +344,7 @@ def parser() -> argparse.ArgumentParser:
             "names, or the one weft library install fills."
         ),
     )
+    add_sync_command(commands)
     return command
 
 
@@ -340,6 +378,18 @@ def selection(arguments: argparse.Namespace) -> Selection:
     """Return the model settings ``--sources`` and ``--profile`` give."""
     sources = None if arguments.sources is None else tuple(arguments.sources)
     return Selection(sources, arguments.profile)
+
+
+def escaped(text: str) -> str:
+    r"""Return ``text`` with each control character but tab written as ``\xNN``, its code
+    in two lowercase hexadecimal digits.
+    """
+    return "".join(
+        f"\\x{ord(character):02x}"
+        if character != "\t" and unicodedata.category(character) == "Cc"
+        else character
+        for character in text
+    )
 
 
 class Derived(NamedTuple):
@@ -424,8 +474,11 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
         if isinstance(source.graph, SourceGraph):
             for unresolved in source.graph.unresolved:
                 print(
-                    f"weft: {source.configured.name}: the key {unresolved.key!r} of "
-                    f"{unresolved.record} names {len(unresolved.matches)} elements and links none",
+                    escaped(
+                        f"weft: {source.configured.name}: the key {unresolved.key!r} of "
+                        f"{unresolved.record} names {len(unresolved.matches)} elements and "
+                        "links none"
+                    ),
                     file=sys.stderr,
                 )
     dataset = build_holons(configuration, versions, sources)
@@ -452,17 +505,18 @@ def run_report(arguments: argparse.Namespace) -> str:
     ref = recorded(configuration, arguments.ref)
     base_ref = None if arguments.compare is None else recorded(configuration, arguments.compare)
     base = configuration.project_base()
-    rendered = report(dataset, base, ref)
+    keys = configuration.key_bases
+    rendered = report(dataset, base, ref, keys)
     if base_ref is None:
         if arguments.json:
             return json.dumps({"report": as_data(rendered)}, indent=2)
-        return render_report(rendered)
-    comparison = compare(report(dataset, base, base_ref), rendered)
+        return render_report(rendered, keys)
+    comparison = compare(report(dataset, base, base_ref, keys), rendered)
     if arguments.json:
         return json.dumps(
             {"report": as_data(rendered), "comparison": as_data(comparison)}, indent=2
         )
-    return render_report(rendered) + "\n" + render_comparison(comparison)
+    return render_report(rendered, keys) + "\n" + render_comparison(comparison)
 
 
 def run_docs(arguments: argparse.Namespace) -> str:
@@ -508,8 +562,9 @@ def run_docs(arguments: argparse.Namespace) -> str:
         derived.library,
         packaged_sources(model),
     )
-    rendered = report(derived.dataset, configuration.project_base(), ref)
-    written = write_pages(pages(rendered, version, views), arguments.output)
+    keys = configuration.key_bases
+    rendered = report(derived.dataset, configuration.project_base(), ref, keys)
+    written = write_pages(pages(rendered, version, views, keys), arguments.output)
     return f"wrote {len(written)} pages of {ref.full_name} to {arguments.output.as_posix()}"
 
 
@@ -541,7 +596,7 @@ def run_mcp(arguments: argparse.Namespace) -> str:
             tree.
     """
     if importlib.util.find_spec("mcp") is None:
-        raise CommandError("weft mcp needs the MCP Python SDK; install the extra weft[mcp]")
+        raise CommandError("weft mcp needs the MCP Python SDK; install the extra mdd-weft[mcp]")
     from weft.service import Project, serve
 
     checks = Preconditions()
@@ -597,7 +652,7 @@ def served_project(arguments: argparse.Namespace) -> Project:
 def note_untracked(untracked: Sequence[str]) -> None:
     """Write to standard error each source git does not track, which the command did not read."""
     for path in untracked:
-        print(f"weft: {path} is not tracked by git and was not read", file=sys.stderr)
+        print(escaped(f"weft: {path} is not tracked by git and was not read"), file=sys.stderr)
 
 
 def render_check(checked: CheckOutput) -> str:
@@ -610,11 +665,21 @@ def render_check(checked: CheckOutput) -> str:
     )
 
 
+COMMAND_THREADS: dict[int, list[str]] = {}
+
+
+def warnings_written() -> list[str]:
+    """Return the lines :func:`write_warning` wrote for the calling thread's command, in the
+    order written, and an empty list outside :func:`records_as_lines`.
+    """
+    return list(COMMAND_THREADS.get(threading.get_ident(), []))
+
+
 def run_check(arguments: argparse.Namespace) -> Outcome:
     """Return the output and the exit status of ``weft check``.
 
     The check is the one the MCP service's ``check`` tool runs
-    (``weft.service.check``). The status is 0 when it passes and 1 when it
+    (``weft.service.checking``). The status is 0 when it passes and 1 when it
     finds anything, in a source the paths select or in another. When every
     finding is in another source, a line on standard error names those sources.
 
@@ -624,18 +689,19 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
         OSError: A source or the configuration cannot be read.
         sysmlv2.Error: The standard library cannot be loaded.
     """
-    from weft.service import check
+    from weft.service import checking
 
-    project = served_project(arguments)
-    checked = check(project, arguments.paths or None)
+    checked, elsewhere = checking(served_project(arguments), arguments.paths or None)
     status = 0 if checked["passed"] else FOUND
     if arguments.json:
-        return Outcome(json.dumps(checked, indent=2), status)
+        return Outcome(json.dumps({**checked, "warnings": warnings_written()}, indent=2), status)
     note_untracked(checked["untracked"])
     if not checked["passed"] and not checked["findings"]:
-        elsewhere = sorted({finding["span"]["path"] for finding in check(project)["findings"]})
         named = f": {', '.join(elsewhere)}" if elsewhere else ""
-        print(f"weft: the findings are in sources outside the paths given{named}", file=sys.stderr)
+        print(
+            escaped(f"weft: the findings are in sources outside the paths given{named}"),
+            file=sys.stderr,
+        )
     return Outcome(render_check(checked), status)
 
 
@@ -645,8 +711,10 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     The first line names what was validated and whether it passed. The
     results follow by severity, each with its focus element by the name
     ``weft.service.element_label`` gives, its message, and its shape when the
-    shape has an IRI. The Info results follow as holonic words them, and the
-    last line counts the typed nodes no shape targets.
+    shape has an IRI. The Info results follow as holonic words them. When a
+    typed node is the target of no shape, a last line counts those nodes.
+    When the shapes hold an ``sh:rule`` value, the second line counts those
+    values, none of which ran, and names the shapes that declare them.
     """
     from weft.service import SEVERITIES, WORKING_TREE, element_label
 
@@ -656,6 +724,11 @@ def render_validation(validated: Validation, ref: str | None) -> str:
         f"{subject}: {'passed' if output['passed'] else 'failed'} "
         f"(health {output['health']}, conforms {str(output['conforms']).lower()})"
     ]
+    rules = validated.rules_not_run
+    if rules["count"]:
+        declared = f", declared by {', '.join(rules['shapes'])}" if rules["shapes"] else ""
+        values = "value" if rules["count"] == 1 else "values"
+        lines.append(f"SHACL rules not run: {rules['count']} sh:rule {values}{declared}")
     for severity in SEVERITIES:
         results = [result for result in output["results"] if result["severity"] == severity]
         if results:
@@ -685,7 +758,8 @@ def run_validate(arguments: argparse.Namespace) -> Outcome:
 
     The validation is the one the MCP service's ``validate`` tool runs
     (``weft.service.validation``). The status is 0 when it passes and 1 when
-    a result or the untargeted nodes are at Violation.
+    a result or the untargeted nodes are at Violation. The JSON is the tool's
+    output with the key ``rules_not_run`` added.
 
     Raises:
         CommandError: As :func:`served_project` states.
@@ -699,7 +773,12 @@ def run_validate(arguments: argparse.Namespace) -> Outcome:
     validated = validation(served_project(arguments), arguments.ref)
     status = 0 if validated.output["passed"] else FOUND
     if arguments.json:
-        return Outcome(json.dumps(validated.output, indent=2), status)
+        written = {
+            **validated.output,
+            "rules_not_run": validated.rules_not_run,
+            "warnings": warnings_written(),
+        }
+        return Outcome(json.dumps(written, indent=2), status)
     note_untracked(validated.output["untracked"])
     return Outcome(render_validation(validated, arguments.ref), status)
 
@@ -736,8 +815,13 @@ def current_branch(directory: Path) -> str:
         ) from error
 
 
-SCP_LIKE_REMOTE = re.compile(r"(?P<host>[^/:@\s]+@[^/:\s]+):(?P<path>[^/\s][^\s]*)")
-"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI."""
+SCP_LIKE_REMOTE = re.compile(
+    r"(?P<host>[^/:@\s]+@(?:\[[^\]\s]+\]|[^/:\[\s]+)):(?P<absolute>/)?(?P<path>[^/\s]\S*)"
+)
+"""A remote in the form ``user@host:path``, which git reads as SSH and which is no IRI.
+
+git reads a ``path`` that starts with neither ``/`` nor ``~`` from the remote
+user's home directory."""
 
 
 def run_init(arguments: argparse.Namespace) -> str:
@@ -759,7 +843,8 @@ def run_init(arguments: argparse.Namespace) -> str:
     repository = arguments.repository
     remote = SCP_LIKE_REMOTE.fullmatch(repository)
     if remote is not None:
-        repository = f"ssh://{remote['host']}/{remote['path']}"
+        home = "" if remote["absolute"] or remote["path"].startswith("~") else "~/"
+        repository = f"ssh://{remote['host'].replace('%', '%25')}/{home}{remote['path']}"
         checks.problems.append(
             f"--repository {arguments.repository} is git's short form of an SSH remote and "
             f"not an IRI; give {repository} or the https:// form"
@@ -799,6 +884,80 @@ def run_library(arguments: argparse.Namespace) -> str:
     return str(standard_library.resolve())
 
 
+def run_sync(arguments: argparse.Namespace) -> str:
+    """Write the issue snapshot of ``weft sync issues``, and return what was written.
+
+    The snapshot goes to the path, from the top level of the repository, of
+    each ``[source.<name>]`` table of the project's configuration whose
+    adapter is ``issues`` and that names no ``at`` commit. The configuration
+    and the root are found as for ``weft report``, and the configuration is
+    combined with the profile's when ``--profile``, or else the ``[model]``
+    table's ``profile`` key, states that the model uses it. A file that cannot
+    be written whole keeps its earlier content.
+
+    Raises:
+        CommandError: The root is not in a git working tree, or no such
+            table names a path.
+        weft.configuration.ConfigurationError: No configuration file is
+            found, the configuration is invalid, sets no ``issue`` key-kind
+            base, or pairs two issue snapshots with one ref, which
+            ``weft.holons.configured_sources`` refuses.
+        weft.issues.SyncError: The ``issue`` key-kind base names no repository
+            on github.com, or GitHub cannot be read.
+        OSError: A configuration file cannot be read, or a snapshot cannot be written.
+    """
+    from weft import issues
+    from weft.adapters import ISSUE_KIND
+    from weft.holons import refuse_two_issue_snapshots
+
+    located = locate(arguments)
+    file = located.configuration_file
+    stated = read_configuration(file).model or ModelSettings()
+    uses_profile = stated.profile if arguments.profile is None else arguments.profile
+    configuration = read_configuration(
+        file, *library_configurations(ModelSettings(profile=uses_profile))
+    )
+    paths = sorted(
+        {
+            source.path
+            for source in configuration.sources
+            if source.adapter == ISSUES_ADAPTER and source.at is None
+        }
+    )
+    if not paths:
+        raise CommandError(
+            f"{file} names no snapshot to write: no [source.<name>] table "
+            f'has adapter = "{ISSUES_ADAPTER}" and no "at"'
+        )
+    refuse_two_issue_snapshots(
+        (source, ref)
+        for source in configuration.sources
+        if (ref := configuration.recorded_ref(source)) is not None
+    )
+    try:
+        top = top_level(located.root)
+    except RefError as error:
+        raise CommandError(str(error)) from error
+    issue_base = configuration.key_base(ISSUE_KIND)
+    repository, _ = issues.repository(issue_base)
+    found = issues.read_issues(issue_base, issues.token(os.environ))
+    synchronized_at = issues.snapshot_time(datetime.now(UTC))
+    snapshot = issues.render_snapshot(found, synchronized_at, issue_base)
+    for path in paths:
+        target = top.joinpath(*path.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f".{target.name}.partial")
+        try:
+            partial.write_text(snapshot, encoding="utf-8", newline="")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+    return (
+        f"Wrote the state of {len(found)} issues of {repository} at {synchronized_at} "
+        f"to {', '.join(paths)}"
+    )
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
     "report": run_report,
     "docs": run_docs,
@@ -807,6 +966,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
     "validate": run_validate,
     "init": run_init,
     "library": run_library,
+    "sync": run_sync,
 }
 """The function that runs each subcommand and returns its output, with its exit
 status when that is not 0."""
@@ -841,36 +1001,165 @@ def unnamed_failure(error: Exception) -> str:
     return f"{type(error).__name__}: {error}"
 
 
+def problems_of(error: Exception) -> Sequence[str]:
+    """Return the problems :func:`main` writes for an exception a subcommand raises."""
+    if isinstance(error, OSError):
+        return [f"{error.filename}: {error.strerror}" if error.filename else str(error)]
+    if isinstance(error, CommandError | ConfigurationError):
+        return error.problems
+    if isinstance(error, reported_failures()):
+        return [str(error)]
+    return [unnamed_failure(error)]
+
+
+REPLACED: dict[str, Any] = globals().get("REPLACED", {})
+REPLACING = threading.Lock()
+
+
+def warning_line(level: str, origin: str, message: str) -> str:
+    """Return the line a command writes for a warning: ``weft: LEVEL from ORIGIN: MESSAGE``.
+
+    ``level`` is lowercased, the lines of ``message`` are joined by one space,
+    and the control characters left are :func:`escaped`.
+    """
+    folded = " ".join(line.strip() for line in message.splitlines() if line.strip())
+    return escaped(f"weft: {level.lower()} from {origin}: {folded}")
+
+
+def write_warning(line: str) -> None:
+    """Write ``line`` to standard error and add it to the calling thread's
+    :func:`warnings_written`, unless the thread's command wrote it already.
+
+    Nothing is written when standard error is closed or a write fails, and a
+    character the stream cannot encode is written as a backslash escape.
+    """
+    written = COMMAND_THREADS[threading.get_ident()]
+    if line in written:
+        return
+    written.append(line)
+    if sys.stderr is None:
+        return
+    try:
+        print(line, file=sys.stderr)
+    except UnicodeEncodeError:
+        with suppress(Exception):
+            print(line.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
+    except Exception:
+        pass
+
+
+def handle_as_line(logger: logging.Logger, record: logging.LogRecord) -> None:
+    """Stand in for :meth:`logging.Logger.callHandlers`.
+
+    On a thread in :data:`COMMAND_THREADS`, no handler receives ``record``. A
+    record at WARNING or above, of a logger outside ``weft``, is written as
+    one :func:`warning_line` naming the logger. On any other thread the
+    replaced method handles the record.
+    """
+    if threading.get_ident() not in COMMAND_THREADS:
+        REPLACED["callHandlers"](logger, record)
+        return
+    if record.levelno < logging.WARNING or record.name.split(".")[0] == "weft":
+        return
+    try:
+        message = record.getMessage()
+    except Exception:
+        message = str(record.msg)
+    write_warning(warning_line(record.levelname, record.name, message))
+
+
+@contextmanager
+def records_as_lines(command: str) -> Iterator[None]:
+    """Write each log record of the calling thread at WARNING or above as one line on
+    standard error while ``command`` runs, unless it is ``mcp``.
+
+    A record becomes ``weft: LEVEL from LOGGER: MESSAGE``, without its traceback
+    (:func:`handle_as_line`), and a command writes the same line once. No log
+    handler receives a record of the calling thread, and records below WARNING and
+    the records of Weft's own loggers are dropped. Other threads' records are
+    handled as before, and Python warnings are left to :mod:`warnings`.
+
+    The first call replaces :meth:`logging.Logger.callHandlers` with
+    :func:`handle_as_line` for the life of the process, a reload of
+    :mod:`weft.cli` included, and a later call puts it back only where the
+    method is the original again. No logger, handler, level, filter, or
+    :func:`logging.disable` threshold is changed.
+    """
+    if command == "mcp":
+        yield
+        return
+    thread = threading.get_ident()
+    with REPLACING:
+        REPLACED.setdefault("callHandlers", logging.Logger.callHandlers)
+        if logging.Logger.callHandlers is REPLACED["callHandlers"]:
+            setattr(logging.Logger, "callHandlers", handle_as_line)
+        entered = thread not in COMMAND_THREADS
+        if entered:
+            COMMAND_THREADS[thread] = []
+    try:
+        yield
+    finally:
+        if entered:
+            with REPLACING:
+                del COMMAND_THREADS[thread]
+
+
+def written(output: str) -> bool:
+    """Write ``output`` to standard output, and return whether it was written.
+
+    When the process has no standard output, a line on standard error says so.
+    When a write fails, the stream is pointed at the null device, so that the
+    interpreter's flush at exit raises nothing, and a line on standard error
+    gives the error, unless the error is that the reader closed the stream.
+    """
+    if sys.stdout is None:
+        print("weft: standard output is closed", file=sys.stderr)
+        return False
+    try:
+        sys.stdout.write(output if output.endswith("\n") else output + "\n")
+        sys.stdout.flush()
+    except OSError as error:
+        if not isinstance(error, BrokenPipeError):
+            print(escaped(f"weft: standard output: {error.strerror or error}"), file=sys.stderr)
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return False
+    return True
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``weft`` command.
 
     Returns:
         The status the subcommand's outcome gives, 0 otherwise; and when the
-        subcommand cannot run, whatever exception it raises, its status in
-        :data:`FAILURE`, or 1. The error is written to standard error, one
-        line per problem, and no traceback is written.
+        subcommand cannot run, whatever exception it raises, or its output
+        cannot be written to standard output, its status in :data:`FAILURE`,
+        or 1. The error is written to standard error, one line per problem,
+        except that a reader closing standard output is not reported. While a
+        subcommand other than ``mcp`` runs, each log record of its thread at
+        WARNING or above is one line (:func:`records_as_lines`), so standard
+        error holds those lines, the lines the subcommand writes itself, and
+        no traceback.
+
+    Raises:
+        Exception: With ``--traceback``, the exception that stops the
+            subcommand; log records are handled as configured.
     """
     arguments = parser().parse_args(argv)
-    try:
+    failure = FAILURE.get(arguments.command, 1)
+    if arguments.traceback:
         ran = COMMANDS[arguments.command](arguments)
-    except OSError as error:
-        described = f"{error.filename}: {error.strerror}" if error.filename else str(error)
-        problems: Sequence[str] = [described]
-    except (CommandError, ConfigurationError) as error:
-        problems = error.problems
-    except reported_failures() as error:
-        problems = [str(error)]
-    except Exception as error:
-        problems = [unnamed_failure(error)]
     else:
-        outcome = Outcome(ran) if isinstance(ran, str) else ran
-        if outcome.output:
-            output = outcome.output
-            sys.stdout.write(output if output.endswith("\n") else output + "\n")
-        return outcome.status
-    for problem in problems:
-        print(f"weft: {one_line(problem)}", file=sys.stderr)
-    return FAILURE.get(arguments.command, 1)
+        try:
+            with records_as_lines(arguments.command):
+                ran = COMMANDS[arguments.command](arguments)
+        except Exception as error:
+            for problem in problems_of(error):
+                print(escaped(f"weft: {one_line(problem)}"), file=sys.stderr)
+            return failure
+    outcome = Outcome(ran) if isinstance(ran, str) else ran
+    if outcome.output and not written(outcome.output):
+        return failure
+    return outcome.status
 
 
 if __name__ == "__main__":

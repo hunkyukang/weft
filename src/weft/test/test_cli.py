@@ -1,18 +1,24 @@
 """The ``weft`` command on a project that states its own settings (decision 0021;
 docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
+import io
 import json
+import logging
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
+import threading
+from pathlib import Path
+from unittest import mock
 
 import pytest
 
-from weft import standard_library
-from weft.cli import main, parser
+from weft import cli, standard_library
+from weft.cli import main, parser, records_as_lines
 from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
 from weft.test._checkout import ROOT, needs_checkout
@@ -165,14 +171,25 @@ def test_init_reports_every_value_it_refuses(project, capsys):
     assert "model.sources must be a /-separated pattern" in found[4]
 
 
-def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys):
-    assert main(["init", "--base", BASE, "--repository", "git@github.com:o/r.git"]) == 1
+@pytest.mark.parametrize(
+    ("remote", "iri"),
+    [
+        ("git@github.com:o/r.git", "ssh://git@github.com/~/o/r.git"),
+        ("git@[::1]:o/r.git", "ssh://git@[::1]/~/o/r.git"),
+        ("git@host:/srv/r.git", "ssh://git@host/srv/r.git"),
+        ("git@host:~/r.git", "ssh://git@host/~/r.git"),
+        ("git@host:~other/r.git", "ssh://git@host/~other/r.git"),
+        ("git@[fe80::1%eth0]:/srv/r.git", "ssh://git@[fe80::1%25eth0]/srv/r.git"),
+    ],
+)
+def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys, remote, iri):
+    assert main(["init", "--base", BASE, "--repository", remote]) == 1
     assert errors(capsys) == [
-        "weft: --repository git@github.com:o/r.git is git's short form of an SSH remote and "
-        "not an IRI; give ssh://git@github.com/o/r.git or the https:// form"
+        f"weft: --repository {remote} is git's short form of an SSH remote and "
+        f"not an IRI; give {iri} or the https:// form"
     ]
     assert not (project / "weft.toml").exists()
-    assert main(["init", "--base", BASE, "--repository", "ssh://git@github.com/o/r.git"]) == 0
+    assert main(["init", "--base", BASE, "--repository", iri]) == 0
 
 
 def test_init_in_a_bare_repository_does_not_name_git_init(tmp_path, monkeypatch, capsys):
@@ -342,6 +359,19 @@ ex:RationaleShape a sh:NodeShape ;
         sh:message "A requirement is not named rationale." ;
     ] .
 """
+RULE_POLICY = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+
+ex:MarkedShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate ex:marked ;
+        sh:object true ;
+    ] .
+"""
 BLOCKED_SDK = """
 import sys
 
@@ -400,6 +430,7 @@ def test_check_writes_the_tools_output_as_json(configured, library, capsys):
     git(configured, "add", "-A")
     assert main(["check", "--json"]) == 1
     written = json.loads(capsys.readouterr().out)
+    assert written.pop("warnings") == []
     assert written == check(served(configured, library))
     assert written["passed"] is False and len(written["findings"]) == 1
 
@@ -516,9 +547,38 @@ def test_validate_writes_the_tools_output_as_json(configured, library, capsys):
     with_policy(configured)
     assert main(["validate", "--json"]) == 1
     written = json.loads(capsys.readouterr().out)
+    assert written.pop("rules_not_run") == {"count": 0, "shapes": []}
+    assert written.pop("warnings") == []
     assert written == validate(served(configured, library))
     assert written["passed"] is False
     assert [result["severity"] for result in written["results"]][0] == "Violation"
+
+
+def test_validate_counts_the_rules_of_the_shapes_it_does_not_run(configured, capsys):
+    with_policy(configured)
+    (configured / "policy" / "rules.ttl").write_text(RULE_POLICY, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["validate"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[1] == (
+        "SHACL rules not run: 1 sh:rule value, "
+        "declared by https://example.org/weft/cli-test/policy#MarkedShape"
+    )
+    (warned,) = captured.err.splitlines()
+    assert warned.startswith("weft: warning from holonic.")
+    assert main(["validate", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["rules_not_run"] == {
+        "count": 1,
+        "shapes": ["https://example.org/weft/cli-test/policy#MarkedShape"],
+    }
+
+
+def test_validate_writes_no_rules_line_for_shapes_without_a_rule(configured, capsys):
+    with_policy(configured)
+    assert main(["validate"]) == 1
+    assert not any(
+        line.startswith("SHACL rules not run") for line in capsys.readouterr().out.splitlines()
+    )
 
 
 def test_validate_reads_a_recorded_ref_at_its_commit(configured, capsys):
@@ -534,6 +594,19 @@ def test_validate_reads_a_recorded_ref_at_its_commit(configured, capsys):
     assert (written["commit"], written["configured_at"]) == (head, head)
     assert written["holon"] == f"{BASE}holon/branch/main"
     assert main(["validate"]) == 1
+
+
+def test_check_and_validate_make_no_network_request(configured, monkeypatch, capsys):
+    commit(configured)
+
+    def refused(*arguments, **keywords):
+        raise AssertionError("the command made a network request")
+
+    monkeypatch.setattr(socket, "socket", refused)
+    assert main(["check"]) == 0
+    assert main(["validate"]) == 0
+    assert main(["validate", "main"]) == 0
+    assert capsys.readouterr().err == ""
 
 
 def test_validate_names_a_focus_element_without_a_short_name_by_its_qualified_name(
@@ -562,7 +635,8 @@ def test_validate_exits_with_2_when_it_cannot_run(configured, capsys):
 def test_the_other_commands_still_exit_with_1_when_they_cannot_run(configured, capsys):
     assert main(["report", "v9"]) == 1
     assert main(INIT) == 1
-    capsys.readouterr()
+    assert main(["sync", "issues"]) == 1
+    assert errors(capsys)[-1].endswith('has adapter = "issues" and no "at"')
 
 
 @pytest.mark.parametrize("command", ["check", "validate"])
@@ -591,13 +665,15 @@ from weft.cli import main
 
 sys.exit(main(sys.argv[1:]))
 """
-CANNOT_RUN = [(["check"], 2), (["validate"], 2), (["report", "main"], 1)]
+CANNOT_RUN = [(["check"], 2), (["validate"], 2), (["report", "main"], 1), (["mcp"], 1)]
 
 
 @pytest.mark.parametrize(("command", "status"), CANNOT_RUN)
 def test_a_command_without_the_bindings_writes_one_line_and_no_traceback(
     configured, command, status
 ):
+    if command == ["mcp"]:
+        pytest.importorskip("mcp")
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     completed = subprocess.run(
         [sys.executable, "-c", BLOCKED_BINDINGS, *command],
@@ -615,7 +691,7 @@ def test_a_command_without_the_bindings_writes_one_line_and_no_traceback(
 @pytest.mark.parametrize(
     ("command", "status", "function"),
     [
-        (["check"], 2, "weft.service.check"),
+        (["check"], 2, "weft.service.checking"),
         (["validate"], 2, "weft.service.validation"),
         (["report", "main"], 1, "weft.versions.derive_refs"),
     ],
@@ -631,6 +707,540 @@ def test_an_exception_main_does_not_name_writes_one_line_and_no_traceback(
     captured = capsys.readouterr()
     assert captured.err == "weft: RuntimeError: the first line (and 1 more)\n"
     assert captured.out == ""
+
+
+UNPARSED_POLICY = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+
+<https://example.org/weft/cli-test/policy#Unparsed> a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:sparql [ sh:select "SELECT $this WHERE { nonsense" ] .
+"""
+RUN_MAIN = "import sys; from weft.cli import main; sys.exit(main(sys.argv[1:]))"
+
+
+def run_main(directory, *arguments, **options):
+    """Run ``weft`` in a process of its own, where no test fixture handles its log records."""
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **options}
+    return subprocess.Popen(
+        [sys.executable, "-c", RUN_MAIN, *arguments], cwd=directory, env=environment, **streams
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "subject"),
+    [
+        (["validate"], "the working tree"),
+        (["validate", "--json"], "the working tree"),
+        (["validate", "main"], "refs/heads/main"),
+    ],
+)
+def test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied(
+    configured, arguments, subject
+):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(UNPARSED_POLICY, encoding="utf-8")
+    commit(configured)
+    output, error = run_main(configured, *arguments).communicate()
+    (line,) = error.decode().splitlines()
+    assert line.startswith(f"weft: the shapes cannot be applied to {subject}: ")
+    assert output == b""
+    raised = run_main(configured, "--traceback", *arguments)
+    output, error = raised.communicate()
+    assert raised.returncode == 1
+    assert "Traceback (most recent call last):" in error.decode()
+    assert "ServiceError: the shapes cannot be applied" in error.decode()
+
+
+def test_the_traceback_option_raises_what_stops_a_command(configured, monkeypatch):
+    def fail(*arguments):
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr("weft.service.checking", fail)
+    with pytest.raises(RuntimeError, match="stopped"):
+        main(["--traceback", "check"])
+    assert main(["check"]) == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a closed pipe is no BrokenPipeError there")
+@pytest.mark.parametrize(
+    ("arguments", "status"), [(["validate"], 2), (["check"], 2), (["library", "path"], 1)]
+)
+def test_a_closed_standard_output_gives_the_cannot_run_status_and_no_traceback(
+    configured, arguments, status
+):
+    if arguments == ["check"]:
+        (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    with_policy(configured)
+    running = run_main(configured, *arguments)
+    running.stdout.close()
+    error = running.stderr.read()
+    assert (running.wait(), error) == (status, b"")
+
+
+POLICY_PREFIXES = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+"""
+INVALID_LITERALS = (
+    "ex:Counted a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    '    sh:property [ sh:path tk:declaredName ; sh:minCount "x"^^xsd:integer ;\n'
+    '        sh:maxCount "2023-13-45"^^xsd:date ] .\n'
+)
+STRING_COUNT = (
+    "ex:Counted a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    '    sh:property [ sh:path tk:declaredName ; sh:maxCount "2"^^xsd:string ] .\n'
+)
+INVALID_COMMENT = (
+    'ex:Commented a sh:NodeShape ; rdfs:comment "x"^^xsd:integer ;\n'
+    "    sh:targetClass sysml:RequirementUsage ;\n"
+    "    sh:property [ sh:path tk:declaredName ; sh:maxCount 1 ] .\n"
+)
+UNLOADED = (
+    "ex:Unloaded a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    "    sh:qualifiedValueShape [ sh:class ex:Nothing ] ; sh:qualifiedMinCount 1 ;\n"
+    "    sh:severity sh:Violation .\n"
+)
+UNLOADED_LINE = (
+    "weft: warning from pyshacl-validate: ConstraintLoadWarning: "
+    "QualifiedValueShapeConstraintComponent can only be present on a PropertyShape, not a "
+    "NodeShape. For reference, see https://www.w3.org/TR/shacl/#QualifiedValueShapeConstraintComponent"
+)
+INVALID_COMMENT_LINE = (
+    "weft: warning from rdflib.term: Failed to convert Literal lexical form to value. "
+    "Datatype=http://www.w3.org/2001/XMLSchema#integer, Converter=<class 'int'>"
+)
+STRING_COUNT_REFUSAL = (
+    "weft: error from pyshacl-validate: ConstraintLoadError: MaxCountConstraintComponent "
+    "sh:maxCount must be a literal with datatype xsd:integer. "
+    "For reference, see https://www.w3.org/TR/shacl/#MaxCountConstraintComponent"
+)
+STRING_COUNT_LINE = (
+    "the shapes cannot be applied to {}: ConstraintLoadError: MaxCountConstraintComponent "
+    "sh:maxCount must be a literal with datatype xsd:integer. (and 1 more)"
+)
+DEPENDENCY_LINE = re.compile(r"weft: (warning|error|critical) from [^\s:]+: \S.*")
+VALIDATIONS = [
+    (["validate"], "the working tree"),
+    (["validate", "--json"], "the working tree"),
+    (["validate", "main"], "refs/heads/main"),
+]
+
+
+def committed_policy(directory, shape):
+    with_policy(directory)
+    (directory / "policy" / "project.ttl").write_text(POLICY_PREFIXES + shape, encoding="utf-8")
+    commit(directory)
+
+
+@pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
+def test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record(
+    configured, arguments, subject
+):
+    committed_policy(configured, INVALID_LITERALS)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    *warned, line = error.decode().splitlines()
+    assert all(DEPENDENCY_LINE.fullmatch(warning) for warning in warned)
+    assert warned[0].startswith(
+        "weft: warning from rdflib.term: Failed to convert Literal lexical form to value. "
+    )
+    assert line.startswith(f"weft: the shapes cannot be applied to {subject}: ")
+    assert (running.returncode, output) == (2, b"")
+
+
+@pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
+def test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record(
+    configured, arguments, subject
+):
+    committed_policy(configured, STRING_COUNT)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert error.decode().splitlines() == [
+        STRING_COUNT_REFUSAL,
+        f"weft: {STRING_COUNT_LINE.format(subject)}",
+    ]
+    assert (running.returncode, output) == (2, b"")
+
+
+@pytest.mark.parametrize(
+    "arguments", [["validate"], ["validate", "--json"], ["validate", "main"], ["report", "main"]]
+)
+def test_a_run_that_completes_writes_a_dependency_warning_as_one_line(configured, arguments):
+    committed_policy(configured, INVALID_COMMENT)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert (running.returncode, error.decode().splitlines()) == (0, [INVALID_COMMENT_LINE])
+    assert output
+    traced = run_main(configured, "--traceback", *arguments)
+    output, error = traced.communicate()
+    assert traced.returncode == 0
+    assert "Failed to convert Literal lexical form to value" in error.decode()
+    assert "Traceback (most recent call last):" in error.decode()
+
+
+@pytest.mark.parametrize("arguments", [["validate"], ["validate", "--json"], ["validate", "main"]])
+def test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation(
+    configured, arguments
+):
+    committed_policy(configured, UNLOADED)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert (running.returncode, error.decode().splitlines()) == (0, [UNLOADED_LINE])
+    if "--json" in arguments:
+        written = json.loads(output)
+        assert (written["passed"], written["warnings"]) == (True, [UNLOADED_LINE])
+    else:
+        assert ": passed (" in output.decode().splitlines()[0]
+
+
+def logging_state():
+    root = logging.getLogger()
+    return (
+        logging.root.manager.disable,
+        logging.lastResort,
+        list(root.handlers),
+        root.level,
+        dict(cli.COMMAND_THREADS),
+    )
+
+
+class Kept(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.records = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+def test_main_restores_the_logging_state_it_found(configured, monkeypatch, capsys):
+    from weft.service import ServiceError
+
+    committed_policy(configured, STRING_COUNT)
+    kept = Kept()
+    logging.getLogger().addHandler(kept)
+    monkeypatch.setattr(logging, "lastResort", logging.NullHandler())
+    logging.disable(logging.DEBUG)
+    try:
+        before = logging_state()
+        assert main(["check"]) == 0
+        assert logging_state() == before
+        assert main(["validate"]) == 2
+        assert logging_state() == before
+        assert kept.records == []
+        assert STRING_COUNT_REFUSAL in capsys.readouterr().err.splitlines()
+        with pytest.raises(ServiceError, match="the shapes cannot be applied"):
+            main(["--traceback", "validate"])
+        assert logging_state() == before
+
+        def interrupt(*arguments):
+            raise KeyboardInterrupt
+
+        def fail(*arguments):
+            raise RuntimeError("stopped")
+
+        monkeypatch.setattr("weft.service.validation", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            main(["validate"])
+        assert logging_state() == before
+        monkeypatch.setattr("weft.service.validation", fail)
+        assert main(["validate"]) == 2
+        assert logging_state() == before
+        logging.getLogger("weft.service").warning("after main")
+        assert [record.getMessage() for record in kept.records][-1] == "after main"
+    finally:
+        logging.disable(logging.NOTSET)
+        logging.getLogger().removeHandler(kept)
+    capsys.readouterr()
+
+
+@pytest.fixture
+def dependency():
+    """A logger outside ``weft`` at DEBUG that does not propagate, with a handler that keeps
+    its records."""
+    logger = logging.getLogger("weft-test.dependency")
+    kept = Kept()
+    logger.addHandler(kept)
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    yield logger, kept
+    logger.removeHandler(kept)
+    logger.setLevel(logging.NOTSET)
+    logger.propagate = True
+
+
+def test_a_record_below_warning_writes_nothing_and_reaches_no_handler(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        logger.info("an info record")
+        logger.debug("a debug record")
+    assert capsys.readouterr().err == ""
+    assert kept.records == []
+
+
+def test_a_record_is_one_line_without_its_traceback_and_written_once(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        try:
+            raise ValueError("the first line\nthe second line")
+        except ValueError:
+            logger.warning("it failed:\n  %s", "the detail", exc_info=True)
+        logger.error("an error")
+        logger.error("an error")
+        logging.getLogger("weft.service").warning("a record of Weft")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: it failed: the detail\n"
+        "weft: error from weft-test.dependency: an error\n"
+    )
+    assert kept.records == []
+
+
+def test_another_threads_records_reach_their_handlers(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        other = threading.Thread(target=logger.warning, args=("from another thread",))
+        other.start()
+        other.join()
+        logger.warning("from the command")
+    assert [record.getMessage() for record in kept.records] == ["from another thread"]
+    assert capsys.readouterr().err == "weft: warning from weft-test.dependency: from the command\n"
+
+
+def test_weft_mcp_leaves_the_log_records_to_the_handlers(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("mcp"):
+        assert threading.get_ident() not in cli.COMMAND_THREADS
+        logger.warning("served")
+    with records_as_lines("validate"):
+        assert threading.get_ident() in cli.COMMAND_THREADS
+    assert threading.get_ident() not in cli.COMMAND_THREADS
+    assert logging.Logger.callHandlers is cli.handle_as_line
+    assert [record.getMessage() for record in kept.records] == ["served"]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_wrapper_installed_during_a_command_keeps_working(dependency, monkeypatch, capsys):
+    logger, kept = dependency
+    wrapped = []
+    with records_as_lines("validate"):
+        inner = logging.Logger.callHandlers
+
+        def wrapper(self, record):
+            wrapped.append(record.getMessage())
+            inner(self, record)
+
+        monkeypatch.setattr(logging.Logger, "callHandlers", wrapper)
+    logger.warning("after the first command")
+    with records_as_lines("validate"):
+        logger.warning("in the second command")
+    logger.warning("after the second command")
+    assert wrapped == [
+        "after the first command",
+        "in the second command",
+        "after the second command",
+    ]
+    assert [record.getMessage() for record in kept.records] == [
+        "after the first command",
+        "after the second command",
+    ]
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: in the second command\n"
+    )
+
+
+def test_a_patch_started_in_a_command_and_stopped_after_it_leaves_logging_working(
+    dependency, capsys
+):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        patch = mock.patch.object(logging.Logger, "callHandlers", lambda self, record: None)
+        patch.start()
+    patch.stop()
+    with records_as_lines("validate"):
+        logger.warning("in the second command")
+    logger.warning("after the second command")
+    assert [record.getMessage() for record in kept.records] == ["after the second command"]
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: in the second command\n"
+    )
+
+
+RELOADED = """
+import importlib, logging, sys, threading
+import weft.cli as cli
+
+class Kept(logging.Handler):
+    def emit(self, record):
+        print("handled:", record.getMessage())
+
+log = logging.getLogger("dep.x")
+log.addHandler(Kept())
+log.propagate = False
+
+def on_both_threads(message):
+    log.warning(message)
+    other = threading.Thread(target=log.warning, args=(message + " on another thread",))
+    other.start()
+    other.join()
+
+with cli.records_as_lines("validate"):
+    log.warning("in command 1")
+importlib.reload(cli)
+on_both_threads("before command 2")
+with cli.records_as_lines("validate"):
+    on_both_threads("in command 2")
+on_both_threads("after command 2")
+"""
+
+
+def test_a_reload_of_the_module_after_a_command_leaves_logging_working():
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    completed = subprocess.run(
+        [sys.executable, "-c", RELOADED], env=environment, capture_output=True, check=False
+    )
+    assert (completed.returncode, completed.stderr.decode().splitlines()) == (
+        0,
+        [
+            "weft: warning from dep.x: in command 1",
+            "weft: warning from dep.x: in command 2",
+        ],
+    )
+    assert completed.stdout.decode().splitlines() == [
+        "handled: before command 2",
+        "handled: before command 2 on another thread",
+        "handled: in command 2 on another thread",
+        "handled: after command 2",
+        "handled: after command 2 on another thread",
+    ]
+
+
+class Failing(io.StringIO):
+    def write(self, text):
+        raise RuntimeError("boom")
+
+
+def test_a_warning_whose_write_raises_does_not_reach_the_logging_call(
+    dependency, monkeypatch, capsys
+):
+    logger, _ = dependency
+    monkeypatch.setattr(sys, "stderr", Failing())
+    with records_as_lines("validate"):
+        logger.warning("x")
+        assert cli.warnings_written() == ["weft: warning from weft-test.dependency: x"]
+
+
+def test_a_warning_line_escapes_control_characters(dependency, capsys):
+    logger, _ = dependency
+    with records_as_lines("validate"):
+        logger.warning("caf\u00e9 \x1b[31mRED\x1b[0m\x00\x07\x9b\tend\u2028next\rfake")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: "
+        "caf\u00e9 \\x1b[31mRED\\x1b[0m\\x00\\x07\\x9b\tend next fake\n"
+    )
+
+
+def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatch, capsys):
+    def fail(*arguments):
+        raise RuntimeError("an IRI \x1b]0;title\x07 here")
+
+    monkeypatch.setattr("weft.service.checking", fail)
+    assert main(["check"]) == 2
+    assert capsys.readouterr().err == "weft: RuntimeError: an IRI \\x1b]0;title\\x07 here\n"
+
+
+def test_the_notes_of_weft_escape_control_characters(configured, monkeypatch, capsys):
+    cli.note_untracked(["a\x1b.sysml"])
+    assert capsys.readouterr().err == "weft: a\\x1b.sysml is not tracked by git and was not read\n"
+    checked = {"passed": False, "findings": [], "untracked": []}
+    monkeypatch.setattr("weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"]))
+    assert main(["check", "pump.sysml"]) == 1
+    assert capsys.readouterr().err == (
+        "weft: the findings are in sources outside the paths given: b\\x1b.sysml\n"
+    )
+
+
+def test_the_unresolved_key_note_escapes_control_characters(configured, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from rdflib import Graph, URIRef
+
+    from weft.adapters import SourceGraph, UnresolvedKey
+
+    unresolved = UnresolvedKey(URIRef("urn:x:record"), "K-1", ())
+    source = SimpleNamespace(
+        configured=SimpleNamespace(name="tests\x1b"), graph=SourceGraph(Graph(), [unresolved])
+    )
+    monkeypatch.setattr("weft.sources.read_sources", lambda *arguments: [source])
+    monkeypatch.setattr("weft.holons.build_holons", mock.Mock(side_effect=RuntimeError("stop")))
+    commit(configured)
+    assert main(["report", "main"]) == 1
+    assert errors(capsys) == [
+        "weft: tests\\x1b: the key 'K-1' of urn:x:record names 0 elements and links none",
+        "weft: RuntimeError: stop",
+    ]
+
+
+def test_an_error_writing_standard_output_is_escaped(tmp_path, monkeypatch, capsys):
+    class Unwritable(io.StringIO):
+        def write(self, text):
+            raise OSError(5, "bad \x1b[31m device")
+
+        def fileno(self):
+            return target.fileno()
+
+    with open(tmp_path / "target", "w", encoding="utf-8") as target:
+        monkeypatch.setattr(sys, "stdout", Unwritable())
+        assert cli.written("output") is False
+    assert capsys.readouterr().err == "weft: standard output: bad \\x1b[31m device\n"
+
+
+@pytest.mark.parametrize(
+    ("stream", "written"),
+    [
+        (
+            io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict", newline=""),
+            "weft: warning from weft-test.dependency: caf\\xe9\n",
+        ),
+        (io.StringIO(), None),
+    ],
+)
+def test_a_warning_that_cannot_be_written_does_not_reach_the_logging_call(
+    dependency, monkeypatch, stream, written
+):
+    logger, _ = dependency
+    if written is None:
+        stream.close()
+    monkeypatch.setattr(sys, "stderr", stream)
+    with records_as_lines("validate"):
+        logger.warning("caf\u00e9")
+        assert cli.warnings_written() == ["weft: warning from weft-test.dependency: caf\u00e9"]
+    if written is not None:
+        stream.flush()
+        assert stream.buffer.getvalue().decode("ascii") == written
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="no /dev/full")
+def test_an_output_that_cannot_be_written_gives_the_cannot_run_status_in_one_line(configured):
+    with open("/dev/full", "w", encoding="utf-8") as full:
+        running = run_main(configured, "validate", stdout=full)
+        _, error = running.communicate()
+    assert (running.returncode, error.decode()) == (
+        2,
+        "weft: standard output: No space left on device\n",
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no file descriptor can be closed at start")
+def test_a_standard_output_closed_at_start_gives_the_cannot_run_status_in_one_line(configured):
+    running = run_main(configured, "validate", stdout=None, preexec_fn=lambda: os.close(1))
+    _, error = running.communicate()
+    assert (running.returncode, error.decode()) == (2, "weft: standard output is closed\n")
 
 
 def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(
@@ -715,6 +1325,7 @@ def test_the_parser_accepts_each_weft_command_the_documents_give():
         "validate",
         "init",
         "library",
+        "sync",
     }
     for command in commands:
         parser().parse_args(command)

@@ -8,7 +8,7 @@ Weft is a thought experiment and a working space for combining these domains: sy
 
 In the current design, the model holds requirements, interfaces, components, and actions, written as SysML v2 textual notation in git and linked to the decision records behind them. Weft derives RDF graphs from the model, links its elements to the tickets, commits, tests, decision records, and records in other systems that make up the rest of an engineering digital thread, and validates both the model and those links.
 
-The project is in design. The design is made with adopters in view, and their role and the timing of adoption are not decided. The repository holds design documents, thread queries, and the `weft` package. The package derives the normative graph from sysml-toolkit's JSON. It exports a library package's classes and properties as OWL. It ships the profile package with its SHACL shapes. It derives the projection, the normative graph restated in the thread's draft vocabulary. It reads the F Prime dictionary, a test inventory, and JUnit XML test results into graphs. From a git checkout it derives each ref the configuration records, and builds a version holon for each ref, a source holon for each extraction, and the model holon that reaches them, with holonic. It renders the traceability matrix and the gap analysis of a ref, and compares two refs (`weft report`). It offers an agent the capture tools of an MCP service on a project's working tree, and `validate`, which runs the policy shapes over the working tree or a recorded ref (`weft mcp`). The derived shapes for instance data, the intents, the service's `lint` tool, and its serve tools are planned.
+The project is in design. The design is made with adopters in view, and their role and the timing of adoption are not decided. The repository holds design documents, thread queries, and the `weft` package. The package derives the normative graph from sysml-toolkit's JSON. It exports a library package's classes and properties as OWL. It ships the profile package with its SHACL shapes. It derives the projection, the normative graph restated in the thread's draft vocabulary. It reads the F Prime dictionary, a test inventory, JUnit XML test results, and a snapshot of GitHub issues into graphs. A pytest plugin writes the test inventory of a pytest suite, and `weft sync issues` writes the issue snapshot. From a git checkout it derives each ref the configuration records, and builds a version holon for each ref, a source holon for each extraction, and the model holon that reaches them, with holonic. It renders the traceability matrix and the gap analysis of a ref, and compares two refs (`weft report`). It offers an agent the capture tools of an MCP service on a project's working tree, and `validate`, which runs the policy shapes over the working tree or a recorded ref (`weft mcp`). The derived shapes for instance data, the intents, the service's `lint` tool, and its serve tools are planned.
 
 ## Workflows
 
@@ -31,6 +31,10 @@ Links to external artifacts use the OSLC link vocabulary (`oslc_rm:implementedBy
 
 Git is the record. Every core feature works on a git checkout without a server, and a team that runs [Flexo MMS](https://github.com/Open-MBEE/flexo-mms-layer1-service) gains shared, versioned, multi-project querying from a one-way mirror of its git history. [docs/decisions/0015-flexo-mirror-extension.md](docs/decisions/0015-flexo-mirror-extension.md) places the mirror in an optional extension in a separate repository, outside Weft's package, and that extension does not exist yet. [docs/decisions/0001-git-is-the-record.md](docs/decisions/0001-git-is-the-record.md) states the tiers and the reasons for them.
 
+## Requirements
+
+The package does not ship the SysML v2 standard library. `weft library install` fetches it with git into a per-user directory, and a person runs it once for each pinned library commit (every run makes a request), and `weft sync issues` reads GitHub's REST API. These two are the commands that make network requests. Every other command runs without network access once the library is installed: `weft report`, `weft check`, `weft validate`, `weft init`, `weft library path`, and every tool of `weft mcp`. A command that needs the library, when no directory is given and none is installed, exits with an error that names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`, and does not fetch it. When `--library` or `WEFT_SYSML_LIBRARY` names a path that is not a directory, the error names that path.
+
 ## Starting a project
 
 A project states its settings once, in `weft.toml`, and `weft` run inside the project needs no option (decision [0021](docs/decisions/0021-project-settings.md)). In a git repository that holds the model's SysML files:
@@ -42,7 +46,7 @@ git add weft.toml "*.sysml" && git commit -m "Configure Weft"
 weft report main
 ```
 
-`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory, and is the only command that uses the network. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use.
+`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use.
 
 `weft init` writes `weft.toml` with the base and the repository it is given, a `[model]` table, and the current branch as the recorded ref marked current. It invents no base and does not write over an existing file. The `[model]` table's `sources` key lists the patterns that select the model's sources, relative to the project's root and `*.sysml` unless `--sources` is given, and its `profile` key states whether the model imports `WeftProfile`.
 
@@ -60,15 +64,48 @@ weft validate
 weft validate main
 ```
 
-`weft check [PATH ...]` checks the sources of the working tree with sysml-toolkit and the standard library, and writes one line per finding, `path:line:column: severity: message`. A path limits the findings written to that source, and every source is still checked. A path is read from the top level of the checkout, whatever the working directory is. The command reads each tracked file as it is in the working tree, not as it is staged, so a pre-commit hook that passes the staged files checks their working tree contents. When every finding is in a source outside the paths given, the command exits with 1, writes no finding, and names those sources on standard error. `weft validate [REF]` runs the profile's shapes and the project's policy shapes over the working tree, or over a recorded ref at its commit. It writes whether the validation passed, then the results by severity, each with its focus element by declared short name or qualified name, its message, and its shape. The line of a result names the element and gives the first line of the message, and `--json` gives the whole message. The Info results follow as holonic words them, and the last line, `Untargeted nodes (SEVERITY): N typed nodes are the target of no shape`, counts the typed nodes no shape targets, at the severity the shapes declare for them. A Warning does not fail the validation. With `--json`, each command writes the output its tool returns, in the schema decision [0017](docs/decisions/0017-mcp-service.md) states. A source git does not track is not read, and is named on standard error.
+`weft check [PATH ...]` checks the sources of the working tree with sysml-toolkit and the standard library, and writes one line per finding, `path:line:column: severity: message`. A path limits the findings written to that source, and every source is still checked. A path is read from the top level of the checkout, whatever the working directory is. The command reads each tracked file as it is in the working tree, not as it is staged, so a pre-commit hook that passes the staged files checks their working tree contents. When every finding is in a source outside the paths given, the command exits with 1, writes no finding, and names those sources on standard error. `weft validate [REF]` runs the profile's shapes and the project's policy shapes over the working tree, or over a recorded ref at its commit. It writes whether the validation passed, then the results by severity, each with its focus element by declared short name or qualified name, its message, and its shape when the shape has an IRI. The line of a result names the element and gives the first line of the message, and `--json` gives the whole message. The Info results follow as holonic words them. When a typed node is the target of no shape, a last line, `Untargeted nodes (SEVERITY): N typed nodes are the target of no shape`, counts those nodes at the severity the shapes declare for them. Validation does not run SHACL rules. When the shapes hold an `sh:rule` value, the second line counts the distinct values and names the shapes that declare them by IRI: `SHACL rules not run: 1 sh:rule value, declared by SHAPE` for one value, and `SHACL rules not run: N sh:rule values, declared by SHAPE, ...` for more. A rule on a blank-node property shape is attributed to the named shape that holds the property shape. A blank shape that no named shape holds is left out of the names, and its rules are still counted, so the line can end after the count and name no shape. A Warning does not fail the validation. With `--json`, each command writes the output its tool returns, in the schema decision [0017](docs/decisions/0017-mcp-service.md) states. `weft validate --json` adds the key `rules_not_run`, `{"count": N, "shapes": [IRI, ...]}`, which the `validate` tool's output does not hold. `weft check --json` and `weft validate --json` add the key `warnings`, the warning lines the command wrote or would have written on standard error, in order, and an empty list when there are none or the command runs with `--traceback`. A line is in the key as the command words it, also where standard error is closed, a write fails, or the stream escapes a character it cannot encode. The key is the command's addition, and the tools' outputs do not hold it. A source git does not track is not read, and is named on standard error.
 
 | Exit status | `weft check` | `weft validate` |
 |---|---|---|
 | 0 | The check has no finding | No result and no untargeted node is at Violation |
 | 1 | The check has a finding, in a source the paths select or in another | A result or the untargeted nodes are at Violation |
-| 2 | The command cannot run: its arguments, the configuration, the standard library, or a source is refused, the toolkit's bindings are not installed, or any other error stops it | The same, or the ref is not recorded |
+| 2 | The command cannot run, without `--traceback`: its arguments, the configuration, the standard library, or a source is refused, the toolkit's bindings are not installed, or any other error stops it | The same, or the ref is not recorded |
 
-`weft report`, `weft docs`, `weft init`, `weft library`, and `weft mcp` exit with 0 on success and 1 on failure, and with 2 on arguments the command line does not accept.
+`weft report`, `weft docs`, `weft init`, `weft library`, `weft sync issues`, and `weft mcp` exit with 0 on success and 1 on failure, and with 2 on arguments the command line does not accept. A command that cannot run writes one line per problem on standard error and no traceback. While a command other than `weft mcp` runs, whether it passes or cannot run, each log record at WARNING or above of a dependency such as rdflib, pyshacl, or holonic is written to standard error as one line, `weft: LEVEL from LOGGER: MESSAGE`. LEVEL is `warning`, `error`, or `critical`, LOGGER is the name of the logger that logged the record, and MESSAGE is the record's message with its lines joined by spaces. Every other control character but tab, in the warning line and in each of Weft's own lines on standard error, is written as `\xNN`, a backslash, `x`, and its code in two lowercase hexadecimal digits, so ESC reads `\x1b`. The lines argparse writes for arguments the command line does not accept are not escaped. The line holds no traceback. A command writes an identical line once however many times the warning occurred, so the line does not tell how many constraints, for example, gave it. A record below WARNING is not written, and neither is a record of Weft's own loggers, because the command states what Weft reports in its own lines. Python warnings are left to Python: the default warning filters show none of the deprecation warnings rdflib issues during a validation, and a warning shown through `-W` or `PYTHONWARNINGS` is written in Python's own form, on two lines. Nothing a dependency logs reaches standard output, and a warning does not change the exit status. pyshacl, for example, skips a constraint it cannot load and logs a warning, so `weft validate` can pass and write `weft: warning from pyshacl-validate: ConstraintLoadWarning: QualifiedValueShapeConstraintComponent can only be present on a PropertyShape, not a NodeShape. ...`. holonic's record that it does not run SHACL rules is written as a warning line too, beside the rules line on standard output. `weft --traceback COMMAND` raises the exception that stops the command in place of that line, so Python writes its traceback and the command exits with 1, and log records are handled as the dependencies and Python's defaults configure them, with their tracebacks and on several lines. A command whose reader closes standard output before the output is written exits with its cannot-run status and writes nothing, where the operating system reports the closed pipe as a broken pipe, as Linux and macOS do. A command that cannot write its output for another reason, such as a full disk, a standard output closed before the command starts, or a closed pipe Windows reports as another error, exits with its cannot-run status and writes the error as one line on standard error.
+
+## Tests and issues of a Python project
+
+The package registers a pytest plugin that does nothing unless `--weft-inventory` is given. With the option, pytest writes the test inventory the `test-inventory` adapter reads, one row per collected test, and `--collect-only` writes it without running a test:
+
+```sh
+pytest --collect-only -q --weft-inventory=trace/tests.csv
+```
+
+A test names the requirements it validates, by declared short name, with the `requirement` marker, which the plugin registers:
+
+```python
+@pytest.mark.requirement("SYS-001", "SYS-002")
+def test_dry_mass(): ...
+```
+
+A test's identifier in the inventory is the one pytest's `--junitxml` report gives it (`pump.test_mass.test_dry_mass` for `pump/test_mass.py::test_dry_mass`), so the inventory and the `test-results` adapter name one test by one IRI. A run that pytest-xdist distributes is refused, and so is a run in which two tests have one identifier. A `test:` key in the model holds the node ID as pytest prints it, and reaches that test when the key kind states the form of its identifiers ([docs/graph-contract.md](docs/graph-contract.md), Identity of tests and commits across the model and the adapters; decision 0022):
+
+```toml
+[key-kind.test]
+base = "https://example.org/pump-system/test/"
+identifier = "pytest-node-id"
+```
+
+A `[source.<name>]` table with the adapter `test-results` names a JUnit XML report and the commit its run tested. `weft report` then shows, beside each test a requirement links to, whether the paired inventory holds it and its latest result with that commit, and lists the test keys that resolve to no inventoried test.
+
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
+
+```sh
+weft sync issues
+```
+
+`weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with one issue snapshot, and a snapshot is read only under the `issue` key-kind base it was synchronized from.
 
 ## Model documentation
 
@@ -76,7 +113,7 @@ weft validate main
 
 ## MCP service
 
-`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `weft[mcp]` (`pip install "weft[mcp]"`). Started in a project, it takes no option. It takes the options `weft report` takes, without a ref, for a project that states no `[model]` table or whose `weft.toml` is below its root, as the F Prime stand-in's is:
+`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `mdd-weft[mcp]` ([docs/installation.md](docs/installation.md)). Started in a project, it takes no option. It takes the options `weft report` takes, without a ref, for a project that states no `[model]` table or whose `weft.toml` is below its root, as the F Prime stand-in's is:
 
 ```sh
 weft mcp --root . --configuration models/fprime-comccsds/weft.toml \

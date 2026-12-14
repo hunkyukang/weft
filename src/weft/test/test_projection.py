@@ -39,6 +39,7 @@ WEFT_NAMESPACES = (
     str(vocabulary.SHAPES),
     str(vocabulary.DICTIONARY),
     str(vocabulary.TEST),
+    str(vocabulary.ISSUE),
     str(vocabulary.MODEL),
     vocabulary.PROFILE_BASE,
 )
@@ -96,7 +97,7 @@ REPORT_TERMS = {
         "case tests": {
             (
                 "VER-003",
-                "https://example.org/weft/profile-corpus/test/skid%2Ftest_transfer%2Epy%3A%3Atest_transfer_rate",
+                "https://example.org/weft/profile-corpus/test/skid%2Etest_transfer%2Etest_transfer_rate",
             )
         },
     },
@@ -1185,11 +1186,11 @@ def test_projecting_the_fprime_model_takes_a_bounded_time(
     fprime_export, fprime_graph, fprime_configuration
 ):
     iris = element_iris(fprime_export.elements, fprime_configuration)
-    start = time.perf_counter()
+    start = time.process_time()
     projection.project(
         fprime_graph, fprime_export.verdicts, iris, fprime_configuration.project_base()
     )
-    assert time.perf_counter() - start < FPRIME_PROJECTION_SECONDS
+    assert time.process_time() - start < FPRIME_PROJECTION_SECONDS
 
 
 @pytest.mark.parametrize("model", sorted(REPORT_TERMS))

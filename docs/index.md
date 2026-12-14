@@ -10,6 +10,7 @@
 :maxdepth: 1
 :caption: Using Weft
 
+installation
 guide/index
 guide/first-model
 guide/reporting

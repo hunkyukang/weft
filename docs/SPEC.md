@@ -33,11 +33,16 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R1.2 One script MUST build the sysml-toolkit bindings from the pinned commit with the patch series in `toolkit/patches/` applied in name order, and CI and local builds MUST both use it (decision 0011).
   - priority: MUST
-  - implementation: implemented
+  - implementation: verified
   - constrains: ToolkitBuild
   - acceptance: Given the pin file and an empty patch series, when `scripts/build_toolkit.py` runs, then it produces a wheel of the toolkit at the pinned commit.
   - acceptance: Given a patch that does not apply, when the script runs, then it exits non-zero and names the patch.
   - verifiedBy: src/weft/test/test_build_toolkit.py::test_a_stale_patch_is_named_with_gits_message
+  - verifiedBy: src/weft/test/test_build_toolkit.py::test_the_build_fetches_the_pinned_commit_and_checks_the_library_pin
+  - verifiedBy: src/weft/test/test_build_toolkit.py::test_the_build_applies_the_patches_in_name_order_before_maturin
+  - verifiedBy: src/weft/test/test_build_toolkit.py::test_ci_and_the_pixi_task_build_the_bindings_with_the_script
+  - verifiedBy: src/weft/test/test_package.py::test_the_installed_bindings_are_built_with_the_patch_series
+  - verifiedBy: src/weft/test/test_package.py::test_the_installed_bindings_are_the_release_the_versions_table_names
 
 - R1.3 The handoff hook MUST rewrite the generated repository-state block of `.claude/handoff.md` from git and keep every other line (AGENTS.md rule 17).
   - priority: MUST
@@ -217,6 +222,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given the same metadata usage where the two definitions give the feature the same keys, when the derivation runs, then it emits those keys.
   - verifiedBy: src/weft/test/test_profile.py::test_a_test_identifier_links_the_requirement_to_the_tests_iri
   - verifiedBy: src/weft/test/test_profile.py::test_a_test_key_on_a_verification_case_links_the_case_by_uses_test_script
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_a_test_the_model_names_the_inventory_and_the_junit_report_hold_is_one_iri
+  - verifiedBy: src/weft/test/test_configuration.py::test_a_key_kind_states_that_its_keys_hold_pytest_node_ids
   - verifiedBy: src/weft/test/test_profile.py::test_the_corpus_emits_every_trace_property_as_an_object_property
   - verifiedBy: src/weft/test/test_profile.py::test_a_key_of_an_unconfigured_kind_names_the_setting
   - verifiedBy: src/weft/test/test_profile.py::test_trace_links_about_several_elements_link_each_of_them
@@ -290,6 +297,12 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_adapters.py::test_a_test_has_the_iri_a_validated_by_key_for_it_resolves_to
   - verifiedBy: src/weft/test/test_adapters.py::test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range
   - verifiedBy: src/weft/test/test_holons.py::test_the_test_inventory_source_holon_tags_five_tests_with_svc_comqueue_013
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_collect_only_writes_one_row_per_test_with_its_requirement_markers
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_the_inventory_and_the_junit_report_of_a_run_mint_one_iri_per_test
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_a_test_is_identified_as_pytests_junit_xml_identifies_it
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_two_tests_with_one_junit_identifier_are_refused
+  - verifiedBy: src/weft/test/test_pytest_plugin.py::test_the_corpus_inventory_is_the_one_the_plugin_writes_for_the_corpus_tests
+  - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_inventory_tags_each_test_with_a_requirement_of_the_model
   - verifiedBy: src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives
   - verifiedBy: src/weft/test/test_adapters.py::test_an_adapter_reads_a_documents_contents_as_it_reads_the_file
 
@@ -300,6 +313,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a test report for the five tests of SVC-COMQUEUE-013, when the adapter runs, then each test's outcome and commit are in the source holon.
   - verifiedBy: src/weft/test/test_adapters.py::test_each_tagged_test_has_its_outcome_and_commit
   - verifiedBy: src/weft/test/test_adapters.py::test_a_junit_report_gives_each_test_its_outcome
+  - verifiedBy: src/weft/test/test_adapters.py::test_two_reports_of_one_test_at_two_commits_give_two_results_of_the_test_a_key_names
+  - verifiedBy: src/weft/test/test_adapters.py::test_a_result_has_the_start_time_its_report_gives_with_a_utc_offset
+  - verifiedBy: src/weft/test/test_report.py::test_the_corpus_keys_inventory_and_reports_meet_on_each_test_the_model_names
   - verifiedBy: src/weft/test/test_adapters.py::test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range
   - verifiedBy: src/weft/test/test_holons.py::test_the_test_result_source_holon_holds_each_tests_outcome_and_commit
   - verifiedBy: src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives
@@ -307,9 +323,19 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R5.4 An issue adapter SHOULD read issue state from an issue system as a separate step that writes a source holon with its synchronization time, and validation and reports MUST NOT call it (OQ13).
   - priority: SHOULD
-  - implementation: not-started
+  - implementation: in-progress
   - constrains: IssueAdapter
   - acceptance: Given a recorded issue export, when the adapter runs, then each issue's key, status, and resolution are in the source holon with the export's timestamp.
+  - verifiedBy: src/weft/test/test_issues.py::test_a_synchronization_pages_through_every_issue_and_pull_request
+  - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_writes_the_snapshot_the_configuration_names
+  - verifiedBy: src/weft/test/test_issues.py::test_an_issue_is_minted_as_the_target_of_its_key_with_its_state
+  - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_reads_the_repository_whose_issues_the_issue_base_names
+  - verifiedBy: src/weft/test/test_issues.py::test_a_snapshot_is_refused_under_the_base_of_another_issue_system
+  - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_state
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref
+  - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_snapshot_holds_the_issue_the_model_tracks_and_uses_every_issue_term
+  - verifiedBy: src/weft/test/test_holons.py::test_an_issue_snapshots_source_holon_states_its_synchronization_time_in_its_context
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
 
 ## R6 Holons
 
@@ -488,6 +514,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_svc_comqueue_013_is_new_between_the_base_and_the_captured_ref
   - verifiedBy: src/weft/test/test_report.py::test_svc_comqueue_013_is_removed_between_the_captured_and_the_base_ref
   - verifiedBy: src/weft/test/test_report.py::test_the_fixtures_rows_carry_each_column
+  - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
+  - verifiedBy: src/weft/test/test_report.py::test_a_result_is_a_latest_result_unless_another_of_the_test_started_later
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result
   - verifiedBy: src/weft/test/test_report.py::test_a_subrequirement_of_a_satisfied_requirement_is_satisfied_through_it
   - verifiedBy: src/weft/test/test_report.py::test_the_method_is_read_wherever_the_profile_accepts_it
   - verifiedBy: src/weft/test/test_report.py::test_a_usage_of_a_verification_case_is_listed_with_the_case
@@ -495,6 +524,18 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_the_repositorys_models_use_every_column_and_every_gap_kind
   - verifiedBy: src/weft/test/test_report.py::test_a_report_reads_the_projection_graphs_and_no_normative_graph_term
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_renders_a_ref_and_its_comparison
+  - verifiedBy: src/weft/test/test_report.py::test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers
+  - verifiedBy: src/weft/test/test_report.py::test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keeps_the_iri
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_renders_the_models_trace_keys
+  - verifiedBy: src/weft/test/test_report.py::test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them
+  - verifiedBy: src/weft/test/test_report.py::test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided
+  - verifiedBy: src/weft/test/test_report.py::test_texts_that_differ_only_in_leading_zeros_have_one_order
+  - verifiedBy: src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number
+  - verifiedBy: src/weft/test/test_report.py::test_a_key_is_the_literal_text_of_its_markdown_link
+  - verifiedBy: src/weft/test/test_report.py::test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri
+  - verifiedBy: src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results
+  - verifiedBy: src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request
+  - verifiedBy: src/weft/test/test_report.py::test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_side
 
 - R8.2 Weft MUST render a gap analysis listing requirements with no satisfying element, no verification, or no issue; requirements whose verification method includes `test` and that no test traces to, by a `validatedBy` link in the model or by a tag in the paired test inventory; elements stereotyped as components that no requirement concerns; derived requirements with no original; issue keys in the model that resolve to no synchronized issue; and satisfy claims that `verify` reports as violated (`docs/plans/adopter-capabilities.md`, C4).
   - priority: MUST
@@ -502,6 +543,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - constrains: Reports
   - acceptance: Given a model with exactly one gap of each of the eight kinds, when the gap analysis is rendered, then each gap appears under its kind and no other entry appears.
   - verifiedBy: src/weft/test/test_report.py::test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry
+  - verifiedBy: src/weft/test/test_report.py::test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps
+  - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
+  - verifiedBy: src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results
   - verifiedBy: src/weft/test/test_report.py::test_the_verification_case_of_comqueues_tests_verifies_and_tests_no_requirement
   - verifiedBy: src/weft/test/test_report.py::test_subrequirements_and_framed_concerns_are_satisfied_at_any_depth
   - verifiedBy: src/weft/test/test_report.py::test_components_include_unstereotyped_satisfying_elements_and_unnamed_components
@@ -580,6 +624,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_service.py::test_a_rename_changes_only_the_element_and_its_references
   - verifiedBy: src/weft/test/test_service.py::test_weft_mcp_serves_the_tools_over_standard_input_and_output
   - verifiedBy: src/weft/test/test_service.py::test_every_tool_runs_on_a_model_in_this_repository
+  - verifiedBy: src/weft/test/test_service.py::test_check_says_to_git_add_a_source_the_patterns_select_and_git_does_not_track
+  - verifiedBy: src/weft/test/test_service.py::test_the_git_add_check_names_tracks_a_source_whose_name_starts_with_a_hyphen
 
 - R9.2 The service MUST offer `validate`, which runs the project's policy shapes over a version holon derived from the working tree or a recorded ref. Its report MUST give each policy node shape, under the node shape's IRI, the number of focus nodes that shape's target selects in the version holon. A property shape, or a member of a node shape's `sh:or` list, MUST NOT be given a count of its own.
   - priority: MUST
@@ -600,6 +646,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_service.py::test_validate_gives_the_untargeted_severity_a_ref_declares
   - verifiedBy: src/weft/test/test_service.py::test_the_working_tree_takes_the_untargeted_severity_of_the_current_ref
   - verifiedBy: src/weft/test/test_service.py::test_a_severity_declared_for_the_working_trees_holon_precedes_the_current_refs
+  - verifiedBy: src/weft/test/test_service.py::test_validate_refuses_the_working_tree_when_the_current_ref_declares_two_untargeted_severities
+  - verifiedBy: src/weft/test/test_service.py::test_one_severity_for_the_working_trees_holon_precedes_two_for_the_current_refs
   - verifiedBy: src/weft/test/test_service.py::test_validate_names_no_holon_for_the_working_tree_and_lists_untracked_sources
   - verifiedBy: src/weft/test/test_service.py::test_validate_derives_a_recorded_ref_and_only_that_ref
   - verifiedBy: src/weft/test/test_service.py::test_validate_refuses_a_ref_the_configuration_does_not_record
@@ -651,6 +699,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_fails_on_a_source_file_it_cannot_read
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_writes_a_toolkit_error_of_several_lines_as_one_line
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
+  - verifiedBy: src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request
   - verifiedBy: src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration
   - verifiedBy: src/weft/test/test_cli.py::test_check_writes_one_line_per_finding_and_fails
   - verifiedBy: src/weft/test/test_cli.py::test_check_writes_the_tools_output_as_json
@@ -658,9 +708,14 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_cli.py::test_validate_fails_on_a_violation_and_groups_the_results_by_severity
   - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json
   - verifiedBy: src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_counts_the_rules_of_the_shapes_it_does_not_run
   - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk
   - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_the_bindings_writes_one_line_and_no_traceback
   - verifiedBy: src/weft/test/test_cli.py::test_an_exception_main_does_not_name_writes_one_line_and_no_traceback
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied
+  - verifiedBy: src/weft/test/test_cli.py::test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record
+  - verifiedBy: src/weft/test/test_cli.py::test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record
+  - verifiedBy: src/weft/test/test_cli.py::test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation
   - verifiedBy: src/weft/test/test_cli.py::test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone
 
 - R10.2 A project's `weft.toml` MUST be able to state, in a `[model]` table, the patterns that select the model's sources and whether the model uses the packaged profile; a command-line option MUST override the table; and each recorded ref MUST be derived with the table of the configuration at its own commit, or with the working tree's table when that commit's configuration holds none (decision 0021).
@@ -692,8 +747,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_cli.py::test_report_finds_the_configuration_from_a_directory_below_it
   - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_a_configuration_names_weft_init
   - verifiedBy: src/weft/test/test_cli.py::test_the_root_is_the_directory_of_the_configuration
+  - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_finds_the_configuration_above_the_working_directory
 
-- R10.4 A command MUST resolve the standard library from `--library`, then from `WEFT_SYSML_LIBRARY`, then from a per-user directory keyed by the pinned library commit, and MUST name all three when none gives a directory. `weft library install` MUST fill that directory from the commit the package pins, which MUST agree with `toolkit/pins.toml`, and MUST be the only command that makes a network request (decision 0021; AGENTS.md rule 9 and rule 12).
+- R10.4 A command MUST resolve the standard library from `--library`, then from `WEFT_SYSML_LIBRARY`, then from a per-user directory keyed by the pinned library commit, and MUST name all three when none gives a directory. `weft library install` MUST fill that directory from the commit the package pins, which MUST agree with `toolkit/pins.toml`. `weft library install` and `weft sync issues` MUST be the only commands that make network requests, and validation, checks, reports, the service, and derivation MUST make none (decision 0021; AGENTS.md rule 9 and rule 12).
   - priority: MUST
   - implementation: verified
   - constrains: Cli, Repository
@@ -705,10 +761,11 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory
-  - verifiedBy: src/weft/test/test_standard_library.py::test_install_is_the_one_function_that_reaches_a_remote_and_only_the_cli_calls_it
+  - verifiedBy: src/weft/test/test_standard_library.py::test_only_install_and_weft_issues_reach_a_remote_and_only_their_commands_call_them
   - verifiedBy: src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file
   - verifiedBy: src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use
   - verifiedBy: src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it
+  - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_make_no_network_request
 
 - R10.5 `weft init` MUST write a `weft.toml` that holds the base and the repository it is given, the model's source patterns and profile use, and the current branch as the recorded ref marked current. It MUST NOT write over an existing file, MUST NOT invent a base, and MUST refuse a base that is not an absolute IRI ending in `/` or `#` (decision 0021; AGENTS.md rule 4).
   - priority: MUST

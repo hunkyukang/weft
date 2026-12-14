@@ -136,6 +136,50 @@ def test_a_key_kind_outside_the_name_pattern_is_refused(tmp_path, kind):
         read_configuration(path)
 
 
+def test_a_key_kind_states_that_its_keys_hold_pytest_node_ids(tmp_path):
+    path = write(
+        tmp_path / "weft.toml",
+        '[key-kind.test]\nbase = "https://example.org/t/"\nidentifier = "pytest-node-id"\n'
+        '[key-kind.issue]\nbase = "https://example.org/i/"\n',
+    )
+    configuration = read_configuration(path)
+    assert configuration.key_identifiers == {"test": "pytest-node-id"}
+    assert configuration.key_base("test") == "https://example.org/t/"
+
+
+@pytest.mark.parametrize(
+    ("table", "message"),
+    [
+        ('identifier = "junit"', r'key-kind\."test"\.identifier must be one of'),
+        ("identifier = 1", r'key-kind\."test"\.identifier must be one of'),
+        ('form = "pytest-node-id"', r"unknown keys \['form'\]"),
+    ],
+)
+def test_an_identifier_form_weft_does_not_define_is_refused(tmp_path, table, message):
+    path = write(
+        tmp_path / "weft.toml", f'[key-kind.test]\nbase = "https://example.org/t/"\n{table}\n'
+    )
+    with pytest.raises(ConfigurationError, match=message):
+        read_configuration(path)
+
+
+def test_two_identifier_forms_for_one_key_kind_are_refused(tmp_path):
+    table = '[key-kind.test]\nbase = "https://example.org/t/"\n'
+    first = write(tmp_path / "a.toml", table + 'identifier = "pytest-node-id"\n')
+    second = write(tmp_path / "b.toml", table)
+    with pytest.raises(ConfigurationError, match=r'key-kind\."test"\.identifier differs'):
+        read_configuration(first, second)
+
+
+def test_a_library_package_table_takes_no_identifier_form(tmp_path):
+    path = write(
+        tmp_path / "weft.toml",
+        '[library-package.L]\nbase = "https://example.org/l/"\nidentifier = "pytest-node-id"\n',
+    )
+    with pytest.raises(ConfigurationError, match=r"unknown keys \['identifier'\]"):
+        read_configuration(path)
+
+
 def test_two_bases_for_one_key_kind_are_refused(tmp_path):
     first = write(tmp_path / "a.toml", '[key-kind.issue]\nbase = "https://example.org/a/"\n')
     second = write(tmp_path / "b.toml", '[key-kind.issue]\nbase = "https://example.org/b/"\n')
@@ -313,6 +357,11 @@ adapter = "test-results"
 path = "data/results.xml"
 at = "{HASH}"
 tested-commit = "{"b" * 40}"
+
+[source.issues-main]
+adapter = "issues"
+path = "data/issues.csv"
+ref = "main"
 """
 
 
@@ -323,12 +372,13 @@ def test_a_project_names_its_source_holons_and_its_policy_shapes(tmp_path):
         ConfiguredSource(
             "dictionary-main", "dictionary", "data/dictionary.csv", "refs/heads/main", HASH
         ),
+        ConfiguredSource("issues-main", "issues", "data/issues.csv", "main"),
         ConfiguredSource("results", "test-results", "data/results.xml", None, HASH, "b" * 40),
         ConfiguredSource("tests-v1", "test-inventory", "data/tests.csv", "v1"),
     )
     main = RecordedRef("branch", "main", current=True)
     assert configuration.sources[0].names(main)
-    assert not configuration.sources[2].names(main)
+    assert not configuration.sources[3].names(main)
     assert read_configuration(write(tmp_path / "plain.toml", PROJECT)).sources == ()
 
 
@@ -404,7 +454,15 @@ RESULTS = {"adapter": "test-results", "path": "r.xml", "at": HASH, "tested-commi
     ("text", "message"),
     [
         (source(**INVENTORY, kind="x"), r'source\."s" has unknown keys \[\'kind\'\]'),
-        (source(**{**INVENTORY, "adapter": "issues"}), r'source\."s"\.adapter must be one of'),
+        (source(**{**INVENTORY, "adapter": "jira"}), r'source\."s"\.adapter must be one of'),
+        (
+            source(adapter="issues", path="data/issues.csv"),
+            r'source\."s"\.ref must name the recorded ref a issues source is paired with',
+        ),
+        (
+            source(adapter="issues", path="i.csv", ref="main", **{"tested-commit": HASH}),
+            r'source\."s"\.tested-commit is set for a issues',
+        ),
         (source(**{**INVENTORY, "path": "/data/tests.csv"}), r'source\."s"\.path must be'),
         (source(**{**INVENTORY, "path": "data/../tests.csv"}), r'source\."s"\.path must be'),
         (source(**{**INVENTORY, "path": "data\\\\tests.csv"}), r'source\."s"\.path must be'),
@@ -543,6 +601,20 @@ def test_a_source_that_is_no_table_is_the_only_problem_of_an_intent_that_closes_
     with pytest.raises(ConfigurationError) as raised:
         parse_configuration(("weft.toml", text))
     assert raised.value.problems == ("weft.toml: source must be a table",)
+
+
+def test_a_key_kind_that_is_no_table_and_an_unknown_identifier_form_are_reported_together():
+    text = (
+        '[key-kind]\nissue = 3\n[key-kind.test]\nbase = "https://example.org/t/"\n'
+        'identifier = "classname"\n'
+    )
+    with pytest.raises(ConfigurationError) as raised:
+        parse_configuration(("weft.toml", text))
+    assert raised.value.problems == (
+        'weft.toml: key-kind."issue" must be a table',
+        "weft.toml: key-kind.\"test\".identifier must be one of ['pytest-node-id'], "
+        "not 'classname'",
+    )
 
 
 def test_one_problem_is_the_whole_message():

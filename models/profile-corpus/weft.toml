@@ -14,9 +14,32 @@ base = "https://github.com/zwelz3/weft/commit/"
 
 [key-kind.test]
 base = "https://example.org/weft/profile-corpus/test/"
+identifier = "pytest-node-id"
 
 [key-kind.decision]
 base = "https://example.org/weft/decision/"
 
 [branch.main]
 current = true
+
+[source.issues-main]
+adapter = "issues"
+path = "models/profile-corpus/issues.csv"
+ref = "main"
+
+[source.test-inventory-main]
+adapter = "test-inventory"
+path = "models/profile-corpus/tests.csv"
+ref = "main"
+
+[source.test-results-682ff15]
+adapter = "test-results"
+path = "models/profile-corpus/results/682ff15.xml"
+at = "e4fb5ef0f6ed869cd5841435b42d3e81ab953c8b"
+tested-commit = "682ff15c9551b32078c58f8fe2322186c8a1399f"
+
+[source.test-results-794dd92]
+adapter = "test-results"
+path = "models/profile-corpus/results/794dd92.xml"
+at = "e4fb5ef0f6ed869cd5841435b42d3e81ab953c8b"
+tested-commit = "794dd92495eda5ecfe7b0a0754f0aa39e3721d3e"

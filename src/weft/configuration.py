@@ -12,6 +12,13 @@ the file shipped with a library package names that package's base::
     [key-kind.issue]
     base = "https://gitlab.example.org/pump/-/issues/"
 
+A key kind can state that its keys hold pytest node IDs, which the derivation
+maps to the identifier pytest's JUnit XML gives the test (decision 0022)::
+
+    [key-kind.test]
+    base = "https://example.org/pump-system/test/"
+    identifier = "pytest-node-id"
+
 A project's file can also name the project's repository and record the git
 refs whose versions the model holon describes (decision 0010)::
 
@@ -36,6 +43,11 @@ and the source holons the model draws on (decision 0010)::
     adapter = "test-inventory"
     path = "data/tests.csv"
     ref = "baseline-1"
+
+    [source.issues-main]
+    adapter = "issues"
+    path = "data/issues.csv"
+    ref = "main"
 
     [source.results-ci-42]
     adapter = "test-results"
@@ -80,6 +92,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from weft.junit import PYTEST_NODE_ID
+
 CONFIGURATION_FILE = "weft.toml"
 """The name of a project's configuration file; :func:`read_configuration` takes its path."""
 
@@ -94,6 +108,9 @@ INTENT_TABLE = "intent"
 MODEL_TABLE = "model"
 KEY_KIND = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 BASE_KEY = "base"
+IDENTIFIER_KEY = "identifier"
+IDENTIFIER_FORMS = (PYTEST_NODE_ID,)
+"""The values of a key kind's ``identifier`` key."""
 REPOSITORY_KEY = "repository"
 CURRENT_KEY = "current"
 COMMIT_KEY = "commit"
@@ -112,8 +129,11 @@ FULL_REF_PREFIXES = ("refs/heads/", "refs/tags/")
 DICTIONARY_ADAPTER = "dictionary"
 TEST_INVENTORY_ADAPTER = "test-inventory"
 TEST_RESULTS_ADAPTER = "test-results"
-PAIRED_ADAPTERS = (DICTIONARY_ADAPTER, TEST_INVENTORY_ADAPTER)
-"""The adapters that resolve keys against a recorded ref's normative graph."""
+ISSUES_ADAPTER = "issues"
+PAIRED_ADAPTERS = (DICTIONARY_ADAPTER, TEST_INVENTORY_ADAPTER, ISSUES_ADAPTER)
+"""The adapters whose source holon pairs with a recorded ref: those that resolve keys
+against the ref's normative graph, and the issue adapter, whose snapshot is read at
+the ref's commit."""
 ADAPTERS = (*PAIRED_ADAPTERS, TEST_RESULTS_ADAPTER)
 EXCLUDED_IRI_CHARACTERS = frozenset('<>"{}|\\^`')
 REF_NAME_EXCLUDED_CHARACTERS = frozenset("~^:?*[\\ \x7f") | {chr(code) for code in range(0x20)}
@@ -251,6 +271,11 @@ SCHEMA = (
                 "The base a key of this kind resolves under.",
                 required="yes",
             ),
+            Key(
+                IDENTIFIER_KEY,
+                "one of " + ", ".join(f"`{form}`" for form in IDENTIFIER_FORMS),
+                "The form of the identifiers the keys of this kind hold (decision 0022).",
+            ),
         ),
         entry=(
             "the prefix a trace key of the kind carries in the model, which matches "
@@ -289,7 +314,10 @@ SCHEMA = (
             Key(
                 REF_KEY,
                 "name or full name of a recorded ref",
-                "The ref whose normative graph the file's keys are resolved against.",
+                (
+                    "The ref whose normative graph the file's keys are resolved against, "
+                    "or at whose commit an issue snapshot is read."
+                ),
                 required=(
                     "for " + " and ".join(f"`{adapter}`" for adapter in PAIRED_ADAPTERS) + "; "
                     "refused for "
@@ -410,6 +438,11 @@ def key_kind_setting(kind: str) -> str:
     return f'{KEY_KIND_TABLE}."{kind}".{BASE_KEY}'
 
 
+def key_identifier_setting(kind: str) -> str:
+    """Return the dotted TOML key of a key kind's identifier form."""
+    return f'{KEY_KIND_TABLE}."{kind}".{IDENTIFIER_KEY}'
+
+
 def repository_setting() -> str:
     """Return the dotted TOML key of the project's repository."""
     return f"{PROJECT_TABLE}.{REPOSITORY_KEY}"
@@ -492,7 +525,8 @@ class ConfiguredSource:
     """The file's path, relative to the top level of the git repository."""
     ref: str | None = None
     """The recorded ref, by its name or its full name, whose normative graph the
-    adapter resolves the file's keys against; ``None`` for a test report."""
+    adapter resolves the file's keys against, or at whose commit an issue snapshot
+    is read; ``None`` for a test report."""
     at: str | None = None
     """The full hash of the commit the file is read at; ``None`` to read it at the
     commit ``ref`` resolves to."""
@@ -555,6 +589,10 @@ class Configuration:
 
     model: ModelSettings | None = None
     """What the ``[model]`` table states, or ``None`` when no file holds the table."""
+
+    key_identifiers: Mapping[str, str] = field(default_factory=dict)
+    """The identifier form of each key kind that states one, keyed by the kind's
+    name, each one of :data:`IDENTIFIER_FORMS`."""
 
     def project_base(self) -> str:
         """Return the project's base.
@@ -672,8 +710,8 @@ def table_base(table: Any, setting: str, path: str, named: str) -> str:
     """Return the base an entry of the configuration table ``named`` holds.
 
     Raises:
-        ConfigurationError: The table is not a table, holds a key other than
-            ``base``, or holds no valid base.
+        ConfigurationError: The table is not a table, holds a key the table
+            ``named`` of :data:`SCHEMA` does not name, or holds no valid base.
     """
     prefix = setting.rsplit(".", 1)[0]
     if not isinstance(table, dict):
@@ -914,8 +952,9 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
         ConfigurationError: The name is empty; the entry is not a table, holds
             a key other than ``adapter``, ``path``, ``ref``, ``at``, and
             ``tested-commit``, or names an adapter outside :data:`ADAPTERS`; its
-            path is not one :func:`checked_path` accepts; a dictionary or test
-            inventory names no ref, or a ref :func:`is_ref_reference` refuses;
+            path is not one :func:`checked_path` accepts; a dictionary, test
+            inventory, or issue snapshot names no ref, or a ref
+            :func:`is_ref_reference` refuses;
             a test report names a ref, or has no ``at`` or ``tested-commit``;
             another adapter has a ``tested-commit``; or an ``at`` or
             ``tested-commit`` is not the full lowercase hash of a commit.
@@ -942,7 +981,7 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
         if not is_ref_reference(ref):
             problems.add(
                 f"{path}: {source_setting(name, REF_KEY)} must name the recorded ref a "
-                f"{adapter} is resolved against, by a name git creates, not {ref!r}"
+                f"{adapter} source is paired with, by a name git creates, not {ref!r}"
             )
         if tested is not None:
             problems.add(
@@ -1068,12 +1107,17 @@ def configured_intents(document: Mapping[str, Any], path: str) -> list[Configure
 
 
 def merge_bases(
-    bases: dict[str, str], tables: Any, table: str, setting: Callable[[str], str], path: str
+    bases: dict[str, str],
+    tables: Any,
+    table: str,
+    setting: Callable[[str], str],
+    path: str,
 ) -> None:
     """Add the base of each entry of one table of named bases to ``bases``.
 
     Raises:
-        ConfigurationError: The table is not a table of valid bases, or names an
+        ConfigurationError: The table is not a table of valid bases whose
+            entries hold only the keys :data:`SCHEMA` names for it, or names an
             entry ``bases`` already holds with a different base.
     """
     if not isinstance(tables, dict):
@@ -1084,6 +1128,29 @@ def merge_bases(
             base = table_base(entry, setting(name), path, table)
             if bases.setdefault(name, base) != base:
                 problems.add(f"{path}: {setting(name)} differs from its value in another file")
+    problems.check()
+
+
+def merge_identifier_forms(forms: dict[str, str | None], kinds: Any, path: str) -> None:
+    """Add the identifier form of each key kind of one file to ``forms``, ``None`` without one.
+
+    Raises:
+        ConfigurationError: A form is not one of :data:`IDENTIFIER_FORMS`, or
+            another file gives the kind another form or none. The error holds
+            every such problem of the file.
+    """
+    if not isinstance(kinds, dict):
+        return
+    problems = Problems()
+    for kind, entry in kinds.items():
+        if not isinstance(entry, dict):
+            continue
+        form = entry.get(IDENTIFIER_KEY)
+        setting = key_identifier_setting(kind)
+        if form is not None and form not in IDENTIFIER_FORMS:
+            problems.add(f"{path}: {setting} must be one of {list(IDENTIFIER_FORMS)}, not {form!r}")
+        elif forms.setdefault(kind, form) != form:
+            problems.add(f"{path}: {setting} differs from its value in another file")
     problems.check()
 
 
@@ -1114,9 +1181,10 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             holons or intents, or holds a ``[model]`` table without a
             ``[project]`` table, or records refs of which not
             exactly one is marked current; more than one document sets the
-            project's base; or two documents set different bases for one
-            library package or one key kind. The error holds every such
-            problem of every document.
+            project's base; two documents set different bases for one
+            library package or one key kind; or a key kind's ``identifier`` is
+            not one of :data:`IDENTIFIER_FORMS` or differs between two documents.
+            The error holds every such problem of every document.
     """
     base: str | None = None
     repository: str | None = None
@@ -1124,6 +1192,7 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
     model: ModelSettings | None = None
     libraries: dict[str, str] = {}
     keys: dict[str, str] = {}
+    forms: dict[str, str | None] = {}
     refs: list[RecordedRef] = []
     sources: list[ConfiguredSource] = []
     intents: list[ConfiguredIntent] = []
@@ -1174,6 +1243,8 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
         kinds = document.get(KEY_KIND_TABLE, {})
         with problems.collecting():
             merge_bases(keys, kinds, KEY_KIND_TABLE, key_kind_setting, path)
+        with problems.collecting():
+            merge_identifier_forms(forms, kinds, path)
         invalid = sorted(
             kind for kind in table_names(document, KEY_KIND_TABLE) if not KEY_KIND.fullmatch(kind)
         )
@@ -1190,6 +1261,7 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
         shapes,
         tuple(intents),
         model,
+        {kind: form for kind, form in forms.items() if form is not None},
     )
 
 

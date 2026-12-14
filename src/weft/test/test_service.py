@@ -8,8 +8,10 @@ of them and small models in temporary repositories when a test writes.
 
 import importlib.util
 import json
+import logging
 import os
 import re
+import shlex
 import sys
 import threading
 import time
@@ -537,11 +539,11 @@ def test_describe_element_gives_trace_links_and_iris_under_a_root_below_the_top_
         },
         {
             "property": "http://open-services.net/ns/rm#validatedBy",
-            "target": "https://example.org/weft/profile-corpus/test/pump%2Ftest_mass%2Epy%3A%3Atest_dry_mass",
+            "target": "https://example.org/weft/profile-corpus/test/pump%2Etest_mass%2Etest_dry_mass",
         },
         {
             "property": "http://open-services.net/ns/rm#validatedBy",
-            "target": "https://example.org/weft/profile-corpus/test/pump%2Ftest_mass%2Epy%3A%3Atest_wet_mass",
+            "target": "https://example.org/weft/profile-corpus/test/pump%2Etest_mass%2Etest_wet_mass",
         },
         {
             "property": "https://example.org/weft/profile-vocab#decidedBy",
@@ -766,7 +768,7 @@ def test_describe_element_gives_the_test_scripts_of_a_verification_case(corpus):
     assert described["trace_links"] == [
         {
             "property": USES_TEST_SCRIPT,
-            "target": "https://example.org/weft/profile-corpus/test/skid%2Ftest_transfer%2Epy%3A%3Atest_transfer_rate",
+            "target": "https://example.org/weft/profile-corpus/test/skid%2Etest_transfer%2Etest_transfer_rate",
         }
     ]
 
@@ -792,6 +794,28 @@ def test_working_tree_sources_refuse_recursive_patterns_and_nothing_selected(tmp
     with pytest.raises(RefError, match="no tracked file"):
         working_tree_sources(project.root, ["other/*.sysml"])
     assert untracked_sources(project.root, ["models/*.sysml"]) == []
+
+
+def test_check_says_to_git_add_a_source_the_patterns_select_and_git_does_not_track(
+    tmp_path, library
+):
+    checkout = repository(tmp_path / "checkout", {"weft.toml": SMALL_CONFIGURATION})
+    (checkout / "models").mkdir()
+    (checkout / "models" / "new model.sysml").write_bytes(b"package A;\n")
+    project = Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
+    message = refusal(project, "check")
+    assert "no tracked file" in message
+    assert message.count("models/new model.sysml") == 1
+    assert f"run `git add -- 'models/new model.sysml'` in {checkout.resolve()}" in message
+
+
+def test_the_git_add_check_names_tracks_a_source_whose_name_starts_with_a_hyphen(tmp_path, library):
+    checkout = repository(tmp_path / "checkout", {"weft.toml": SMALL_CONFIGURATION})
+    (checkout / "-n.sysml").write_bytes(b"package A;\n")
+    project = Project(checkout, checkout / "weft.toml", ("*.sysml",), library)
+    (command,) = re.findall(r"run `(git add [^`]*)`", refusal(project, "check"))
+    git(checkout, *shlex.split(command)[1:])
+    assert git(checkout, "ls-files", "--", "*.sysml") == "-n.sysml"
 
 
 def test_an_element_name_that_matches_no_element_or_two_is_refused(tmp_path, library):
@@ -1349,7 +1373,7 @@ def test_weft_mcp_names_the_extra_when_the_sdk_is_missing(monkeypatch, capsys):
     )
     status = main(["mcp", "--configuration", "weft.toml", "--sources", "*.sysml"])
     assert status == 1
-    assert "weft[mcp]" in capsys.readouterr().err
+    assert "mdd-weft[mcp]" in capsys.readouterr().err
 
 
 @needs_checkout
@@ -1600,7 +1624,7 @@ def test_validate_refuses_a_policy_shape_pyshacl_cannot_load_on_a_ref(tmp_path, 
     shape, reason = UNLOADABLE["a count that is not an integer"]
     policy = POLICY.split(b"\n\n")[0] + b"\n\n" + shape
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert f"the shapes cannot be applied to the refs/heads/main: {reason}" in refused
+    assert f"the shapes cannot be applied to refs/heads/main: {reason}" in refused
 
 
 OWNERS_POLICY = POLICY.split(b"\n\n")[0] + (
@@ -1640,6 +1664,58 @@ def test_validate_names_the_one_shape_whose_property_chain_reaches_a_blank_shape
         "shared": {None},
         "seen": {f"{policy}Y"},
     }
+
+
+RULES_POLICY = b"""@prefix ex: <https://example.org/weft/service-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+ex:RuledShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:first ; sh:object true ] ,
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:second ; sh:object true ] ,
+        ex:SharedRule .
+
+ex:SharedRule a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:shared ; sh:object true .
+
+ex:OuterShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule ex:SharedRule ;
+    sh:property [
+        sh:path tk:declaredName ;
+        sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:third ; sh:object true ] ;
+    ] .
+"""
+
+
+def membrane_rule_counts(records):
+    return [
+        record.args[0]
+        for record in records
+        if record.name == "holonic._membrane" and record.levelno == logging.WARNING
+    ]
+
+
+def test_validate_counts_the_rules_holonic_does_not_run(tmp_path, library, caplog):
+    project = policy_project(tmp_path, library, RULES_POLICY)
+    with caplog.at_level(logging.WARNING, logger="holonic"):
+        validated = service.validation(project)
+    policy = f"{SERVICE_BASE}policy#"
+    assert validated.rules_not_run == {
+        "count": 4,
+        "shapes": [f"{policy}OuterShape", f"{policy}RuledShape"],
+    }
+    assert membrane_rule_counts(caplog.records) == [4]
+
+
+def test_validate_counts_no_rule_for_shapes_without_one(tmp_path, library, caplog):
+    project = small(tmp_path, library, {"p.sysml": MEASURED})
+    with caplog.at_level(logging.WARNING, logger="holonic"):
+        validated = service.validation(project)
+    assert validated.rules_not_run == {"count": 0, "shapes": []}
+    assert membrane_rule_counts(caplog.records) == []
 
 
 def test_validate_fails_a_ref_whose_policy_gives_a_violation_and_orders_the_results(
@@ -1729,7 +1805,7 @@ def test_validate_refuses_a_ref_whose_policy_declares_two_untargeted_severities(
         ).encode()
     )
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert "the shapes cannot be applied to the refs/heads/main: ValueError: " in refused
+    assert "the shapes cannot be applied to refs/heads/main: ValueError: " in refused
     assert "declares 2 values of cga:untargetedTypeSeverity" in refused
 
 
@@ -1785,6 +1861,45 @@ def test_the_working_tree_takes_the_untargeted_severity_of_the_current_ref(
 ):
     validated = working_tree_validated(tmp_path, library, refs, declarations)
     assert_untargeted_agrees(validated, severity)
+
+
+def two_severities(tmp_path, library, more=b""):
+    """A project on ``MEASURED`` whose policy declares ``sh:Info`` and ``sh:Violation``
+    for the holon of ``main``, the current ref, followed by ``more``."""
+    main = f"<{SERVICE_BASE}holon/branch/main> cga:untargetedTypeSeverity"
+    policy = (
+        POLICY.split(b"\n\n")[0]
+        + b"\n@prefix cga: <urn:holonic:ontology:> .\n\n"
+        + f"{main} sh:Info .\n{main} sh:Violation .\n".encode()
+        + more
+    )
+    checkout = repository(
+        tmp_path / "checkout",
+        {
+            "weft.toml": SMALL_CONFIGURATION + b'shapes = ["policy/*.ttl"]\n' + CURRENT_MAIN,
+            "policy/project.ttl": policy,
+            "models/p.sysml": MEASURED,
+        },
+    )
+    return Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
+
+
+def test_validate_refuses_the_working_tree_when_the_current_ref_declares_two_untargeted_severities(
+    tmp_path, library
+):
+    refused = refusal(two_severities(tmp_path, library), "validate")
+    assert "the shapes cannot be applied to the working tree: " in refused
+    assert "declares 2 values of cga:untargetedTypeSeverity" in refused
+    assert f"{SERVICE_BASE}holon/branch/main" in refused
+    assert "http://www.w3.org/ns/shacl#Info, http://www.w3.org/ns/shacl#Violation" in refused
+
+
+def test_one_severity_for_the_working_trees_holon_precedes_two_for_the_current_refs(
+    tmp_path, library
+):
+    declared = f"<{SERVICE_BASE}holon/working-tree> cga:untargetedTypeSeverity sh:Warning .\n"
+    validated = output(two_severities(tmp_path, library, declared.encode()), "validate")
+    assert_untargeted_agrees(validated, "Warning")
 
 
 def test_a_severity_declared_for_the_working_trees_holon_precedes_the_current_refs(

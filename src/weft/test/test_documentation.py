@@ -167,16 +167,16 @@ def test_a_requirement_is_listed_with_its_text_and_its_links(corpus_pages):
         "verified by: VER-002",
         f"issue: {ISSUE_21}",
         "commit: [commit:fee09d3824ce3b779af326e49a16b442bea487ba](<https://github.com/",
-        "test: [test:pump/test_mass.py::test_dry_mass](<https://example.org/weft/"
-        "profile-corpus/test/pump%2Ftest_mass%2Epy%3A%3Atest_dry_mass>), "
-        "[test:pump/test_mass.py::test_wet_mass](",
+        "test: [test:pump.test_mass.test_dry_mass](<https://example.org/weft/"
+        "profile-corpus/test/pump%2Etest_mass%2Etest_dry_mass>), "
+        "[test:pump.test_mass.test_wet_mass](",
         "decision: [decision:0008](<https://example.org/weft/decision/0008>)",
     ):
         assert link in mass
     assert "| satisfies: SYS-001 |" in requirements["pump1"]
     case = requirements["TransferTest"]
     assert "verifies: SYS-003, SYS-004" in case
-    assert "test script: [test:skid/test_transfer.py::test_transfer_rate](" in case
+    assert "test script: [test:skid.test_transfer.test_transfer_rate](" in case
 
 
 def test_the_corpus_uses_every_relation_and_both_kinds_of_end(corpus_pages):

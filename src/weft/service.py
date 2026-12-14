@@ -7,7 +7,7 @@ Every call reads the project's sources from the working tree, ``validate``
 from a recorded ref's commit when it is given one, and ``run_intent`` from
 the commits of the recorded refs, and keeps no state between calls.
 :func:`server` registers the tools with the MCP Python SDK, which the extra
-``weft[mcp]`` installs, and ``weft mcp`` serves them over standard input and
+``mdd-weft[mcp]`` installs, and ``weft mcp`` serves them over standard input and
 output. The service makes no network request.
 """
 
@@ -290,6 +290,15 @@ class Untargeted(TypedDict):
 
     count: int
     severity: UntargetedSeverity
+
+
+class RulesNotRun(TypedDict):
+    """The ``sh:rule`` values of the shapes a validation applied, none of which it runs."""
+
+    count: int
+    """The number of distinct ``sh:rule`` values."""
+    shapes: list[str]
+    """The IRIs of the shapes that declare them, in order."""
 
 
 class ValidationOutput(TypedDict):
@@ -686,18 +695,19 @@ def specialized(
     return summaries
 
 
-def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
-    """Check the project's sources with sysml-toolkit and the standard library.
+class Check(NamedTuple):
+    """What ``check`` returns, and where the findings it leaves out are."""
 
-    The check resolves every project source; ``paths``, relative to the
-    checkout's top level, limits the findings reported to those sources.
-    ``passed`` is true when the project has no finding at all.
+    output: CheckOutput
+    """The output of ``check``."""
+    elsewhere: tuple[str, ...]
+    """The paths of the project's sources that hold a finding ``paths`` leaves out, sorted."""
 
-    Raises:
-        ServiceError: A path in ``paths`` names no source.
-        weft.refs.RefError: The sources are refused as
-            ``weft.versions.working_tree_sources`` states.
-        sysmlv2.Error: The standard library cannot be loaded.
+
+def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
+    """Return the output of :func:`check` with the sources whose findings it leaves out.
+
+    The arguments and the errors are those of :func:`check`.
     """
     tree = read_working_tree(project)
     unknown = sorted(set(paths or ()) - set(tree.by_path))
@@ -705,9 +715,13 @@ def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
         raise ServiceError(f"{unknown} name no source of the project")
     findings = sysmlv2.check(tree.texts(), lib=str(project.library))
     reported: list[CheckFinding] = []
+    elsewhere: set[str] = set()
     for finding in findings:
         source = tree.by_name.get(finding.unit)
-        if source is None or (paths and source.path not in paths):
+        if source is None:
+            continue
+        if paths and source.path not in paths:
+            elsewhere.add(source.path)
             continue
         # Provisional (zwelz3/weft#125): the bindings' findings carry no end,
         # so the span ends where it starts, and they omit the unused private
@@ -722,11 +736,28 @@ def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
                 "span": span(source, at, at),
             }
         )
-    return {
+    output: CheckOutput = {
         "passed": not findings,
         "findings": reported,
         "untracked": untracked_sources(project.root, working_model(project).sources),
     }
+    return Check(output, tuple(sorted(elsewhere)))
+
+
+def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
+    """Check the project's sources with sysml-toolkit and the standard library.
+
+    The check resolves every project source; ``paths``, relative to the
+    checkout's top level, limits the findings reported to those sources.
+    ``passed`` is true when the project has no finding at all.
+
+    Raises:
+        ServiceError: A path in ``paths`` names no source.
+        weft.refs.RefError: The sources are refused as
+            ``weft.versions.working_tree_sources`` states.
+        sysmlv2.Error: The standard library cannot be loaded.
+    """
+    return checking(project, paths).output
 
 
 DERIVATION_FAILURES = (ToolkitError, DerivationError, ConfigurationError)
@@ -1212,6 +1243,10 @@ def working_tree_policy(
     ``policy`` is returned unchanged when it is ``None``, when it declares a
     severity for the working tree's holon, when no ref is recorded, or when it
     declares none for the current ref's holon. A restated graph is a new graph.
+
+    Raises:
+        ServiceError: ``policy`` declares more than one severity for the
+            current ref's holon and none for the working tree's.
     """
     if policy is None or not configuration.refs:
         return policy
@@ -1219,12 +1254,18 @@ def working_tree_policy(
     if (holon, CGA.untargetedTypeSeverity, None) in policy:
         return policy
     current = URIRef(version_holon(base, configuration.current_ref()))
-    declared = policy.value(current, CGA.untargetedTypeSeverity)
-    if declared is None:
+    declared = sorted(set(policy.objects(current, CGA.untargetedTypeSeverity)), key=str)
+    if not declared:
         return policy
+    if len(declared) > 1:
+        raise ServiceError(
+            f"the shapes cannot be applied to the {WORKING_TREE}: the policy declares "
+            f"{len(declared)} values of cga:untargetedTypeSeverity for {current}, the holon of "
+            f"the current ref: {', '.join(str(value) for value in declared)}"
+        )
     restated = Graph()
     restated += policy
-    restated.add((holon, CGA.untargetedTypeSeverity, declared))
+    restated.add((holon, CGA.untargetedTypeSeverity, declared[0]))
     return restated
 
 
@@ -1241,16 +1282,32 @@ def severity_order(result: ShapeResult) -> tuple[int, str, str, str, str, str]:
 
 
 class Validation(NamedTuple):
-    """What ``validate`` returns, and the graph it validated."""
+    """What ``validate`` returns, the graph it validated, and the rules it did not run."""
 
     output: ValidationOutput
     """The output of ``validate``."""
     normative: Graph
     """The normative graph of the version holon the shapes ran over."""
+    rules_not_run: RulesNotRun
+    """The ``sh:rule`` values of the shapes, which holonic's membrane validation
+    does not run, as :func:`rules_not_run` gives them."""
+
+
+def rules_not_run(shapes: Graph) -> RulesNotRun:
+    """Return the number of distinct ``sh:rule`` values of ``shapes``, and the shapes
+    that declare them: each by its IRI, a blank node by the IRI :func:`owning_shape`
+    gives, and a blank node it gives none for left out.
+    """
+    declaring = {owning_shape(shapes, str(shape)) for shape in shapes.subjects(SH.rule, None)}
+    return {
+        "count": len(set(shapes.objects(None, SH.rule))),
+        "shapes": sorted(shape for shape in declaring if shape is not None),
+    }
 
 
 def validation(project: Project, ref: str | None = None) -> Validation:
-    """Return the output of :func:`validate` with the normative graph it validated.
+    """Return the output of :func:`validate` with the normative graph it validated and
+    the ``sh:rule`` values of the shapes it applied.
 
     The arguments and the errors are those of :func:`validate`.
     """
@@ -1291,9 +1348,10 @@ def validation(project: Project, ref: str | None = None) -> Validation:
     except ShapeTargetError as error:
         raise ServiceError(str(error)) from error
     except Exception as error:
-        logger.warning("the shapes cannot be applied to the %s", label, exc_info=True)
+        subject = f"the {label}" if ref is None else label
+        logger.warning("the shapes cannot be applied to %s", subject, exc_info=True)
         raise ServiceError(
-            f"the shapes cannot be applied to the {label}: {type(error).__name__}: {error}"
+            f"the shapes cannot be applied to {subject}: {type(error).__name__}: {error}"
         ) from error
     results: list[ShapeResult] = [
         {
@@ -1327,7 +1385,7 @@ def validation(project: Project, ref: str | None = None) -> Validation:
         },
         "untracked": untracked,
     }
-    return Validation(output, normative)
+    return Validation(output, normative, rules_not_run(shapes))
 
 
 def validate(project: Project, ref: str | None = None) -> ValidationOutput:
@@ -1732,7 +1790,7 @@ def server(project: Project) -> MCPServer:
     cannot do what it is asked returns a tool error whose text states why.
 
     Raises:
-        ImportError: The MCP Python SDK is not installed (``weft[mcp]``).
+        ImportError: The MCP Python SDK is not installed (``mdd-weft[mcp]``).
     """
     from mcp.server.mcpserver import Context, MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
@@ -1848,6 +1906,6 @@ def serve(project: Project) -> None:
     client closes the connection.
 
     Raises:
-        ImportError: The MCP Python SDK is not installed (``weft[mcp]``).
+        ImportError: The MCP Python SDK is not installed (``mdd-weft[mcp]``).
     """
     server(project).run("stdio")

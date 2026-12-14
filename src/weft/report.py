@@ -4,10 +4,14 @@ A report reads the projection graphs of the version holon of one recorded ref
 (its projection and its report graph, decision 0016) and the interior of each
 source holon the model holon pairs with that ref by ``mdl:resolvedAgainst``,
 and runs the SELECT queries in ``src/weft/queries/`` over the union of those
-graphs (R8.1, R8.2, DN7). It reads no normative graph. A source holon with no
-pairing, such as a test report, is not read. A report reads graphs and emits
-no triple. ``queries/README.md`` states each column, each component column,
-and each gap kind.
+graphs (R8.1, R8.2, DN7). It reads the synchronization time of a paired issue
+snapshot from that source holon's context (R5.4). It reads the interior of
+each test report's source holon, which pairs with no ref, for the latest
+result of each test a row lists (decision 0022). It reads no normative graph.
+A report reads graphs and emits no triple. ``COLUMNS``, ``COMPONENT_COLUMNS``,
+``GAP_KINDS``, ``ISSUE_GAP_KINDS``, and ``TEST_GAP_KINDS`` name each column,
+each component column, and each gap kind, and the header of each query file
+states what the query selects.
 
 The gaps about requirements and components are computed from the rows and
 the component sections, so a gap and the row or section it is about agree.
@@ -20,16 +24,25 @@ between two refs is reported as one removed and one added.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import unquote
 
 from holonic import HolonicDataset
 from rdflib import Graph, Literal, URIRef, Variable
 from rdflib.term import Node
 
-from weft.configuration import RecordedRef
+from weft.configuration import (
+    ISSUES_ADAPTER,
+    TEST_INVENTORY_ADAPTER,
+    TEST_RESULTS_ADAPTER,
+    RecordedRef,
+)
 from weft.holons import WorkingTreeConfiguration, model_holon, version_holon
 from weft.markdown import (
     BLANK,
@@ -37,11 +50,13 @@ from weft.markdown import (
     cell,
     hash_code,
     joined,
+    link,
     markup,
     page,
     table,
     table_row,
 )
+from weft.normative import escape_name
 from weft.projection import prepared
 from weft.vocabulary import MODEL, PROJECTION, TEST
 
@@ -70,6 +85,8 @@ class GapKind(NamedTuple):
     """The kind's identifier."""
     title: str
     """The heading the kind is rendered under."""
+    relation: str = "by"
+    """The words between the subject and the element of an entry that names both."""
 
 
 GAP_KINDS = (
@@ -81,13 +98,49 @@ GAP_KINDS = (
     GapKind("derived-without-original", "Derivations with no original end"),
     GapKind("violated-claim", "Satisfy claims verify reports as violated"),
 )
-"""The gap kinds the gap analysis computes, in the order it lists them."""
+"""The gap kinds the gap analysis computes for every ref, in the order it lists them."""
+
+UNSYNCHRONIZED_ISSUE = "unsynchronized-issue"
+CLOSED_ISSUES = "closed-issues"
+ISSUE_GAP_KINDS = (
+    GapKind(
+        UNSYNCHRONIZED_ISSUE,
+        "Issue keys that resolve to no synchronized issue",
+        "tracked by",
+    ),
+    GapKind(CLOSED_ISSUES, "Requirements with another gap whose every issue is closed"),
+)
+"""The gap kinds the gap analysis computes only for a ref paired with an issue snapshot,
+in the order it lists them after :data:`GAP_KINDS`."""
+
+UNINVENTORIED_TEST = "uninventoried-test"
+TEST_GAP_KINDS = (
+    GapKind(
+        UNINVENTORIED_TEST,
+        "Test keys that resolve to no inventoried test",
+        "validated by",
+    ),
+)
+"""The gap kinds the gap analysis computes only for a ref paired with a test inventory,
+in the order it lists them after :data:`ISSUE_GAP_KINDS`."""
+
+EVERY_GAP_KIND = (*GAP_KINDS, *ISSUE_GAP_KINDS, *TEST_GAP_KINDS)
+
+INVENTORIED = "inventoried"
+NOT_INVENTORIED = "not inventoried"
+"""The state of a test a ``validatedBy`` key names that a ref's test inventories do not hold."""
+NO_RESULT = "no result"
+"""The state of a linked test that no test report holds a result of."""
+
+NOT_SYNCHRONIZED = "not synchronized"
+"""The state of a linked issue that a ref's issue snapshots do not hold."""
 
 NOT_COMPUTED = (
     "Issue keys in the model that resolve to no synchronized issue are not listed, "
     "because no source holon holds synchronized issues (R5.4)."
 )
-"""The gap kind of R8.2 the gap analysis does not compute, and why."""
+"""What a report says of the gap kind of R8.2 it does not compute for a ref paired with
+no issue snapshot."""
 
 
 class Labeled(NamedTuple):
@@ -116,10 +169,20 @@ class Link(NamedTuple):
     """An issue, commit, or test a requirement links to."""
 
     target: Labeled
-    """The issue, commit, or test."""
+    """The issue, commit, or test, labeled by its name in a source holon, then by
+    its trace key (:func:`trace_key`)."""
     basis: str
     """``trackedBy``, ``implementedBy``, or ``validatedBy`` for a trace link of the
     model, or ``tag`` for a test a test inventory tags with the requirement."""
+    state: str | None = None
+    """An issue's state in the ref's issue snapshot: ``open`` or ``closed``, followed by
+    its state reason when the snapshot gives one (``closed: completed``,
+    ``open: reopened``), or ``not synchronized`` for an issue it does not hold. A
+    test's state, its parts separated by ``, ``: ``inventoried`` or ``not inventoried``
+    for a test a ``validatedBy`` key names on a ref paired with a test inventory, and
+    then, when the model has a test report, each latest result of the test as
+    ``{outcome} at {commit}``, or ``no result``. ``None`` for a commit, and for an
+    issue or a test with no such part."""
 
 
 class Entry(NamedTuple):
@@ -132,7 +195,7 @@ class Entry(NamedTuple):
 
 
 class Row(NamedTuple):
-    """One row of the traceability matrix, each column sorted."""
+    """One row of the traceability matrix, each column sorted (:func:`sort_key`)."""
 
     requirement: Labeled
     """The requirement, labeled by its short name, then its qualified name, then
@@ -174,6 +237,15 @@ COLUMNS: Mapping[str, str] = {
 }
 """The heading of each column of a row after the requirement, in rendering order."""
 
+UNDECIDED = "undecided"
+"""The ``proj:verdict`` of a satisfy claim sysml-toolkit's ``verify`` does not decide."""
+
+ALL_UNDECIDED = f"The verdict of every satisfy claim is `{UNDECIDED}`."
+"""The sentence a rendered matrix states the verdicts by when every claim is undecided."""
+
+LINK_COLUMNS = ("issues", "commits", "tests")
+"""The columns of a row that hold :class:`Link` values."""
+
 
 class Component(NamedTuple):
     """A component section: an element stereotyped as a component or named by a satisfy claim."""
@@ -199,20 +271,32 @@ class Gap(NamedTuple):
     kind: str
     """The name of its ``GapKind``."""
     subject: Labeled
-    """The requirement or component the entry is about."""
+    """The requirement or component the entry is about, or the element whose trace
+    metadata holds an unsynchronized issue key or a test key no inventory holds."""
     element: Labeled | None = None
-    """The satisfying element of a violated claim, and ``None`` for every other kind."""
+    """The satisfying element of a violated claim, the issue of an unsynchronized issue
+    key, the test of a test key no inventory holds, and ``None`` for every other kind."""
 
 
 class Analysis(NamedTuple):
     """The traceability matrix, the component sections, and the gap analysis of a graph."""
 
     rows: tuple[Row, ...]
-    """One row per requirement, by label."""
+    """One row per requirement, by label in :func:`natural` order."""
     components: tuple[Component, ...]
-    """One section per component, by label."""
+    """One section per component, by label in :func:`natural` order."""
     gaps: tuple[Gap, ...]
-    """The gaps, by kind in ``GAP_KINDS`` order and then by label."""
+    """The gaps, by kind in ``EVERY_GAP_KIND`` order, and then by label in
+    :func:`natural` order."""
+
+
+class Synchronization(NamedTuple):
+    """An issue snapshot a report reads, and the time its state was read from the issue system."""
+
+    source: str
+    """The name of the snapshot's source holon."""
+    time: str
+    """``mdl:synchronizedAt`` of the source holon, in UTC (``2026-12-13T08:30:00Z``)."""
 
 
 class Report(NamedTuple):
@@ -230,12 +314,18 @@ class Report(NamedTuple):
     """As in ``Analysis``."""
     gaps: tuple[Gap, ...]
     """As in ``Analysis``."""
+    synchronized: tuple[Synchronization, ...] = ()
+    """The issue snapshots paired with the ref, by source name; empty when none is."""
     configuration_commit: str | None = None
     """The commit whose ``weft.toml`` the ref was derived with, or ``None`` when its
     commit holds none."""
     working_tree: WorkingTreeConfiguration | None = None
     """The working tree's ``weft.toml``, when the ref's configuration or its ``[model]``
     settings were read from it, as the version holon's context records it."""
+    inventories: tuple[str, ...] = ()
+    """The names of the test inventory source holons paired with the ref, sorted."""
+    results: tuple[str, ...] = ()
+    """The names of the test report source holons of the model, sorted."""
 
 
 class Change(NamedTuple):
@@ -313,6 +403,35 @@ def label(graph: Graph, node: Node) -> Labeled:
     return Labeled(str(node), str(node))
 
 
+def trace_key(iri: str, key_bases: Mapping[str, str]) -> str | None:
+    """Return the trace key ``kind:identifier`` that resolves to ``iri``.
+
+    Args:
+        iri: An IRI.
+        key_bases: The base of each key kind, keyed by the kind's name
+            (``weft.configuration.Configuration.key_bases``).
+
+    Returns:
+        The key ``weft.normative.resolve_key`` resolves to ``iri``, of the kind
+        with the longest base when several kinds have one, or ``None`` when no
+        kind has one.
+    """
+    for kind, base in sorted(key_bases.items(), key=lambda item: (-len(item[1]), item[0])):
+        if iri.startswith(base):
+            identifier = unquote(iri[len(base) :])
+            if identifier and base + escape_name(identifier) == iri:
+                return f"{kind}:{identifier}"
+    return None
+
+
+def link_target(graph: Graph, node: Node, key_bases: Mapping[str, str]) -> Labeled:
+    """Return ``node`` with its label in ``graph``, or with its trace key when it has no label."""
+    labeled = label(graph, node)
+    if labeled.label != labeled.iri:
+        return labeled
+    return Labeled(labeled.iri, trace_key(labeled.iri, key_bases) or labeled.iri)
+
+
 def text(value: Node | None) -> str | None:
     """Return a bound literal's lexical form, or ``None`` for an unbound variable."""
     return None if value is None else str(value)
@@ -331,7 +450,8 @@ def gap_text(gap: Gap) -> str:
     """Return the text a gap is rendered as."""
     if gap.element is None:
         return gap.subject.label
-    return f"{gap.subject.label} by {gap.element.label}"
+    relation = next(kind.relation for kind in EVERY_GAP_KIND if kind.name == gap.kind)
+    return f"{gap.subject.label} {relation} {gap.element.label}"
 
 
 def cell_value(value: Any) -> str:
@@ -344,7 +464,9 @@ def cell_value(value: Any) -> str:
             return f"{value.element.label} ({verdict})"
         return f"{value.element.label} ({verdict}, through {value.through.label})"
     if isinstance(value, Link):
-        return f"{value.target.label} ({value.basis})"
+        if value.state is None:
+            return f"{value.target.label} ({value.basis})"
+        return f"{value.target.label} ({value.basis}, {value.state})"
     if isinstance(value, Entry):
         return f"{value.entry.label} ({value.kind})"
     if isinstance(value, Gap):
@@ -352,9 +474,31 @@ def cell_value(value: Any) -> str:
     return str(value)
 
 
-def sort_key(value: Any) -> tuple[str, ...]:
-    """Return the key values are sorted by: their rendered text, then their IRIs."""
-    return (cell_value(value), *iris(value))
+DIGITS = re.compile(r"(\d+)")
+
+
+def magnitude(digits: str) -> tuple[int, str]:
+    """Return a key that orders runs of decimal digits by the numbers they write."""
+    significant = "".join(str(unicodedata.digit(digit)) for digit in digits).lstrip("0")
+    return len(significant), significant
+
+
+def natural(text: str) -> tuple[tuple[int, str] | str, ...]:
+    """Return a key that orders ``text`` with each run of digits compared as a number.
+
+    ``R9.2`` precedes ``R9.10``, and ``R2.1`` precedes ``R10.1``.
+    """
+    return tuple(
+        magnitude(part) if index % 2 else part for index, part in enumerate(DIGITS.split(text))
+    )
+
+
+def sort_key(value: Any) -> tuple[Any, ...]:
+    """Return the key values are sorted by: their rendered text in :func:`natural`
+    order, then that text, then their IRIs.
+    """
+    rendered = cell_value(value)
+    return (natural(rendered), rendered, *iris(value))
 
 
 def ordered(values: Iterable[Any]) -> tuple[Any, ...]:
@@ -394,13 +538,70 @@ def ancestors(covering: Mapping[str, set[Node]], iri: str) -> set[Node]:
     return found
 
 
-def analyze(graph: Graph) -> Analysis:
+def issue_states(graph: Graph) -> dict[str, str]:
+    """Return the state of each issue of ``graph``'s issue snapshots, by its IRI.
+
+    A state is ``open`` or ``closed``, followed by the state reason when the
+    snapshot gives one (``closed: completed``).
+    """
+    states = {}
+    for solution in select(graph, "issue-states.rq"):
+        reason = text(solution.get("reason"))
+        state = str(solution["state"])
+        states[str(solution["issue"])] = f"{state}: {reason}" if reason else state
+    return states
+
+
+def latest_results(results: Graph) -> dict[str, tuple[str, ...]]:
+    """Return each latest result of each test of ``results``, by the test's IRI.
+
+    A result is rendered ``{outcome} at {commit}``. A result is a latest result
+    of its test unless another result of the test has a later
+    ``tst:startedAt``, so a result without a start time is always one
+    (decision 0022).
+    """
+    found: dict[str, list[tuple[datetime | None, str]]] = defaultdict(list)
+    for solution in select(results, "test-results.rq"):
+        started = solution.get("started")
+        moment = started.toPython() if isinstance(started, Literal) else None
+        timed = isinstance(moment, datetime) and moment.tzinfo is not None
+        found[str(solution["test"])].append(
+            (moment if timed else None, f"{solution['outcome']} at {solution['commit']}")
+        )
+    latest = {}
+    for test, runs in found.items():
+        newest = max((moment for moment, _ in runs if moment is not None), default=None)
+        latest[test] = tuple(
+            sorted({result for moment, result in runs if moment is None or moment == newest})
+        )
+    return latest
+
+
+def analyze(
+    graph: Graph,
+    key_bases: Mapping[str, str] | None = None,
+    issues_synchronized: bool = False,
+    tests_inventoried: bool = False,
+    results: Graph | None = None,
+) -> Analysis:
     """Return the traceability matrix (R8.1), the component sections, and the gap
     analysis (R8.2) of the union of a ref's graphs.
 
     Args:
         graph: A projection, its report graph, and the interiors of the source
             holons paired with it, in one graph.
+        key_bases: The base of each key kind, by which an issue, commit, or
+            test with no label is labeled by its trace key; with none, it is
+            labeled by its IRI.
+        issues_synchronized: Whether ``graph`` holds an issue snapshot, which
+            can hold no issue. With one, each linked issue carries its state
+            and the gaps of ``ISSUE_GAP_KINDS`` are computed.
+        tests_inventoried: Whether ``graph`` holds a test inventory. With one,
+            each test a ``validatedBy`` key names carries whether the
+            inventory holds it, and the gaps of ``TEST_GAP_KINDS`` are computed.
+        results: The interiors of the model's test report source holons, in
+            one graph, or ``None`` when the model has none. With one, each
+            linked test carries its latest results.
     """
     requirements: dict[str, Labeled] = {}
     names: dict[str, str | None] = {}
@@ -437,9 +638,33 @@ def analyze(graph: Graph) -> Analysis:
         cases.add(label(graph, solution["verificationCase"]))
         if "usage" in solution:
             cases.add(label(graph, solution["usage"]))
+    states = issue_states(graph) if issues_synchronized else None
+    unsynchronized: set[tuple[Node, Node]] = set()
+    inventoried = (
+        {str(solution["test"]) for solution in select(graph, "inventoried-tests.rq")}
+        if tests_inventoried
+        else None
+    )
+    latest = None if results is None else latest_results(results)
+    uninventoried: set[tuple[Node, Node]] = set()
     for solution in select(graph, "requirement-links.rq"):
-        link = Link(label(graph, solution["target"]), str(solution["basis"]))
-        columns[str(solution["requirement"])][str(solution["column"])].add(link)
+        target, column, basis = solution["target"], str(solution["column"]), str(solution["basis"])
+        state = None
+        if states is not None and column == "issues":
+            state = states.get(str(target), NOT_SYNCHRONIZED)
+            if str(target) not in states:
+                unsynchronized.add((solution["requirement"], target))
+        if column == "tests":
+            parts: list[str] = []
+            if inventoried is not None and basis == "validatedBy":
+                parts.append(INVENTORIED if str(target) in inventoried else NOT_INVENTORIED)
+                if str(target) not in inventoried:
+                    uninventoried.add((solution["requirement"], target))
+            if latest is not None:
+                parts += latest.get(str(target), (NO_RESULT,))
+            state = ", ".join(parts) or None
+        link = Link(link_target(graph, target, key_bases or {}), basis, state)
+        columns[str(solution["requirement"])][column].add(link)
     rows = tuple(
         sorted(
             (
@@ -450,7 +675,7 @@ def analyze(graph: Graph) -> Analysis:
                 )
                 for iri, requirement in requirements.items()
             ),
-            key=lambda row: (row.requirement.label, row.requirement.iri),
+            key=lambda row: sort_key(row.requirement),
         )
     )
     stereotyped = {str(solution["component"]) for solution in select(graph, "components.rq")}
@@ -472,7 +697,7 @@ def analyze(graph: Graph) -> Analysis:
                 )
                 for iri in stereotyped | set(satisfies)
             ),
-            key=lambda component: (component.component.label, component.component.iri),
+            key=lambda component: sort_key(component.component),
         )
     )
     by_kind: dict[str, set[Gap]] = defaultdict(set)
@@ -504,8 +729,137 @@ def analyze(graph: Graph) -> Analysis:
                         label(graph, element),
                     )
                 )
-    gaps = tuple(gap for kind in GAP_KINDS for gap in ordered(by_kind[kind.name]))
+    if states is not None:
+        with_gap = {gap.subject.iri for found in by_kind.values() for gap in found}
+        for row in rows:
+            closed = all((link.state or "").startswith("closed") for link in row.issues)
+            if row.issues and closed and row.requirement.iri in with_gap:
+                by_kind[CLOSED_ISSUES].add(Gap(CLOSED_ISSUES, row.requirement))
+        for element, issue in unsynchronized:
+            by_kind[UNSYNCHRONIZED_ISSUE].add(
+                Gap(
+                    UNSYNCHRONIZED_ISSUE,
+                    label(graph, element),
+                    link_target(graph, issue, key_bases or {}),
+                )
+            )
+    for element, test in uninventoried:
+        by_kind[UNINVENTORIED_TEST].add(
+            Gap(
+                UNINVENTORIED_TEST,
+                label(graph, element),
+                link_target(graph, test, key_bases or {}),
+            )
+        )
+    gaps = tuple(gap for kind in EVERY_GAP_KIND for gap in ordered(by_kind[kind.name]))
     return Analysis(rows, components, gaps)
+
+
+def model_description(dataset: HolonicDataset, base: str) -> Graph:
+    """Return the interior of the model holon of the project with base ``base``.
+
+    Raises:
+        ValueError: The dataset holds no model holon for ``base``.
+    """
+    model = dataset.get_holon(model_holon(base))
+    if model is None:
+        raise ValueError(f"the dataset holds no model holon for the base {base}")
+    description = Graph()
+    for graph_iri in model.interior_graphs:
+        description += dataset.backend.get_graph(graph_iri)
+    return description
+
+
+def utc_time(value: Node) -> str:
+    """Return a node as text, a literal time with a zone as ``2026-12-13T08:30:00Z`` in UTC."""
+    moment = value.toPython() if isinstance(value, Literal) else None
+    if isinstance(moment, datetime) and moment.tzinfo is not None:
+        return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return str(value)
+
+
+def synchronizations(
+    dataset: HolonicDataset, base: str, ref: RecordedRef
+) -> tuple[Synchronization, ...]:
+    """Return the issue snapshots the model holon pairs with ``ref``, by source name.
+
+    The arguments are those of :func:`ref_graph`.
+
+    Raises:
+        ValueError: The dataset holds no model holon for ``base``, or the
+            context of a paired issue snapshot's source holon gives no
+            ``mdl:synchronizedAt``.
+    """
+    description = model_description(dataset, base)
+    found = []
+    for source in description.subjects(MODEL.resolvedAgainst, URIRef(version_holon(base, ref))):
+        if description.value(source, MODEL.adapter) != Literal(ISSUES_ADAPTER):
+            continue
+        info = dataset.get_holon(str(source))
+        time = None
+        for graph_iri in () if info is None else info.context_graphs:
+            time = time or dataset.backend.get_graph(graph_iri).value(source, MODEL.synchronizedAt)
+        if info is None or time is None:
+            raise ValueError(f"the issue source holon {source} states no synchronization time")
+        found.append(Synchronization(info.label or info.iri, utc_time(time)))
+    return tuple(sorted(found))
+
+
+def source_names(dataset: HolonicDataset, sources: Iterable[Node | str]) -> tuple[str, ...]:
+    """Return the labels of the source holons ``sources``, sorted."""
+    names = []
+    for source in sources:
+        info = dataset.get_holon(str(source))
+        names.append(str(source) if info is None else info.label or info.iri)
+    return tuple(sorted(names))
+
+
+def inventories(dataset: HolonicDataset, base: str, ref: RecordedRef) -> tuple[str, ...]:
+    """Return the names of the test inventory source holons the model holon pairs with ``ref``.
+
+    The arguments are those of :func:`ref_graph`.
+
+    Raises:
+        ValueError: The dataset holds no model holon for ``base``.
+    """
+    description = model_description(dataset, base)
+    version = URIRef(version_holon(base, ref))
+    return source_names(
+        dataset,
+        (
+            source
+            for source in description.subjects(MODEL.resolvedAgainst, version)
+            if description.value(source, MODEL.adapter) == Literal(TEST_INVENTORY_ADAPTER)
+        ),
+    )
+
+
+def result_graph(dataset: HolonicDataset, base: str) -> tuple[Graph | None, tuple[str, ...]]:
+    """Return the interiors of the model's test report source holons, in one graph.
+
+    Args:
+        dataset: Holons that ``weft.holons.build_holons`` built.
+        base: The project's base.
+
+    Returns:
+        The graph, or ``None`` when the model holon describes no test report,
+        and the source holons' labels, sorted.
+
+    Raises:
+        ValueError: The dataset holds no model holon for ``base``.
+    """
+    description = model_description(dataset, base)
+    sources = sorted(
+        str(source) for source in description.subjects(MODEL.adapter, Literal(TEST_RESULTS_ADAPTER))
+    )
+    if not sources:
+        return None, ()
+    graph = Graph()
+    for source in sources:
+        info = dataset.get_holon(source)
+        for graph_iri in () if info is None else info.interior_graphs:
+            graph += dataset.backend.get_graph(graph_iri)
+    return graph, source_names(dataset, sources)
 
 
 def ref_graph(dataset: HolonicDataset, base: str, ref: RecordedRef) -> tuple[Graph, str, list[str]]:
@@ -526,16 +880,12 @@ def ref_graph(dataset: HolonicDataset, base: str, ref: RecordedRef) -> tuple[Gra
         ValueError: The dataset holds no model holon for ``base``, or the
             model holon records no version holon for ``ref``.
     """
-    model = dataset.get_holon(model_holon(base))
-    if model is None:
-        raise ValueError(f"the dataset holds no model holon for the base {base}")
-    description = Graph()
-    for graph_iri in model.interior_graphs:
-        description += dataset.backend.get_graph(graph_iri)
+    description = model_description(dataset, base)
     version = URIRef(version_holon(base, ref))
     commit = description.value(version, MODEL.commit)
     holon = dataset.get_holon(str(version))
-    if (URIRef(model.iri), MODEL.recordedRef, version) not in description or holon is None:
+    recorded = (URIRef(model_holon(base)), MODEL.recordedRef, version) in description
+    if not recorded or holon is None:
         raise ValueError(f"the model holon records no version holon for {ref.full_name}")
     graph = Graph()
     for graph_iri in holon.projection_graphs:
@@ -586,14 +936,31 @@ def configuration_origin(
     return None if commit is None else str(commit), working_tree
 
 
-def report(dataset: HolonicDataset, base: str, ref: RecordedRef) -> Report:
+def report(
+    dataset: HolonicDataset,
+    base: str,
+    ref: RecordedRef,
+    key_bases: Mapping[str, str] | None = None,
+) -> Report:
     """Return the traceability matrix, the component sections, and the gap analysis of ``ref``.
 
-    The arguments and errors are those of :func:`ref_graph`.
+    ``key_bases`` is that of :func:`analyze`. The other arguments and the
+    errors are those of :func:`ref_graph`.
     """
     graph, commit, sources = ref_graph(dataset, base, ref)
-    origin = configuration_origin(dataset, base, ref)
-    return Report(ref.full_name, commit, tuple(sources), *analyze(graph), *origin)
+    synchronized = synchronizations(dataset, base, ref)
+    inventoried = inventories(dataset, base, ref)
+    results, reports = result_graph(dataset, base)
+    return Report(
+        ref.full_name,
+        commit,
+        tuple(sources),
+        *analyze(graph, key_bases, bool(synchronized), bool(inventoried), results),
+        synchronized,
+        *configuration_origin(dataset, base, ref),
+        inventoried,
+        reports,
+    )
 
 
 def cells(row: Row) -> dict[str, tuple[str, ...]]:
@@ -716,13 +1083,69 @@ def working_tree_note(report: Report, of: str | None = None) -> Markup:
     )
 
 
-def render_report(report: Report, *, derivation: bool = True) -> str:
-    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
-
-    Every value of the report is written as ``weft.markdown.text`` writes it.
+def synchronization_lines(report: Report, of: str | None = None) -> list[Markup]:
+    """Return one line per issue snapshot paired with ``report``'s ref, stating its time.
 
     Args:
         report: The report of one ref.
+        of: The name of the ref, written after "Issue state", or ``None`` to name none.
+    """
+    named = BLANK if of is None else markup(" of {}", of)
+    return [
+        markup(
+            "Issue state{} as synchronized at {} (source holon {}).",
+            named,
+            synchronization.time,
+            synchronization.source,
+        )
+        for synchronization in report.synchronized
+    ]
+
+
+def matrix_value(value: Any, key_bases: Mapping[str, str], verdicts: bool = True) -> str:
+    """Return one value of a row's column, as text or as Markdown.
+
+    A link whose target is labeled by its trace key is a Markdown link from
+    the key to the target's IRI, written by ``weft.markdown.link``. A claim is
+    rendered without its verdict when ``verdicts`` is false. Any other value
+    is its :func:`cell_value`, as text.
+    """
+    if isinstance(value, Claim) and not verdicts:
+        if value.through is None:
+            return value.element.label
+        return f"{value.element.label} (through {value.through.label})"
+    if isinstance(value, Link):
+        iri, key = value.target
+        if key != iri and trace_key(iri, key_bases) == key:
+            state = value.basis if value.state is None else f"{value.basis}, {value.state}"
+            return markup("{} ({})", link(key, iri), state)
+    return cell_value(value)
+
+
+def gap_kinds(report: Report) -> tuple[GapKind, ...]:
+    """Return the gap kinds the gap analysis of ``report`` lists, in order."""
+    return (
+        *GAP_KINDS,
+        *(ISSUE_GAP_KINDS if report.synchronized else ()),
+        *(TEST_GAP_KINDS if report.inventories else ()),
+    )
+
+
+def render_report(
+    report: Report, key_bases: Mapping[str, str] | None = None, *, derivation: bool = True
+) -> str:
+    """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
+
+    Every value of the report is written as ``weft.markdown.text`` writes it.
+    The matrix has no Name column when no requirement has a declared name, and
+    the component sections no Dictionary rows column when no component defines
+    a dictionary entry. When every claim's verdict is ``undecided``, the
+    matrix states the verdict once, in ``ALL_UNDECIDED`` below its table, and
+    not on each claim.
+
+    Args:
+        report: The report of one ref.
+        key_bases: The key-kind bases ``report`` was analyzed with (:func:`analyze`).
         derivation: Whether the line under the title names the ref's commit and
             what the ref was derived with that its commit does not hold
             (:func:`working_tree_note`), before the source holons.
@@ -735,37 +1158,59 @@ def render_report(report: Report, *, derivation: bool = True) -> str:
         markup("# Traceability of {}", report.ref),
         BLANK,
         markup("{}Source holons: {}.", derived, sources),
+        *synchronization_lines(report),
         BLANK,
         markup("## Traceability matrix"),
         BLANK,
-        *table(["Requirement", *COLUMNS.values()]),
     ]
-    for item in report.rows:
-        values = cells(item)
+    columns = [
+        column
+        for column in COLUMNS
+        if column != "name" or any(row.name is not None for row in report.rows)
+    ]
+    claims = [claim for row in report.rows for claim in row.satisfied_by]
+    verdicts = not claims or any(claim.verdict != UNDECIDED for claim in claims)
+    titles = {**COLUMNS} if verdicts else {**COLUMNS, "satisfied_by": "Satisfied by"}
+    lines += table(["Requirement", *(titles[column] for column in columns)])
+    for row in report.rows:
+        values: dict[str, tuple[str, ...]] = {
+            **cells(row),
+            **{
+                column: tuple(
+                    matrix_value(value, key_bases or {}, verdicts) for value in getattr(row, column)
+                )
+                for column in ("satisfied_by", *LINK_COLUMNS)
+            },
+        }
         lines.append(
-            table_row([item.requirement.label, *(cell(values[column]) for column in COLUMNS)])
+            table_row([row.requirement.label, *(cell(values[column]) for column in columns)])
         )
-    lines += [
-        BLANK,
-        markup("## Components"),
-        BLANK,
-        *table(["Component", *COMPONENT_COLUMNS.values()]),
+    if not verdicts:
+        lines += [BLANK, markup(ALL_UNDECIDED)]
+    component_columns = [
+        column
+        for column in COMPONENT_COLUMNS
+        if column != "dictionary" or any(component.dictionary for component in report.components)
     ]
+    headings = (COMPONENT_COLUMNS[column] for column in component_columns)
+    lines += [BLANK, markup("## Components"), BLANK, *table(["Component", *headings])]
     for component in report.components:
-        values = component_cells(component)
+        component_values = component_cells(component)
         lines.append(
             table_row(
                 [
                     component.component.label,
-                    *(cell(values[column]) for column in COMPONENT_COLUMNS),
+                    *(cell(component_values[column]) for column in component_columns),
                 ]
             )
         )
     lines += [BLANK, markup("## Gap analysis"), BLANK, *table(["Gap", "Count", "Entries"])]
-    for kind in GAP_KINDS:
+    for kind in gap_kinds(report):
         entries = [gap_text(gap) for gap in report.gaps if gap.kind == kind.name]
         lines.append(table_row([kind.title, len(entries), cell(entries)]))
-    lines += [BLANK, markup(NOT_COMPUTED), BLANK]
+    if not report.synchronized:
+        lines += [BLANK, markup(NOT_COMPUTED)]
+    lines.append(BLANK)
     return page(lines)
 
 
@@ -800,6 +1245,8 @@ def render_comparison(comparison: Comparison) -> str:
             working_tree_note(base, base.ref),
             working_tree_note(other, other.ref),
         ),
+        *synchronization_lines(base, base.ref),
+        *synchronization_lines(other, other.ref),
         BLANK,
         markup("## Requirements"),
         BLANK,
@@ -826,7 +1273,7 @@ def render_comparison(comparison: Comparison) -> str:
         lines.append(
             table_row(["changed", changed.subject.label, described(changed, COMPONENT_COLUMNS)])
         )
-    titles = {kind.name: kind.title for kind in GAP_KINDS}
+    titles = {kind.name: kind.title for kind in EVERY_GAP_KIND}
     lines += [BLANK, markup("## Gaps"), BLANK, *table(["Change", "Gap", "Entry"])]
     for change, found in (("new", comparison.opened), ("closed", comparison.closed)):
         for gap in found:

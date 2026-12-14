@@ -35,6 +35,7 @@ commit = "{COMMIT}"
 
 [key-kind.issue]
 base = "https://example.org/reference/issues/"
+identifier = "pytest-node-id"
 
 [library-package.Parts]
 base = "https://example.org/parts/"

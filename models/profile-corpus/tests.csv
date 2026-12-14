@@ -1,0 +1,5 @@
+test,file,requirements
+pump.test_mass.test_dry_mass,pump/test_mass.py,SYS-001
+pump.test_mass.test_wet_mass,pump/test_mass.py,SYS-001
+skid.test_transfer.test_the_pump_starts,skid/test_transfer.py,
+skid.test_transfer.test_transfer_rate,skid/test_transfer.py,SYS-003;SYS-004

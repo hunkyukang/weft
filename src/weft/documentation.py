@@ -43,7 +43,7 @@ from weft.markdown import (
     text,
 )
 from weft.projection import prepared
-from weft.report import GAP_KINDS, Report, render_report
+from weft.report import Report, gap_kinds, render_report
 
 QUERIES = Path(__file__).with_name("queries") / "documentation"
 """The directory of the documentation's SELECT queries, one ``.rq`` file per question."""
@@ -417,7 +417,7 @@ def index_page(
         BLANK if repository is None else markup("Repository: {}. ", link(repository, repository))
     )
     unpackaged = sum(1 for element in model.elements if element.package is None)
-    counts = {kind.name: 0 for kind in GAP_KINDS}
+    counts = {kind.name: 0 for kind in gap_kinds(report)}
     for gap in report.gaps:
         counts[gap.kind] += 1
     if report.working_tree is None:
@@ -465,11 +465,16 @@ def index_page(
             )
         )
     lines += [BLANK, markup("## Gaps"), BLANK, *table(["Gap", "Count"])]
-    lines += [table_row([kind.title, counts[kind.name]]) for kind in GAP_KINDS]
+    lines += [table_row([kind.title, counts[kind.name]]) for kind in gap_kinds(report)]
     return page([*lines, BLANK])
 
 
-def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[str, str]:
+def pages(
+    report: Report,
+    version: Version,
+    views: Mapping[str, str],
+    key_bases: Mapping[str, str] | None = None,
+) -> dict[str, str]:
     """Return the documentation pages of one ref.
 
     Every value read from the model or the configuration is written as
@@ -481,6 +486,8 @@ def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[st
         version: The ref's derived version.
         views: The PlantUML text of each view, by the view's name, as
             ``weft.toolkit.plantuml_views`` returns them.
+        key_bases: The key-kind bases ``report`` was analyzed with, as
+            ``weft.report.render_report`` takes them.
 
     Returns:
         The Markdown text of each page by its ``/``-separated path relative to
@@ -499,7 +506,7 @@ def pages(report: Report, version: Version, views: Mapping[str, str]) -> dict[st
     names = file_names(model.packages)
     found = {
         INDEX: index_page(report, version, model, names, bool(views)),
-        TRACEABILITY: render_report(report, derivation=False),
+        TRACEABILITY: render_report(report, key_bases, derivation=False),
     }
     if views:
         found[VIEWS] = views_page(report.ref, views)
