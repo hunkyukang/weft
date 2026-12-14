@@ -14,7 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from weft.test._checkout import ROOT, needs_checkout
+from weft.test._checkout import ROOT, find_checkout, needs_checkout
+
+if find_checkout() is None:
+    pytest.skip("not running from a source checkout", allow_module_level=True)
 
 pytestmark = needs_checkout
 
