@@ -344,7 +344,7 @@ jobs:
           expected=("^weft-${version}-py3-none-any\\.whl\$" "^weft-${version}\\.tar\\.gz\$")
           if [[ "${RELEASE_BINDINGS}" == "true" ]]; then
             expected+=(
-              "${wheel}manylinux_[0-9]+_[0-9]+_x86_64\\.whl\$"
+              "${wheel}manylinux_[0-9]+_[0-9]+_x86_64(\\.manylinux[0-9_]*_x86_64)*\\.whl\$"
               "${wheel}win_amd64\\.whl\$"
               "${wheel}macosx_[0-9]+_[0-9]+_arm64\\.whl\$"
             )
