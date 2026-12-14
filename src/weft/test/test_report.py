@@ -82,8 +82,10 @@ FIRST_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SECOND_COMMIT = "89abcdef0123456789abcdef0123456789abcdef"
 FIRST_RUN = f"failed at {FIXTURE_BASE}commit/{FIRST_COMMIT}"
 SECOND_RUN = f"passed at {FIXTURE_BASE}commit/{SECOND_COMMIT}"
+SECOND_RUN_LINK = f"passed at [89abcde](<{FIXTURE_BASE}commit/{SECOND_COMMIT}>)"
 FIXTURE_INVENTORY = b"test,requirements\npump.test_mass,\npump.test_other,\n"
 FPRIME_RUN = f"passed at https://github.com/nasa/fprime/commit/{RESULTS_COMMIT}"
+FPRIME_RUN_LINK = f"passed at [fa2fe56](<https://github.com/nasa/fprime/commit/{RESULTS_COMMIT}>)"
 CORPUS_RUN = (
     "passed at https://github.com/zwelz3/weft/commit/794dd92495eda5ecfe7b0a0754f0aa39e3721d3e"
 )
@@ -197,19 +199,24 @@ def matrix_line(rendered, label):
 
 
 @needs_checkout
-def test_svc_comqueue_013s_row_lists_its_satisfying_component_and_its_five_tests(fprime_reports):
+def test_svc_comqueue_013s_row_lists_its_satisfying_component_and_its_five_tests(
+    fprime_holons, fprime_reports
+):
     main_report = fprime_reports["main"]
     row = row_of(main_report.rows, SVC_COMQUEUE_013)
     assert [claim.element.label for claim in row.satisfied_by] == [COM_QUEUE]
     assert {link.target.label for link in row.tests} == TAGGED_TESTS
     assert {link.basis for link in row.tests} == {"tag"}
     assert row.methods == ("test",)
-    rendered = render_report(main_report)
+    assert {report.cell_value(link) for link in row.tests} == {
+        f"{test} (tag, {FPRIME_RUN})" for test in TAGGED_TESTS
+    }
+    rendered = render_report(main_report, fprime_holons[0].key_bases)
     line = matrix_line(rendered, SVC_COMQUEUE_013)
     assert f"| {COM_QUEUE} |" in line
     assert report.ALL_UNDECIDED in rendered.splitlines()
     for test in TAGGED_TESTS:
-        assert f"{test} (tag, {FPRIME_RUN})" in line
+        assert f"{test} (tag, {FPRIME_RUN_LINK})" in line
     assert main_report.inventories == ("test-inventory-433db6e",)
     assert main_report.results == ("test-results-fa2fe56",)
     assert "uninventoried-test" not in by_kind(main_report.gaps)
@@ -1001,7 +1008,7 @@ def test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result(
     assert main(report_arguments(directory, library)) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[2].endswith("Source holons: inventory.")
-    assert f"pump.test_mass (validatedBy, inventoried, {SECOND_RUN})" in matrix_line(
+    assert f"pump.test_mass (validatedBy, inventoried, {SECOND_RUN_LINK})" in matrix_line(
         "\n".join(lines), "GAP-1"
     )
     assert f"| [{TEST_FLOW_KEY}](<{TEST_FLOW}>) (validatedBy, not inventoried, no result) |" in (
@@ -1289,6 +1296,7 @@ KEY_BASES = {
     "issue": "https://example.org/numbered/issue/",
     "test": "https://example.org/numbered/test/",
     "decision": "https://example.org/numbered/issue/decision/",
+    "commit": "https://example.org/numbered/commit/",
 }
 
 
@@ -1553,10 +1561,10 @@ def test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and
     ]
     rendered = render_report(fixture_report(analysis)._replace(inventories=("tests",)), KEY_BASES)
     assert (
-        f"| suite.case2 (validatedBy, inventoried, failed at {NUMBERED}commit/c1)<br>"
+        f"| suite.case2 (validatedBy, inventoried, failed at [c1](<{NUMBERED}commit/c1>))<br>"
         f"[test:suite.case9](<{nine}>) (validatedBy, not inventoried, no result)<br>"
         f"[test:suite.case10](<{ten}>) (validatedBy, not inventoried, "
-        f"passed at {NUMBERED}commit/c1) |"
+        f"passed at [c1](<{NUMBERED}commit/c1>)) |"
     ) in matrix_line(rendered, "R1")
     (kind,) = TEST_GAP_KINDS
     assert (
@@ -1614,7 +1622,7 @@ def test_one_report_states_issue_state_and_test_results_without_a_network_reques
     assert NOT_COMPUTED not in lines
     first = matrix_line("\n".join(lines), "GAP-1")
     assert f"| [issue:1](<{ISSUE}1>) (trackedBy, open) |" in first
-    assert f"| pump.test_mass (validatedBy, inventoried, {SECOND_RUN}) |" in first
+    assert f"| pump.test_mass (validatedBy, inventoried, {SECOND_RUN_LINK}) |" in first
     assert (
         f"| [issue:6](<{ISSUE}6>) (trackedBy, closed: completed) | none | "
         f"[{TEST_FLOW_KEY}](<{TEST_FLOW}>) (validatedBy, not inventoried, no result) |"
@@ -1662,12 +1670,13 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
     )
     other = fixture_report(analyze(after, KEY_BASES, **state, results=after_results))
     comparison = compare(base, other)
-    rendered = render_comparison(comparison).splitlines()
+    rendered = render_comparison(comparison, KEY_BASES).splitlines()
     assert (
         "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
         "-issue:9 (trackedBy, open)<br>"
-        f"Tests: +suite.case10 (validatedBy, inventoried, passed at {NUMBERED}commit/c2), "
-        f"-test:suite.case10 (validatedBy, not inventoried, failed at {NUMBERED}commit/c1) |"
+        f"Tests: +suite.case10 (validatedBy, inventoried, passed at [c2](<{NUMBERED}commit/c2>)), "
+        "-test:suite.case10 (validatedBy, not inventoried, "
+        f"failed at [c1](<{NUMBERED}commit/c1>)) |"
     ) in rendered
     (kind,) = TEST_GAP_KINDS
     assert f"| closed | {kind.title} | R1 validated by test:suite.case10 |" in rendered
@@ -1679,3 +1688,83 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
         "iri": str(numbered_test("suite.case10")),
         "label": "test:suite.case10",
     }
+
+
+def numbered_commit(identifier):
+    return KEY_BASES["commit"] + escape_name(identifier)
+
+
+@pytest.mark.parametrize(
+    ("identifiers", "labels"),
+    [
+        (["0123456789abcdef"], ["0123456"]),
+        (["0123456789abcdef", "0123456fedcba987"], ["01234567", "0123456f"]),
+        (["0123456789", "01234567"], ["012345678", "01234567"]),
+        (["0123456789abcdef", "fedcba9876543210"], ["0123456", "fedcba9"]),
+        (["012345"], ["012345"]),
+        (["0123456789ABCDEF"], ["0123456789ABCDEF"]),
+        (["g123456789"], ["g123456789"]),
+        (["c1"], ["c1"]),
+    ],
+)
+def test_a_results_commit_is_labeled_by_its_short_hash_lengthened_until_two_labels_differ(
+    identifiers, labels
+):
+    graph = validated_graph(*(f"suite.case{index}" for index in range(len(identifiers))))
+    results = Graph()
+    for index, identifier in enumerate(identifiers):
+        result = URIRef(f"{numbered_test(f'suite.case{index}')}/result/{index}")
+        results.add((result, TEST.resultOf, numbered_test(f"suite.case{index}")))
+        results.add((result, TEST.outcome, Literal("passed")))
+        results.add((result, TEST.ranAt, URIRef(numbered_commit(identifier))))
+    (row,) = analyze(graph, KEY_BASES, results=results).rows
+    commits = report.result_commits([row])
+    assert report.commit_labels(commits, KEY_BASES) == {
+        numbered_commit(identifier): label
+        for identifier, label in zip(identifiers, labels, strict=True)
+    }
+    assert report.commit_labels(commits, {}) == {commit: commit for commit in commits}
+    rendered = render_report(fixture_report(analyze(graph, KEY_BASES, results=results)), KEY_BASES)
+    for identifier, label in zip(identifiers, labels, strict=True):
+        assert f"passed at [{label}](<{numbered_commit(identifier)}>)" in rendered
+
+
+@pytest.mark.parametrize(
+    ("commit", "written"),
+    [
+        (
+            numbered_commit("a](javascript:alert(1))"),
+            "[a&#93;(javascript:alert(1))]"
+            "(<https://example.org/numbered/commit/a%5D%28javascript%3Aalert%281%29%29>)",
+        ),
+        (
+            numbered_commit("<b>[c]"),
+            "[&#60;b&#62;&#91;c&#93;](<https://example.org/numbered/commit/%3Cb%3E%5Bc%5D>)",
+        ),
+        (numbered_commit("x)y(z"), "[x)y(z](<https://example.org/numbered/commit/x%29y%28z>)"),
+        (numbered_commit("a" * 300), "[aaaaaaa](<https://example.org/numbered/commit/" + "a" * 300),
+        (numbered_commit("z" * 300), f"[{'z' * 300}](<https://example.org/numbered/commit/"),
+        (
+            numbered_commit(""),
+            "[https://example.org/numbered/commit/](<https://example.org/numbered/commit/>)",
+        ),
+        ("javascript:alert(1)", "passed at javascript:alert(1))"),
+        ("urn:commit:0123456789abcdef", "passed at 0123456)"),
+    ],
+)
+def test_a_results_commit_is_text_in_its_label_and_linked_only_when_it_is_an_http_iri(
+    commit, written
+):
+    bases = {**KEY_BASES, "commit": "urn:commit:"} if commit.startswith("urn:") else KEY_BASES
+    test = report.Link(
+        report.Labeled("https://example.org/numbered/test/t", "t"),
+        "tag",
+        f"passed at {commit}",
+        (report.Result("passed", commit),),
+    )
+    labels = report.commit_labels([commit], bases)
+    value = report.matrix_value(test, bases, commits=labels)
+    assert written in value
+    assert value.startswith("t (tag, passed at ")
+    assert "](javascript" not in value
+    assert "<" not in value.replace("(<", "")

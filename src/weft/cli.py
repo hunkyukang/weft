@@ -516,7 +516,7 @@ def run_report(arguments: argparse.Namespace) -> str:
         return json.dumps(
             {"report": as_data(rendered), "comparison": as_data(comparison)}, indent=2
         )
-    return render_report(rendered, keys) + "\n" + render_comparison(comparison)
+    return render_report(rendered, keys) + "\n" + render_comparison(comparison, keys)
 
 
 def run_docs(arguments: argparse.Namespace) -> str:

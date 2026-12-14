@@ -37,6 +37,7 @@ from holonic import HolonicDataset
 from rdflib import Graph, Literal, URIRef, Variable
 from rdflib.term import Node
 
+from weft.adapters import COMMIT_KIND
 from weft.configuration import (
     ISSUES_ADAPTER,
     TEST_INVENTORY_ADAPTER,
@@ -132,6 +133,10 @@ NOT_INVENTORIED = "not inventoried"
 NO_RESULT = "no result"
 """The state of a linked test that no test report holds a result of."""
 
+SHORT_HASH = 7
+"""The fewest characters of a commit's identifier a result's commit is labeled by."""
+HASH = re.compile(rf"[0-9a-f]{{{SHORT_HASH},}}")
+
 NOT_SYNCHRONIZED = "not synchronized"
 """The state of a linked issue that a ref's issue snapshots do not hold."""
 
@@ -165,6 +170,20 @@ class Claim(NamedTuple):
     row's requirement."""
 
 
+class Result(NamedTuple):
+    """A latest result of a test."""
+
+    outcome: str
+    """``tst:outcome`` of the result."""
+    commit: str
+    """The IRI of the commit its run tested (``tst:ranAt``)."""
+
+
+def result_text(result: Result) -> str:
+    """Return the text a result is rendered as: ``{outcome} at {commit}``."""
+    return f"{result.outcome} at {result.commit}"
+
+
 class Link(NamedTuple):
     """An issue, commit, or test a requirement links to."""
 
@@ -183,6 +202,9 @@ class Link(NamedTuple):
     then, when the model has a test report, each latest result of the test as
     ``{outcome} at {commit}``, or ``no result``. ``None`` for a commit, and for an
     issue or a test with no such part."""
+    parts: tuple[str | Result, ...] = ()
+    """A test's state as its parts, in order, each result as a :class:`Result`; empty for
+    an issue, a commit, and a test with no state. :func:`as_data` does not write it."""
 
 
 class Entry(NamedTuple):
@@ -552,27 +574,30 @@ def issue_states(graph: Graph) -> dict[str, str]:
     return states
 
 
-def latest_results(results: Graph) -> dict[str, tuple[str, ...]]:
-    """Return each latest result of each test of ``results``, by the test's IRI.
+def latest_results(results: Graph) -> dict[str, tuple[Result, ...]]:
+    """Return each latest result of each test of ``results``, by the test's IRI, sorted
+    by :func:`result_text`.
 
-    A result is rendered ``{outcome} at {commit}``. A result is a latest result
-    of its test unless another result of the test has a later
-    ``tst:startedAt``, so a result without a start time is always one
-    (decision 0022).
+    A result is a latest result of its test unless another result of the test
+    has a later ``tst:startedAt``, so a result without a start time is always
+    one (decision 0022).
     """
-    found: dict[str, list[tuple[datetime | None, str]]] = defaultdict(list)
+    found: dict[str, list[tuple[datetime | None, Result]]] = defaultdict(list)
     for solution in select(results, "test-results.rq"):
         started = solution.get("started")
         moment = started.toPython() if isinstance(started, Literal) else None
         timed = isinstance(moment, datetime) and moment.tzinfo is not None
         found[str(solution["test"])].append(
-            (moment if timed else None, f"{solution['outcome']} at {solution['commit']}")
+            (moment if timed else None, Result(str(solution["outcome"]), str(solution["commit"])))
         )
     latest = {}
     for test, runs in found.items():
         newest = max((moment for moment, _ in runs if moment is not None), default=None)
         latest[test] = tuple(
-            sorted({result for moment, result in runs if moment is None or moment == newest})
+            sorted(
+                {result for moment, result in runs if moment is None or moment == newest},
+                key=result_text,
+            )
         )
     return latest
 
@@ -650,20 +675,21 @@ def analyze(
     for solution in select(graph, "requirement-links.rq"):
         target, column, basis = solution["target"], str(solution["column"]), str(solution["basis"])
         state = None
+        parts: list[str | Result] = []
         if states is not None and column == "issues":
             state = states.get(str(target), NOT_SYNCHRONIZED)
             if str(target) not in states:
                 unsynchronized.add((solution["requirement"], target))
         if column == "tests":
-            parts: list[str] = []
             if inventoried is not None and basis == "validatedBy":
                 parts.append(INVENTORIED if str(target) in inventoried else NOT_INVENTORIED)
                 if str(target) not in inventoried:
                     uninventoried.add((solution["requirement"], target))
             if latest is not None:
                 parts += latest.get(str(target), (NO_RESULT,))
-            state = ", ".join(parts) or None
-        link = Link(link_target(graph, target, key_bases or {}), basis, state)
+            rendered = (part if isinstance(part, str) else result_text(part) for part in parts)
+            state = ", ".join(rendered) or None
+        link = Link(link_target(graph, target, key_bases or {}), basis, state, tuple(parts))
         columns[str(solution["requirement"])][column].add(link)
     rows = tuple(
         sorted(
@@ -1102,13 +1128,77 @@ def synchronization_lines(report: Report, of: str | None = None) -> list[Markup]
     ]
 
 
-def matrix_value(value: Any, key_bases: Mapping[str, str], verdicts: bool = True) -> str:
+def commit_identifier(iri: str, key_bases: Mapping[str, str]) -> str:
+    """Return the identifier of the ``commit`` trace key that resolves to ``iri``, which
+    is a test report's ``tested-commit``, or ``iri`` when no such key does.
+    """
+    base = key_bases.get(COMMIT_KIND)
+    key = None if base is None else trace_key(iri, {COMMIT_KIND: base})
+    return iri if key is None else key.removeprefix(f"{COMMIT_KIND}:")
+
+
+def result_commits(rows: Iterable[Row]) -> set[str]:
+    """Return the IRIs of the commits of the results in the Tests columns of ``rows``."""
+    return {
+        part.commit
+        for row in rows
+        for test in row.tests
+        for part in test.parts
+        if isinstance(part, Result)
+    }
+
+
+def commit_labels(commits: Iterable[str], key_bases: Mapping[str, str]) -> dict[str, str]:
+    """Return the label of each commit IRI of ``commits``.
+
+    The label of a commit whose identifier (:func:`commit_identifier`) is at
+    least ``SHORT_HASH`` hexadecimal digits is the identifier's first
+    ``SHORT_HASH`` characters, or as many more as make the labels of every two
+    such identifiers differ; the label of any other commit is its identifier.
+    """
+    identifiers = {iri: commit_identifier(iri, key_bases) for iri in commits}
+    hashes = {identifier for identifier in identifiers.values() if HASH.fullmatch(identifier)}
+    length = SHORT_HASH
+    while len({identifier[:length] for identifier in hashes}) < len(hashes):
+        length += 1
+    return {
+        iri: identifier[:length] if identifier in hashes else identifier
+        for iri, identifier in identifiers.items()
+    }
+
+
+def state_markup(value: Link, commits: Mapping[str, str]) -> Markup:
+    """Return a link's basis and then its state, separated by ``, ``, as Markdown.
+
+    The commit of each result is a Markdown link from its label in
+    ``commits`` (:func:`commit_labels`), or from its IRI when ``commits`` has
+    none, to its IRI, written by ``weft.markdown.link``. Every other part is text.
+    """
+    if not value.parts:
+        return markup("{}", value.basis if value.state is None else f"{value.basis}, {value.state}")
+    parts = [
+        markup("{} at {}", part.outcome, link(commits.get(part.commit, part.commit), part.commit))
+        if isinstance(part, Result)
+        else part
+        for part in value.parts
+    ]
+    return joined(", ", [value.basis, *parts])
+
+
+def matrix_value(
+    value: Any,
+    key_bases: Mapping[str, str],
+    verdicts: bool = True,
+    commits: Mapping[str, str] | None = None,
+) -> str:
     """Return one value of a row's column, as text or as Markdown.
 
     A link whose target is labeled by its trace key is a Markdown link from
-    the key to the target's IRI, written by ``weft.markdown.link``. A claim is
-    rendered without its verdict when ``verdicts`` is false. Any other value
-    is its :func:`cell_value`, as text.
+    the key to the target's IRI, written by ``weft.markdown.link``. A link
+    whose state names a result is written with its state as
+    :func:`state_markup` writes it, with the commit labels ``commits``. A
+    claim is rendered without its verdict when ``verdicts`` is false. Any
+    other value is its :func:`cell_value`, as text.
     """
     if isinstance(value, Claim) and not verdicts:
         if value.through is None:
@@ -1116,9 +1206,10 @@ def matrix_value(value: Any, key_bases: Mapping[str, str], verdicts: bool = True
         return f"{value.element.label} (through {value.through.label})"
     if isinstance(value, Link):
         iri, key = value.target
-        if key != iri and trace_key(iri, key_bases) == key:
-            state = value.basis if value.state is None else f"{value.basis}, {value.state}"
-            return markup("{} ({})", link(key, iri), state)
+        keyed = key != iri and trace_key(iri, key_bases) == key
+        if keyed or any(isinstance(part, Result) for part in value.parts):
+            target = link(key, iri) if keyed else markup("{}", key)
+            return markup("{} ({})", target, state_markup(value, commits or {}))
     return cell_value(value)
 
 
@@ -1136,10 +1227,12 @@ def render_report(
 ) -> str:
     """Return the matrix, the component sections, and the gap analysis of one ref as Markdown.
 
-    Every value of the report is written as ``weft.markdown.text`` writes it.
-    The matrix has no Name column when no requirement has a declared name, and
-    the component sections no Dictionary rows column when no component defines
-    a dictionary entry. When every claim's verdict is ``undecided``, the
+    Every value of the report is written as ``weft.markdown.text`` writes it,
+    except in the links :func:`matrix_value` writes, whose commit labels are
+    those :func:`commit_labels` gives the report's results. The matrix has no
+    Name column when no requirement has a declared name, and the component
+    sections no Dictionary rows column when no component defines a dictionary
+    entry. When every claim's verdict is ``undecided``, the
     matrix states the verdict once, in ``ALL_UNDECIDED`` below its table, and
     not on each claim.
 
@@ -1171,13 +1264,15 @@ def render_report(
     claims = [claim for row in report.rows for claim in row.satisfied_by]
     verdicts = not claims or any(claim.verdict != UNDECIDED for claim in claims)
     titles = {**COLUMNS} if verdicts else {**COLUMNS, "satisfied_by": "Satisfied by"}
+    commits = commit_labels(result_commits(report.rows), key_bases or {})
     lines += table(["Requirement", *(titles[column] for column in columns)])
     for row in report.rows:
         values: dict[str, tuple[str, ...]] = {
             **cells(row),
             **{
                 column: tuple(
-                    matrix_value(value, key_bases or {}, verdicts) for value in getattr(row, column)
+                    matrix_value(value, key_bases or {}, verdicts, commits)
+                    for value in getattr(row, column)
                 )
                 for column in ("satisfied_by", *LINK_COLUMNS)
             },
@@ -1214,27 +1309,49 @@ def render_report(
     return page(lines)
 
 
-def described(changed: Changed, headings: Mapping[str, str]) -> Markup:
-    """Return the changes of one requirement or component as one Markdown table cell."""
-    return cell(
-        markup(
-            "{}: {}",
-            headings[change.column],
-            joined(
-                ", ",
-                [markup("+{}", value) for value in change.added]
-                + [markup("-{}", value) for value in change.removed],
-            ),
-        )
-        for change in changed.changes
-    )
+def result_links(rows: Iterable[Row], commits: Mapping[str, str]) -> dict[str, Markup]:
+    """Return each test link of ``rows`` whose state names a result, by its
+    :func:`cell_value`, with its state as :func:`state_markup` writes it.
+    """
+    return {
+        cell_value(test): markup("{} ({})", test.target.label, state_markup(test, commits))
+        for row in rows
+        for test in row.tests
+        if any(isinstance(part, Result) for part in test.parts)
+    }
 
 
-def render_comparison(comparison: Comparison) -> str:
+def described(
+    changed: Changed, headings: Mapping[str, str], tests: Mapping[str, Markup] | None = None
+) -> Markup:
+    """Return the changes of one requirement or component as one Markdown table cell.
+
+    A value of the ``tests`` column that ``tests`` has is written as it holds
+    it, and every other value as text.
+    """
+    lines = []
+    for change in changed.changes:
+        written = (tests or {}) if change.column == "tests" else {}
+        values = [markup("+{}", written.get(value, value)) for value in change.added]
+        values += [markup("-{}", written.get(value, value)) for value in change.removed]
+        lines.append(markup("{}: {}", headings[change.column], joined(", ", values)))
+    return cell(lines)
+
+
+def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | None = None) -> str:
     """Return what differs between two refs as Markdown, each value written as
-    ``weft.markdown.text`` writes it.
+    ``weft.markdown.text`` writes it, except that the commit of each test result
+    is a link as :func:`state_markup` writes it, labeled as :func:`commit_labels`
+    labels it over the rows of both refs.
+
+    Args:
+        comparison: What differs between two refs.
+        key_bases: The key-kind bases the two reports were analyzed with (:func:`analyze`).
     """
     base, other = comparison.base, comparison.other
+    commits = commit_labels(result_commits((*base.rows, *other.rows)), key_bases or {})
+    base_rows = {row.requirement.iri: row for row in base.rows}
+    other_rows = {row.requirement.iri: row for row in other.rows}
     lines = [
         markup("# Comparison of {} with {}", base.ref, other.ref),
         BLANK,
@@ -1256,7 +1373,11 @@ def render_comparison(comparison: Comparison) -> str:
         for item in rows:
             lines.append(table_row([change, item.requirement.label, BLANK]))
     for changed in comparison.changed:
-        lines.append(table_row(["changed", changed.subject.label, described(changed, COLUMNS)]))
+        iri = changed.subject.iri
+        tests = result_links((base_rows[iri], other_rows[iri]), commits)
+        lines.append(
+            table_row(["changed", changed.subject.label, described(changed, COLUMNS, tests)])
+        )
     lines += [
         BLANK,
         markup("## Components"),
@@ -1285,11 +1406,12 @@ def render_comparison(comparison: Comparison) -> str:
 def as_data(value: Any) -> Any:
     """Return a report, a comparison, or any value they hold as JSON-serializable data.
 
-    A named tuple becomes an object keyed by its field names, and any other
-    tuple a list.
+    A named tuple becomes an object keyed by its field names, except a
+    :class:`Link`'s ``parts``, and any other tuple a list.
     """
     if isinstance(value, tuple) and hasattr(value, "_asdict"):
-        return {key: as_data(item) for key, item in value._asdict().items()}
+        omitted = "parts" if isinstance(value, Link) else None
+        return {key: as_data(item) for key, item in value._asdict().items() if key != omitted}
     if isinstance(value, tuple):
         return [as_data(item) for item in value]
     return value

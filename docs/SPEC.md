@@ -517,6 +517,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
   - verifiedBy: src/weft/test/test_report.py::test_a_result_is_a_latest_result_unless_another_of_the_test_started_later
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result
+  - verifiedBy: src/weft/test/test_report.py::test_a_results_commit_is_labeled_by_its_short_hash_lengthened_until_two_labels_differ
   - verifiedBy: src/weft/test/test_report.py::test_a_subrequirement_of_a_satisfied_requirement_is_satisfied_through_it
   - verifiedBy: src/weft/test/test_report.py::test_the_method_is_read_wherever_the_profile_accepts_it
   - verifiedBy: src/weft/test/test_report.py::test_a_usage_of_a_verification_case_is_listed_with_the_case
@@ -588,6 +589,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_documentation.py::test_the_plantuml_text_cannot_close_its_code_block
   - verifiedBy: src/weft/test/test_documentation.py::test_no_page_is_written_through_a_symbolic_link
   - verifiedBy: src/weft/test/test_report.py::test_no_text_of_a_report_or_a_comparison_is_markup
+  - verifiedBy: src/weft/test/test_report.py::test_a_results_commit_is_text_in_its_label_and_linked_only_when_it_is_an_http_iri
   - verifiedBy: src/weft/test/test_markdown.py::test_a_value_is_read_as_its_text_on_every_kind_of_line
   - verifiedBy: src/weft/test/test_markdown.py::test_a_table_has_one_row_per_record_whatever_a_cell_holds
   - verifiedBy: src/weft/test/test_markdown.py::test_myst_reads_no_directive_no_role_and_no_html_in_a_value

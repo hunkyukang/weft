@@ -14,8 +14,8 @@ out in a new git repository:
   ``echo $?``, whose quoted line is then the status. A ``git`` or ``pytest``
   command exits with status 0. The lines after a command are the output the
   guide quotes. Each must equal a line the command wrote, in order;
-  ``<path>``, ``<iri>``, and ``<count>`` stand for a value that differs between
-  runs. A name ending in ``-commit`` between angle brackets stands for a commit
+  ``<path>``, ``<iri>``, ``<count>``, and ``<short-hash>`` stand for a value that
+  differs between runs. A name ending in ``-commit`` between angle brackets stands for a commit
   hash; quoted alone after a ``git`` command, it names that command's hash,
   which a later included file holds in place of the name. A line ``...``
   stands for lines left out, and without one the quoted lines are all that a
@@ -71,7 +71,12 @@ APPEND = " (append)"
 EXPECT = " (as weft init writes it)"
 ELISION = "..."
 STATUS = "echo $?"
-PLACEHOLDERS = {"<path>": r"\S+", "<iri>": r"\S+", "<count>": r"\d+"}
+PLACEHOLDERS = {
+    "<path>": r"\S+",
+    "<iri>": r"\S+",
+    "<count>": r"\d+",
+    "<short-hash>": r"[0-9a-f]{7,40}",
+}
 COMMIT_NAME = re.compile(r"<[a-z]+(?:-[a-z]+)*-commit>")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 PYTEST_ENVIRONMENT = {

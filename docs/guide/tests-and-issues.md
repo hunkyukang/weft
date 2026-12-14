@@ -68,11 +68,11 @@ $ git add weft.toml
 $ git commit -m "Name the test results"
 $ weft report main
 ...
-| REQ-1 | holdTemperature | The thermostat shall hold the room within 1 K of the setpoint. | test | none | none | CMP-2 | VER-1 | [issue:1](<https://example.org/thermostat/issues/1>) (trackedBy) | none | tests.test_control.test_hold (tag, passed at https://example.org/thermostat/commits/<tested-commit>)<br>tests.test_control.test_hold (validatedBy, inventoried, passed at https://example.org/thermostat/commits/<tested-commit>) |
+| REQ-1 | holdTemperature | The thermostat shall hold the room within 1 K of the setpoint. | test | none | none | CMP-2 | VER-1 | [issue:1](<https://example.org/thermostat/issues/1>) (trackedBy) | none | tests.test_control.test_hold (tag, passed at [<short-hash>](<https://example.org/thermostat/commits/<tested-commit>>))<br>tests.test_control.test_hold (validatedBy, inventoried, passed at [<short-hash>](<https://example.org/thermostat/commits/<tested-commit>>)) |
 ...
 ```
 
-Each test a requirement links to is shown with its latest result for each tested commit, as `outcome at commit`, or with `no result` when no test report holds one. `weft report main --json` lists the test reports it read under `results`.
+Each test a requirement links to is shown with its latest result for each tested commit, as `outcome at commit`, or with `no result` when no test report holds one. The commit is a link to its IRI, labeled by the first seven characters of its hash. `<short-hash>` stands for that label. Two tested commits whose hashes share their first seven characters are labeled by as many more characters as make the labels differ. `weft report main --json` lists the test reports it read under `results`.
 
 ## Issues
 
