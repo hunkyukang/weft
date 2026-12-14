@@ -1,0 +1,5 @@
+
+[source.issues-main]
+adapter = "issues"
+path = "issues.csv"
+ref = "main"

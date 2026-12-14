@@ -19,11 +19,11 @@ The name in angle brackets, such as `<'CMP-1'>`, is the element's declared short
 
 ## Checking the model
 
-Weft reads the files git tracks. A new file is added to the index before `weft check` reads it:
+Weft reads the files git tracks. A new file is added to the index before `weft check` reads it, and the message names the command that adds it:
 
 ```console
 $ weft check
-weft: no tracked file under <path> in the working tree at <path> matches ['*.sysml']
+weft: no tracked file under <path> in the working tree at <path> matches ['*.sysml']; git does not track the files the patterns select: run `git add -- thermostat.sysml` in <path>
 $ echo $?
 2
 $ git add weft.toml thermostat.sysml
@@ -109,7 +109,7 @@ $ echo $?
 :caption: weft.toml (append)
 ```
 
-A kind is any name that matches `[A-Za-z][A-Za-z0-9_-]*`, and the project chooses its kinds and their bases. With the three bases, the key `issue:1` resolves to `https://example.org/thermostat/issues/1`.
+A kind is any name that matches `[A-Za-z][A-Za-z0-9_-]*`, and the project chooses its kinds and their bases. With these bases, the key `issue:1` resolves to `https://example.org/thermostat/issues/1`. The `commit` kind is not used by a key of this model; a test result names the commit its run tested by it, on [Tests, results, and issues](tests-and-issues.md). `identifier = "pytest-node-id"` states that the keys of the `test` kind hold pytest node IDs, as pytest prints them: the key `test:tests/test_control.py::test_hold` resolves to the IRI of the identifier pytest's JUnit XML report gives the test, `tests.test_control.test_hold`, under the base (decision [0022](../decisions/0022-test-results-and-test-identifiers.md)). A report labels the link by that identifier.
 
 ```console
 $ weft validate

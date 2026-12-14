@@ -233,8 +233,8 @@ def parser() -> argparse.ArgumentParser:
         description=(
             "Write the documentation of a recorded ref as Markdown pages: an index, the "
             "traceability matrix and the gap analysis, one page per package, and the PlantUML "
-            "text of the model's views. The pages hold no date and no commit hash, so two runs "
-            "on one model write the same files."
+            "text of the model's views. The pages hold no date of the run and no hash of the "
+            "commit they document, so two runs on one model write the same files."
         ),
     )
     documenting.add_argument("ref", help="the recorded ref, by its name or its full name")

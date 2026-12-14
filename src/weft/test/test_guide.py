@@ -4,17 +4,22 @@ The pages are read in the order of ``PAGES``, and each fenced block is carried
 out in a new git repository:
 
 - A ``literalinclude`` of a file under ``docs/guide/example/`` whose caption is
-  a file name writes that file into the project. The caption ``NAME (append)``
-  appends to it, and ``NAME (as weft init writes it)`` compares the project's
-  file with the included one.
+  a file name writes that file into the project, its directory created. The
+  caption ``NAME (append)`` appends to it, and ``NAME (as weft init writes it)``
+  compares the project's file with the included one.
 - A ``console`` block runs each line that starts with ``$``: ``weft`` through
-  ``weft.cli.main``, ``git`` as a subprocess, and ``cd``. A ``weft`` command
-  exits with status 0 unless the next command is ``echo $?``, whose quoted
-  line is then the status. A ``git`` command exits with status 0. The lines after a
-  command are the output the guide quotes. Each must equal a line the command
-  wrote, in order; ``<path>``, ``<iri>``, and ``<count>`` stand for a value
-  that differs between runs. A line ``...`` stands for lines left out, and
-  without one the quoted lines are all that a ``weft`` command wrote.
+  ``weft.cli.main``, ``git`` as a subprocess, ``pytest`` as a subprocess with
+  only the plugin of this package and no cache or bytecode files, and ``cd``.
+  A ``weft`` command exits with status 0 unless the next command is
+  ``echo $?``, whose quoted line is then the status. A ``git`` or ``pytest``
+  command exits with status 0. The lines after a command are the output the
+  guide quotes. Each must equal a line the command wrote, in order;
+  ``<path>``, ``<iri>``, and ``<count>`` stand for a value that differs between
+  runs. A name ending in ``-commit`` between angle brackets stands for a commit
+  hash; quoted alone after a ``git`` command, it names that command's hash,
+  which a later included file holds in place of the name. A line ``...``
+  stands for lines left out, and without one the quoted lines are all that a
+  ``weft`` command wrote.
 - A ``json`` block is the MCP client configuration, started by its own test.
 
 ``troubleshooting.md`` gives, in the last ``console`` block before its first
@@ -27,13 +32,17 @@ place of fetching it.
 import contextlib
 import io
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
+import weft
 from weft import standard_library
 from weft.cli import main, parser
 from weft.standard_library import VARIABLE
@@ -48,6 +57,7 @@ PAGES = (
     "index.md",
     "first-model.md",
     "reporting.md",
+    "tests-and-issues.md",
     "agent.md",
     "publishing-model-documentation.md",
     "troubleshooting.md",
@@ -62,6 +72,14 @@ EXPECT = " (as weft init writes it)"
 ELISION = "..."
 STATUS = "echo $?"
 PLACEHOLDERS = {"<path>": r"\S+", "<iri>": r"\S+", "<count>": r"\d+"}
+COMMIT_NAME = re.compile(r"<[a-z]+(?:-[a-z]+)*-commit>")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+PYTEST_ENVIRONMENT = {
+    "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+    "PYTEST_PLUGINS": "weft.pytest_plugin",
+    "PYTEST_ADDOPTS": "-p no:cacheprovider",
+    "PYTHONDONTWRITEBYTECODE": "1",
+}
 UNRUN_LANGUAGES = {"json", "markdown"}
 KEYWORDS = ("metadata", "decide", "allocation", "verification", "entry", "exit")
 TOOLS = (
@@ -106,6 +124,8 @@ def quoted_pattern(line):
     pattern = re.escape(line)
     for placeholder, expression in PLACEHOLDERS.items():
         pattern = pattern.replace(re.escape(placeholder), expression)
+    for name in set(COMMIT_NAME.findall(line)):
+        pattern = pattern.replace(re.escape(name), COMMIT.pattern)
     return re.compile(pattern)
 
 
@@ -135,6 +155,7 @@ class Guide:
         self.project = directory / PROJECT
         self.recipe: tuple[list[str], str] | None = None
         self.status = 0
+        self.commits: dict[str, str] = {}
         monkeypatch.chdir(directory)
 
     def git(self, *arguments):
@@ -142,6 +163,20 @@ class Guide:
             ["git", *GIT_IDENTITY, *arguments], capture_output=True, check=False, text=True
         )
         assert completed.returncode == 0, completed.stderr
+        return (completed.stdout + completed.stderr).splitlines()
+
+    def pytest(self, arguments):
+        path = os.pathsep.join(
+            [str(Path(weft.__file__).parent.parent), *filter(None, [os.environ.get("PYTHONPATH")])]
+        )
+        completed = subprocess.run(
+            [sys.executable, "-m", "pytest", *arguments],
+            capture_output=True,
+            check=False,
+            text=True,
+            env={**os.environ, **PYTEST_ENVIRONMENT, "PYTHONPATH": path},
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
         return (completed.stdout + completed.stderr).splitlines()
 
     def weft(self, arguments):
@@ -159,6 +194,8 @@ class Guide:
             return self.weft(words[1:])
         if words[0] == "git":
             return self.git(*words[1:])
+        if words[0] == "pytest":
+            return self.pytest(words[1:])
         if words == ["echo", "$?"]:
             return [str(self.status)]
         if words[0] == "cd" and len(words) == 2:
@@ -177,6 +214,8 @@ class Guide:
         for index, (command, quoted) in enumerate(commands):
             written = self.run(command, where)
             assert_quoted(quoted, written, f"{where}: {command}", command.startswith("weft "))
+            if command.startswith("git ") and len(quoted) == 1 and COMMIT_NAME.fullmatch(quoted[0]):
+                self.commits[quoted[0]] = written[-1]
             stated = commands[index + 1 : index + 2] == [(STATUS, [str(self.status)])]
             if command.startswith("weft ") and not stated:
                 assert self.status == 0, (
@@ -188,6 +227,9 @@ class Guide:
         included = (GUIDE / source).resolve()
         assert EXAMPLE in included.parents, f"{where}: {source} is outside the example"
         text = included.read_text(encoding="utf-8")
+        for name in set(COMMIT_NAME.findall(text)):
+            assert name in self.commits, f"{where}: no command before it gives {name}"
+            text = text.replace(name, self.commits[name])
         caption = options["caption"]
         if caption.endswith(EXPECT):
             written = (self.project / caption.removesuffix(EXPECT)).read_text(encoding="utf-8")
@@ -196,6 +238,7 @@ class Guide:
             with (self.project / caption.removesuffix(APPEND)).open("a", encoding="utf-8") as file:
                 file.write(text)
         else:
+            (self.project / caption).parent.mkdir(parents=True, exist_ok=True)
             (self.project / caption).write_text(text, encoding="utf-8")
 
     def reset(self):
@@ -320,7 +363,7 @@ def test_the_documentation_of_the_guides_project_lists_its_elements_and_links(fi
         "satisfied by: CMP-2",
         "verified by: VER-1",
         "issue: [issue:1](<https://example.org/thermostat/issues/1>)",
-        "test: [test:tests/test_control.py::test_hold](<https://example.org/thermostat/tests/",
+        "test: [test:tests.test_control.test_hold](<https://example.org/thermostat/tests/",
         "decision: [decision:0001](<https://example.org/thermostat/decisions/0001>)",
     ):
         assert cell in row

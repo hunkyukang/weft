@@ -8,10 +8,11 @@ SELECT queries in ``src/weft/queries/documentation/`` from the union of the
 ref's normative graph, its projection, and its report graph;
 ``queries/README.md`` states each column.
 
-The pages hold no date, no commit hash, and no version of Weft, and every list
-is sorted, so two runs on one model with one configuration write the same
-bytes, at one commit or at two. Pages committed to the repository they
-document therefore do not change when they are generated again.
+The pages hold no date of the run, no hash of the commit they document, and no
+version of Weft, and every list is sorted, so two runs on one model with one
+configuration write the same bytes, at one commit or at two. Pages committed to
+the repository they document therefore do not change when they are generated
+again.
 """
 
 from __future__ import annotations

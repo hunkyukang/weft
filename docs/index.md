@@ -14,6 +14,7 @@ installation
 guide/index
 guide/first-model
 guide/reporting
+guide/tests-and-issues
 guide/agent
 guide/publishing-model-documentation
 guide/troubleshooting

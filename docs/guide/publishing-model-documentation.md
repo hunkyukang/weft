@@ -9,7 +9,7 @@ $ weft docs main --output site/model
 wrote 6 pages of refs/heads/main to site/model
 ```
 
-`weft docs REF --output DIR` takes a recorded ref and the project options `weft report` takes. It writes `index.md`, `traceability.md`, `views.md`, and one page for each package under `packages/`, as [Committing and reporting](reporting.md) lists them. A named element that no package owns is listed on `unpackaged.md`. It reads the ref at its commit, so the model is committed first. The pages hold no date and no commit hash, and every table is sorted, so a run on an unchanged model changes no file, whether or not a commit was made between the runs. The file `.weft-docs` in the output directory lists the pages the run wrote. A page that file lists from an earlier run and this run does not write is removed, so the page of a deleted package does not stay. No other file of the directory is removed. A run writes no file through a symbolic link: when the path of a page or of `.weft-docs`, or a directory on the way to it below the output directory, is a symbolic link, the run stops and names the link. The file is committed with the pages when they are committed. When it is deleted, the next run removes no page, and a page of a package the model no longer holds is then removed by hand.
+`weft docs REF --output DIR` takes a recorded ref and the project options `weft report` takes. It writes `index.md`, `traceability.md`, `views.md`, and one page for each package under `packages/`, as [Committing and reporting](reporting.md) lists them. A named element that no package owns is listed on `unpackaged.md`. It reads the ref at its commit, so the model is committed first. The pages hold no date of the run and no hash of the commit they document, and every table is sorted, so a run on an unchanged model changes no file, whether or not a commit was made between the runs. The file `.weft-docs` in the output directory lists the pages the run wrote. A page that file lists from an earlier run and this run does not write is removed, so the page of a deleted package does not stay. No other file of the directory is removed. A run writes no file through a symbolic link: when the path of a page or of `.weft-docs`, or a directory on the way to it below the output directory, is a symbolic link, the run stops and names the link. The file is committed with the pages when they are committed. When it is deleted, the next run removes no page, and a page of a package the model no longer holds is then removed by hand.
 
 The pages name the ref and the repository and no commit. A reader of committed pages finds the commit in the history of the page's file. A reader of a published page of a branch cannot tell from the page which commit it documents, unless the site states the commit it was built from.
 
@@ -39,12 +39,12 @@ A model with named elements outside every package also has `model/unpackaged`, w
 
 `weft docs` needs what every derivation needs:
 
-- the `weft` package;
+- the distribution `mdd-weft`;
 - the sysml-toolkit bindings, the Python package `sysmlv2`;
 - the SysML v2 standard library, in the directory `weft library install` fills or the one `WEFT_SYSML_LIBRARY` names;
 - git, and the commit of every ref `weft.toml` records. A shallow clone that lacks the commit of a recorded tag is deepened with `git fetch --unshallow`.
 
-The bindings are not on PyPI. A build service that installs a project's dependencies with `pip install` from PyPI, as a Read the Docs build does, does not get them, so `weft docs` does not run in such a build today. Building the bindings needs a Rust toolchain and maturin (`scripts/build_toolkit.py`, [CONTRIBUTING.md](../project/contributing.md)).
+Neither `mdd-weft` nor the bindings is on PyPI. A build service that installs a project's dependencies by name from PyPI, as a Read the Docs build does, does not get them, so `weft docs` does not run in such a build today. No release exists yet, so the bindings are built from a checkout, which needs a Rust toolchain and maturin ([Installation](../installation.md)). A release will carry bindings wheels and the wheel of `mdd-weft` as assets, which a build installs by their URLs.
 
 The route that works today is to generate the pages where the bindings are installed and to publish the generated Markdown:
 
@@ -52,7 +52,7 @@ The route that works today is to generate the pages where the bindings are insta
 2. Commit the output directory, or publish it from the CI job.
 3. Build the site from the committed pages. Read the Docs and GitHub Pages then build plain Markdown and need neither Weft nor the bindings.
 
-Committed pages stay equal to the model, because the pages hold no commit hash:
+Committed pages stay equal to the model, because the pages hold no hash of the commit they document:
 
 ```console
 $ weft docs main --output docs/model

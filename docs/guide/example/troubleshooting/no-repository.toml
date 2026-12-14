@@ -11,8 +11,12 @@ current = true
 [key-kind.issue]
 base = "https://example.org/thermostat/issues/"
 
+[key-kind.commit]
+base = "https://example.org/thermostat/commits/"
+
 [key-kind.test]
 base = "https://example.org/thermostat/tests/"
+identifier = "pytest-node-id"
 
 [key-kind.decision]
 base = "https://example.org/thermostat/decisions/"

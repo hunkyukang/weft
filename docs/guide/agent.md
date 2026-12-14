@@ -1,6 +1,6 @@
 # Connecting an agent
 
-`weft mcp` serves a project to an agent over the Model Context Protocol (MCP), on standard input and output (decision [0017](../decisions/0017-mcp-service.md)). It needs the extra `weft[mcp]`. An MCP client starts the server as a child process, so the client's configuration names the command and its arguments.
+`weft mcp` serves a project to an agent over the Model Context Protocol (MCP), on standard input and output (decision [0017](../decisions/0017-mcp-service.md)). It needs the extra `mdd-weft[mcp]`. An MCP client starts the server as a child process, so the client's configuration names the command and its arguments.
 
 Most clients read a JSON object of this form, under a key such as `mcpServers`:
 
