@@ -8,6 +8,13 @@
 
 ```{toctree}
 :maxdepth: 1
+:caption: Using Weft
+
+installation
+```
+
+```{toctree}
+:maxdepth: 1
 :caption: Reference
 
 api

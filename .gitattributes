@@ -2,3 +2,4 @@
 spike/normative/output/pump-system.ttl linguist-generated=true
 data/fprime-comccsds/source/** linguist-vendored
 toolkit/patches/*.patch -text
+toolkit/licenses/*.txt -text

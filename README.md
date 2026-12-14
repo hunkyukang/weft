@@ -107,7 +107,7 @@ weft sync issues
 
 ## MCP service
 
-`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `weft[mcp]` (`pip install "weft[mcp]"`). Started in a project, it takes no option. It takes the options `weft report` takes, without a ref, for a project that states no `[model]` table or whose `weft.toml` is below its root, as the F Prime stand-in's is:
+`weft mcp` serves the capture tools, `validate`, and the serve tools of decision [0017](docs/decisions/0017-mcp-service.md) to an agent over standard input and output. It needs the extra `mdd-weft[mcp]` ([docs/installation.md](docs/installation.md)). Started in a project, it takes no option. It takes the options `weft report` takes, without a ref, for a project that states no `[model]` table or whose `weft.toml` is below its root, as the F Prime stand-in's is:
 
 ```sh
 weft mcp --root . --configuration models/fprime-comccsds/weft.toml \

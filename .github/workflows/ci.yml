@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 concurrency:
@@ -11,6 +12,13 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # The maintainer's decisions on redistributing the patched bindings (decision
+  # 0011): whether a release carries their wheels, and the local version label
+  # their version takes (`weft.4` gives `0.13.0+weft.4`; empty gives none).
+  RELEASE_BINDINGS: "true"
+  BINDINGS_LOCAL_VERSION: "weft.4"
 
 jobs:
   lint:
@@ -29,29 +37,32 @@ jobs:
   toolkit-wheel:
     # The sysml-toolkit bindings (`sysmlv2`), built once per pin and patch
     # series by the script contributors run (decisions 0002 and 0011). The
-    # wheel targets the abi3 stable ABI, so one Linux and one Windows wheel
-    # serve every Python version in the test matrix.
+    # wheel targets the abi3 stable ABI, so one wheel per operating system
+    # serves every Python version in the test matrix. No test job runs on
+    # macOS, so this job imports each wheel it built or restored. A tag's run
+    # builds the wheels a release carries and restores none from the cache.
     name: Toolkit wheel (${{ matrix.os }})
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Restore the cached wheel
         id: cache
+        if: github.ref_type != 'tag'
         uses: actions/cache@v4
         with:
           path: wheelhouse
-          key: sysmlv2-wheel-${{ runner.os }}-${{ hashFiles('toolkit/pins.toml', 'toolkit/patches/*.patch', 'scripts/build_toolkit.py') }}
+          key: sysmlv2-wheel-${{ runner.os }}-${{ hashFiles('toolkit/pins.toml', 'toolkit/patches/*.patch', 'toolkit/licenses.toml', 'toolkit/licenses/*.txt', 'scripts/build_toolkit.py') }}-${{ env.BINDINGS_LOCAL_VERSION }}
 
       - name: Install Rust
         if: steps.cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/setup-python@v5
-        if: steps.cache.outputs.cache-hit != 'true'
         with:
           python-version: "3.12"
 
@@ -60,7 +71,16 @@ jobs:
         shell: bash
         run: |
           python -m pip install "maturin>=1.5,<2"
-          python scripts/build_toolkit.py --out wheelhouse
+          python scripts/build_toolkit.py --out wheelhouse ${BINDINGS_LOCAL_VERSION:+--local-version "${BINDINGS_LOCAL_VERSION}"}
+          cd build/toolkit/sysml-toolkit
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustc --version | grep -F "rustc ${channel} "
+
+      - name: Import the bindings from the wheel
+        shell: bash
+        run: |
+          python -m pip install --no-index --find-links wheelhouse sysmlv2
+          python -c "import sysmlv2; print(sysmlv2.__version__)"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -112,9 +132,15 @@ jobs:
           retention-days: 14
 
   pip-install:
-    # The onboarding path CONTRIBUTING.md documents for contributors without pixi.
-    name: pip install .[dev] and pytest
-    needs: [lint, toolkit-wheel]
+    # Installs the wheel the `build` job built and the bindings wheel into a
+    # clean virtual environment and runs the installed package's tests from a
+    # directory outside the checkout, where pyproject.toml's
+    # `pythonpath = ["src"]` does not apply. It then runs `pytest` in the
+    # checkout, the command CONTRIBUTING.md gives contributors without pixi,
+    # which imports `src/weft`. CONTRIBUTING.md states how this job differs
+    # from that path.
+    name: Installed wheel and pytest
+    needs: [toolkit-wheel, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -130,22 +156,48 @@ jobs:
           name: sysmlv2-wheel-Linux
           path: wheelhouse
 
-      - name: Install into a clean virtual environment
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Install both wheels into a clean virtual environment
         run: |
-          python -m venv .venv
-          . .venv/bin/activate
+          python -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
           pip install --no-index --find-links wheelhouse sysmlv2
-          pip install ".[dev]"
+          pip install "$(ls dist/mdd_weft-*.whl)[dev]"
 
       - name: Check out the pinned standard library
-        run: python scripts/build_toolkit.py --library build/sysml-v2-release
+        run: python scripts/build_toolkit.py --library "$RUNNER_TEMP/sysml-v2-release"
 
-      - name: Run the documented test command
+      - name: Run the installed package's tests from outside the checkout
+        working-directory: ${{ runner.temp }}
         env:
-          WEFT_SYSML_LIBRARY: ${{ github.workspace }}/build/sysml-v2-release/sysml.library
+          WEFT_SYSML_LIBRARY: ${{ runner.temp }}/sysml-v2-release/sysml.library
         run: |
-          . .venv/bin/activate
+          . venv/bin/activate
+          python - <<'EOF'
+          import os
+          from pathlib import Path
+
+          import sysmlv2
+          import weft
+
+          checkout = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+          for module in (weft, sysmlv2):
+              location = Path(module.__file__).resolve()
+              assert checkout not in location.parents, f"{location} is in the checkout"
+              print(location)
+          EOF
+          pytest --pyargs weft -rs
+
+      - name: Run the documented test command in the checkout
+        env:
+          WEFT_SYSML_LIBRARY: ${{ runner.temp }}/sysml-v2-release/sysml.library
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
           pytest
 
   spec:
@@ -215,7 +267,7 @@ jobs:
 
   build:
     name: Build package
-    needs: test
+    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -235,3 +287,129 @@ jobs:
           name: dist
           path: dist/
           retention-days: 30
+
+  release-assets:
+    # Gathers Weft's wheel and sdist and, while RELEASE_BINDINGS is true, the
+    # bindings wheel of each operating system, checks the set, and keeps it as
+    # the artifact `release-assets`. On a tag it fails unless the tag is `v`
+    # followed by `weft.__version__` and the tagged commit is on `main`. It
+    # runs after every other check and holds no write permission.
+    name: Release assets
+    needs: [toolkit-wheel, test, pip-install, spec, docs, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        if: env.RELEASE_BINDINGS == 'true'
+        with:
+          pattern: sysmlv2-wheel-*
+          merge-multiple: true
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: release
+
+      - name: Check the tag against the package version and main
+        id: version
+        run: |
+          version=$(PYTHONPATH=src python3 -c "import weft; print(weft.__version__)")
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            if [[ "${GITHUB_REF_NAME}" != "v${version}" ]]; then
+              echo "::error::tag ${GITHUB_REF_NAME} does not match __version__ ${version}"
+              exit 1
+            fi
+            git fetch --quiet origin main
+            if ! git merge-base --is-ancestor "${GITHUB_SHA}" FETCH_HEAD; then
+              echo "::error::the commit of tag ${GITHUB_REF_NAME} is not on main"
+              exit 1
+            fi
+            echo "tag ${GITHUB_REF_NAME} matches __version__ ${version} and is on main"
+          else
+            echo "dry run: the release of this commit is tagged v${version}"
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check the set of assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          shopt -s nullglob
+          version="${VERSION//./\\.}"
+          wheel='^sysmlv2-[^-]+-cp[0-9]+-abi3-'
+          expected=("^mdd_weft-${version}-py3-none-any\\.whl\$" "^mdd_weft-${version}\\.tar\\.gz\$")
+          if [[ "${RELEASE_BINDINGS}" == "true" ]]; then
+            expected+=(
+              "${wheel}manylinux_[0-9]+_[0-9]+_x86_64(\\.manylinux[0-9_]*_x86_64)*\\.whl\$"
+              "${wheel}win_amd64\\.whl\$"
+              "${wheel}macosx_[0-9]+_[0-9]+_arm64\\.whl\$"
+            )
+          fi
+          failed=0
+          for pattern in "${expected[@]}"; do
+            found=0
+            for asset in release/*; do
+              if [[ "${asset#release/}" =~ ${pattern} ]]; then
+                found=$((found + 1))
+              fi
+            done
+            if (( found != 1 )); then
+              echo "::error::expected one asset matching ${pattern}, found ${found}"
+              failed=1
+            fi
+          done
+          assets=(release/*)
+          if (( ${#assets[@]} != ${#expected[@]} )); then
+            echo "::error::expected ${#expected[@]} assets, found ${#assets[@]}: ${assets[*]}"
+            failed=1
+          fi
+          for wheel in release/sysmlv2-*.whl; do
+            for notice in LICENSE MODIFICATIONS.txt THIRD-PARTY.txt rust-standard-library/COPYRIGHT-library.html; do
+              if ! unzip -Z1 "${wheel}" | grep -q "\.dist-info/licenses/${notice}\$"; then
+                echo "::error::${wheel} holds no licenses/${notice}"
+                failed=1
+              fi
+            done
+          done
+          if (( ${#assets[@]} )); then
+            sha256sum "${assets[@]}"
+          fi
+          exit "${failed}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release/
+          retention-days: 30
+
+  release:
+    # On a pushed tag `v*`, attaches the assets `release-assets` gathered to
+    # the tag's GitHub release, created as a draft when the tag has none. It
+    # checks out nothing and runs no code of the repository. Neither package
+    # is uploaded to PyPI (decision 0002).
+    name: Attach the assets to the tag's release
+    needs: release-assets
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release
+
+      - name: Create the draft release when the tag has none, and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "${TAG}" > /dev/null 2>&1; then
+            gh release create "${TAG}" --draft --verify-tag --title "${TAG}" --notes ""
+          fi
+          gh release upload "${TAG}" release/* --clobber

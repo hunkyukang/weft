@@ -7,7 +7,7 @@ Every call reads the project's sources from the working tree, ``validate``
 from a recorded ref's commit when it is given one, and ``run_intent`` from
 the commits of the recorded refs, and keeps no state between calls.
 :func:`server` registers the tools with the MCP Python SDK, which the extra
-``weft[mcp]`` installs, and ``weft mcp`` serves them over standard input and
+``mdd-weft[mcp]`` installs, and ``weft mcp`` serves them over standard input and
 output. The service makes no network request.
 """
 
@@ -1790,7 +1790,7 @@ def server(project: Project) -> MCPServer:
     cannot do what it is asked returns a tool error whose text states why.
 
     Raises:
-        ImportError: The MCP Python SDK is not installed (``weft[mcp]``).
+        ImportError: The MCP Python SDK is not installed (``mdd-weft[mcp]``).
     """
     from mcp.server.mcpserver import Context, MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
@@ -1906,6 +1906,6 @@ def serve(project: Project) -> None:
     client closes the connection.
 
     Raises:
-        ImportError: The MCP Python SDK is not installed (``weft[mcp]``).
+        ImportError: The MCP Python SDK is not installed (``mdd-weft[mcp]``).
     """
     server(project).run("stdio")
