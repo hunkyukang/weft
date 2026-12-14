@@ -651,7 +651,7 @@ CELL = f"holds {BLANK} .*{REFUSED}: a path list cell holds no"
             None,
             "names no file",
         ),
-        (lambda text: text.replace("dictionary =", "issues ="), None, r"sources\.issues is not"),
+        (lambda text: text.replace("dictionary =", "jira ="), None, r"sources\.jira is not"),
         (lambda text: text.replace("RequirementShape", "Absent"), None, "not a node shape"),
         (lambda text: text.replace('label = "', 'label = "" #'), None, "label must be"),
         (lambda text: text + "[", None, r"intent\.toml: "),

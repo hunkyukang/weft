@@ -8,6 +8,9 @@ ref, and with ``--compare`` what differs from another ref, as Markdown or
 JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
 the MCP service on a project's checkout over standard input and output (decision
 0017); it needs the extra ``weft[mcp]``. Neither makes a network request.
+``weft sync issues`` reads the state of the project's issues from GitHub and
+writes it as a snapshot file into the checkout (R5.4); it is a command that
+makes network requests, and validation and reports make none.
 """
 
 from __future__ import annotations
@@ -18,10 +21,12 @@ import json
 import os
 import sys
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from weft import profile
-from weft.configuration import Configuration, RecordedRef, read_configuration
+from weft.configuration import ISSUES_ADAPTER, Configuration, RecordedRef, read_configuration
 from weft.report import as_data, compare, render_comparison, render_report, report
 
 LIBRARY_VARIABLE = "WEFT_SYSML_LIBRARY"
@@ -79,6 +84,23 @@ def add_project_options(command: argparse.ArgumentParser) -> None:
     )
 
 
+def add_sync_command(commands: Any) -> None:
+    """Add the ``sync`` subcommand to the subparsers ``commands``."""
+    syncing = commands.add_parser(
+        "sync",
+        help="write a snapshot of the project's issues into the checkout",
+        description=(
+            "Read the state of every issue and pull request of the repository on github.com "
+            'whose issues key-kind."issue".base names (https://github.com/{owner}/{name}/issues/) '
+            "from GitHub's REST API, and write it to the path of each [source.<name>] table "
+            'whose adapter is "issues" and that sets no "at". Sends the token of '
+            "$GITHUB_TOKEN or $GH_TOKEN when one is set."
+        ),
+    )
+    syncing.add_argument("system", choices=[ISSUES_ADAPTER], help="what to synchronize")
+    add_project_options(syncing)
+
+
 def parser() -> argparse.ArgumentParser:
     """Return the parser of the ``weft`` command's arguments."""
     command = argparse.ArgumentParser(prog="weft", description=__doc__.splitlines()[0])
@@ -101,6 +123,7 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     add_project_options(serving)
+    add_sync_command(commands)
     return command
 
 
@@ -231,9 +254,76 @@ def run_mcp(arguments: argparse.Namespace) -> str:
     return ""
 
 
+def run_sync(arguments: argparse.Namespace) -> str:
+    """Write the issue snapshot of ``weft sync issues``, and return what was written.
+
+    The snapshot goes to the path, from the top level of the repository, of
+    each ``[source.<name>]`` table of the file ``--configuration`` names whose
+    adapter is ``issues`` and that names no ``at`` commit. A file that cannot
+    be written whole keeps its earlier content.
+
+    Raises:
+        CommandError: ``--root`` is not in a git working tree, or no such
+            table names a path.
+        weft.configuration.ConfigurationError: The configuration is invalid,
+            sets no ``issue`` key-kind base, or pairs two issue snapshots with
+            one ref, which ``weft.holons.configured_sources`` refuses.
+        weft.issues.SyncError: The ``issue`` key-kind base names no repository
+            on github.com, or GitHub cannot be read.
+        OSError: A configuration file cannot be read, or a snapshot cannot be written.
+    """
+    from weft import issues
+    from weft.adapters import ISSUE_KIND
+    from weft.holons import refuse_two_issue_snapshots
+    from weft.refs import RefError, top_level
+
+    libraries = [profile.CONFIGURATION] if arguments.profile else []
+    configuration = read_configuration(arguments.configuration, *libraries)
+    paths = sorted(
+        {
+            source.path
+            for source in configuration.sources
+            if source.adapter == ISSUES_ADAPTER and source.at is None
+        }
+    )
+    if not paths:
+        raise CommandError(
+            f"{arguments.configuration} names no snapshot to write: no [source.<name>] table "
+            f'has adapter = "{ISSUES_ADAPTER}" and no "at"'
+        )
+    refuse_two_issue_snapshots(
+        (source, ref)
+        for source in configuration.sources
+        if (ref := configuration.recorded_ref(source)) is not None
+    )
+    try:
+        top = top_level(arguments.root)
+    except RefError as error:
+        raise CommandError(str(error)) from error
+    issue_base = configuration.key_base(ISSUE_KIND)
+    repository, _ = issues.repository(issue_base)
+    found = issues.read_issues(issue_base, issues.token(os.environ))
+    synchronized_at = issues.snapshot_time(datetime.now(UTC))
+    snapshot = issues.render_snapshot(found, synchronized_at, issue_base)
+    for path in paths:
+        target = top.joinpath(*path.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f".{target.name}.partial")
+        try:
+            partial.write_text(snapshot, encoding="utf-8", newline="")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+    return (
+        f"Wrote the state of {len(found)} issues of {repository} at {synchronized_at} "
+        f"to {', '.join(paths)}"
+    )
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], str]] = {
     "report": run_report,
     "mcp": run_mcp,
+    "sync": run_sync,
 }
 """The function that runs each subcommand and returns its output."""
 

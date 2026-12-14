@@ -1,4 +1,7 @@
-"""The dictionary, test inventory, and test result adapters (docs/SPEC.md R5.1 to R5.3)."""
+"""The dictionary, test inventory, and test result adapters (docs/SPEC.md R5.1 to R5.3).
+
+``test_issues.py`` holds the tests of the issue adapter (R5.4).
+"""
 
 import re
 from pathlib import Path
@@ -22,7 +25,7 @@ from weft.adapters import vocabulary as adapter_vocabulary
 from weft.configuration import Configuration, ConfigurationError
 from weft.normative import resolve_key
 from weft.test._checkout import ROOT, needs_checkout
-from weft.vocabulary import DICTIONARY, TEST, TOOLKIT_PROPERTY
+from weft.vocabulary import DICTIONARY, ISSUE, TEST, TOOLKIT_PROPERTY
 
 DATA = ROOT / "data" / "fprime-comccsds"
 DICTIONARY_TABLE = DATA / "instance" / "comccsds-dictionary.csv"
@@ -550,7 +553,9 @@ def test_a_table_with_a_byte_order_mark_is_read(tmp_path):
     assert len(set(entries.subjects(RDF.type, DICTIONARY.Command))) == 1
 
 
-@pytest.mark.parametrize(("namespace", "prefix"), [(DICTIONARY, "dict"), (TEST, "tst")])
+@pytest.mark.parametrize(
+    ("namespace", "prefix"), [(DICTIONARY, "dict"), (TEST, "tst"), (ISSUE, "iss")]
+)
 def test_every_adapter_term_is_in_its_draft_namespace_and_labeled_draft(namespace, prefix):
     graph = adapter_vocabulary(namespace)
     assert dict(graph.namespaces())[prefix] == URIRef(str(namespace))
@@ -563,7 +568,7 @@ def test_every_adapter_term_is_in_its_draft_namespace_and_labeled_draft(namespac
 
 
 def test_the_adapter_vocabularies_are_the_shipped_files_of_their_namespaces():
-    assert set(VOCABULARIES) == {str(DICTIONARY), str(TEST)}
+    assert set(VOCABULARIES) == {str(DICTIONARY), str(TEST), str(ISSUE)}
     for namespace, path in VOCABULARIES.items():
         assert path.parent.name == "vocabularies"
         assert f"<{namespace}>" in path.read_text(encoding="utf-8")

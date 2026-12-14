@@ -1808,6 +1808,45 @@ def test_the_working_tree_takes_the_untargeted_severity_of_the_current_ref(
     assert_untargeted_agrees(validated, severity)
 
 
+def two_severities(tmp_path, library, more=b""):
+    """A project on ``MEASURED`` whose policy declares ``sh:Info`` and ``sh:Violation``
+    for the holon of ``main``, the current ref, followed by ``more``."""
+    main = f"<{SERVICE_BASE}holon/branch/main> cga:untargetedTypeSeverity"
+    policy = (
+        POLICY.split(b"\n\n")[0]
+        + b"\n@prefix cga: <urn:holonic:ontology:> .\n\n"
+        + f"{main} sh:Info .\n{main} sh:Violation .\n".encode()
+        + more
+    )
+    checkout = repository(
+        tmp_path / "checkout",
+        {
+            "weft.toml": SMALL_CONFIGURATION + b'shapes = ["policy/*.ttl"]\n' + CURRENT_MAIN,
+            "policy/project.ttl": policy,
+            "models/p.sysml": MEASURED,
+        },
+    )
+    return Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
+
+
+def test_validate_refuses_the_working_tree_when_the_current_ref_declares_two_untargeted_severities(
+    tmp_path, library
+):
+    refused = refusal(two_severities(tmp_path, library), "validate")
+    assert "the shapes cannot be applied to the working tree: " in refused
+    assert "declares 2 values of cga:untargetedTypeSeverity" in refused
+    assert f"{SERVICE_BASE}holon/branch/main" in refused
+    assert "http://www.w3.org/ns/shacl#Info, http://www.w3.org/ns/shacl#Violation" in refused
+
+
+def test_one_severity_for_the_working_trees_holon_precedes_two_for_the_current_refs(
+    tmp_path, library
+):
+    declared = f"<{SERVICE_BASE}holon/working-tree> cga:untargetedTypeSeverity sh:Warning .\n"
+    validated = output(two_severities(tmp_path, library, declared.encode()), "validate")
+    assert_untargeted_agrees(validated, "Warning")
+
+
 def test_a_severity_declared_for_the_working_trees_holon_precedes_the_current_refs(
     tmp_path, library
 ):
