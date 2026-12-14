@@ -1,9 +1,14 @@
 """Sphinx configuration for the Weft documentation."""
 
 import importlib.metadata
+import sys
 from pathlib import Path
 
 from pygments.lexers.special import TextLexer
+
+sys.path.insert(0, str(Path(__file__).parent / "_ext"))
+
+from sysml_lexer import SysMLLexer  # noqa: E402
 
 project = "weft"
 author = "zwelz3"
@@ -45,6 +50,6 @@ napoleon_numpy_docstrings = False
 
 
 def setup(app):
-    """Register the ``sysml`` and ``plantuml`` code-fence languages, rendered as plain text."""
-    app.add_lexer("sysml", TextLexer)
+    """Register the ``sysml`` code-fence language, and ``plantuml`` rendered as plain text."""
+    app.add_lexer("sysml", SysMLLexer)
     app.add_lexer("plantuml", TextLexer)
