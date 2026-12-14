@@ -43,7 +43,7 @@ from weft.configuration import (
     TEST_RESULTS_ADAPTER,
     RecordedRef,
 )
-from weft.holons import model_holon, version_holon
+from weft.holons import WorkingTreeConfiguration, model_holon, version_holon
 from weft.normative import escape_name
 from weft.projection import prepared
 from weft.vocabulary import MODEL, PROJECTION, TEST
@@ -304,6 +304,12 @@ class Report(NamedTuple):
     """As in ``Analysis``."""
     synchronized: tuple[Synchronization, ...] = ()
     """The issue snapshots paired with the ref, by source name; empty when none is."""
+    configuration_commit: str | None = None
+    """The commit whose ``weft.toml`` the ref was derived with, or ``None`` when its
+    commit holds none."""
+    working_tree: WorkingTreeConfiguration | None = None
+    """The working tree's ``weft.toml``, when the ref's configuration or its ``[model]``
+    settings were read from it, as the version holon's context records it."""
     inventories: tuple[str, ...] = ()
     """The names of the test inventory source holons paired with the ref, sorted."""
     results: tuple[str, ...] = ()
@@ -885,6 +891,39 @@ def ref_graph(dataset: HolonicDataset, base: str, ref: RecordedRef) -> tuple[Gra
     return graph, "" if commit is None else str(commit), sorted(names)
 
 
+def configuration_origin(
+    dataset: HolonicDataset, base: str, ref: RecordedRef
+) -> tuple[str | None, WorkingTreeConfiguration | None]:
+    """Return where the context of the version holon of ``ref`` says its configuration came from.
+
+    Returns:
+        The value of ``mdl:configurationCommit``, or ``None`` when the context
+        holds none; and the working tree's ``weft.toml`` as the context
+        records it, or ``None`` when the context does not record
+        ``mdl:configuredFromWorkingTree``.
+
+    Raises:
+        ValueError: The dataset holds no version holon for ``ref``.
+    """
+    version = URIRef(version_holon(base, ref))
+    holon = dataset.get_holon(str(version))
+    if holon is None:
+        raise ValueError(f"the dataset holds no version holon for {ref.full_name}")
+    context = Graph()
+    for graph_iri in holon.context_graphs:
+        context += dataset.backend.get_graph(graph_iri)
+    commit = context.value(version, MODEL.configurationCommit)
+    blob = context.value(version, MODEL.configurationBlob)
+    if blob is None:
+        return None if commit is None else str(commit), None
+    head = context.value(version, MODEL.workingTreeHead)
+    same = (version, MODEL.configurationDiffersFromHead, Literal(False)) in context
+    working_tree = WorkingTreeConfiguration(
+        str(blob), None if head is None else str(head), not same
+    )
+    return None if commit is None else str(commit), working_tree
+
+
 def report(
     dataset: HolonicDataset,
     base: str,
@@ -906,6 +945,7 @@ def report(
         tuple(sources),
         *analyze(graph, key_bases, bool(synchronized), bool(inventoried), results),
         synchronized,
+        *configuration_origin(dataset, base, ref),
         inventoried,
         reports,
     )
@@ -1013,6 +1053,44 @@ def table(headings: Iterable[str]) -> list[str]:
     return ["| " + " | ".join(headings) + " |", "|---" * len(headings) + "|"]
 
 
+def working_tree_note(report: Report, of: str = "") -> str:
+    """Return the sentence, with a leading space, that states what of ``report``'s ref was
+    read from the working tree's ``weft.toml``, or the empty string when nothing was.
+
+    Args:
+        report: The report of one ref.
+        of: Text that names the ref after the sentence's subject, with a leading space.
+    """
+    file = report.working_tree
+    if file is None:
+        return ""
+    if report.configuration_commit is None:
+        subject = f"The configuration{of} was"
+    else:
+        subject = f"The `[model]` settings{of} were"
+    if file.head is None:
+        head = "with no commit at `HEAD`"
+    elif file.differs_from_head:
+        head = f"which `HEAD` (`{file.head}`) does not hold"
+    else:
+        head = f"as `HEAD` (`{file.head}`) holds it"
+    return f" {subject} read from the working tree's `weft.toml`, object id `{file.blob}`, {head}."
+
+
+def synchronization_lines(report: Report, of: str = "") -> list[str]:
+    """Return one line per issue snapshot paired with ``report``'s ref, stating its time.
+
+    Args:
+        report: The report of one ref.
+        of: Text that names the ref after "Issue state", with a leading space.
+    """
+    return [
+        f"Issue state{of} as synchronized at `{synchronization.time}` "
+        f"(source holon {synchronization.source})."
+        for synchronization in report.synchronized
+    ]
+
+
 MARKUP = re.compile(r"[\\`*\[\]<&~]|(?<![^\W_])_|_(?![^\W_])")
 """The characters CommonMark or GitHub reads as markup in the text of a link: a
 ``_`` is one unless a letter or a digit is on each side of it."""
@@ -1045,7 +1123,9 @@ def render_report(report: Report, key_bases: Mapping[str, str] | None = None) ->
     the component sections no Dictionary rows column when no component defines
     a dictionary entry. When every claim's verdict is ``undecided``, the
     matrix states the verdict once, in ``ALL_UNDECIDED`` below its table, and
-    not on each claim.
+    not on each claim. The line under the title names the ref's commit, then
+    what the ref was derived with that its commit does not hold
+    (:func:`working_tree_note`).
 
     Args:
         report: The report.
@@ -1055,12 +1135,8 @@ def render_report(report: Report, key_bases: Mapping[str, str] | None = None) ->
     lines = [
         f"# Traceability of {report.ref}",
         "",
-        f"Commit `{report.commit}`. Source holons: {sources}.",
-        *(
-            f"Issue state as synchronized at `{synchronization.time}` "
-            f"(source holon {synchronization.source})."
-            for synchronization in report.synchronized
-        ),
+        f"Commit `{report.commit}`.{working_tree_note(report)} Source holons: {sources}.",
+        *synchronization_lines(report),
         "",
         "## Traceability matrix",
         "",
@@ -1136,7 +1212,11 @@ def render_comparison(comparison: Comparison) -> str:
     lines = [
         f"# Comparison of {base.ref} with {other.ref}",
         "",
-        f"From commit `{base.commit}` to commit `{other.commit}`.",
+        f"From commit `{base.commit}` to commit `{other.commit}`."
+        + working_tree_note(base, f" of {base.ref}")
+        + working_tree_note(other, f" of {other.ref}"),
+        *synchronization_lines(base, f" of {base.ref}"),
+        *synchronization_lines(other, f" of {other.ref}"),
         "",
         "## Requirements",
         "",

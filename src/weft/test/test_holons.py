@@ -1718,18 +1718,30 @@ def test_a_working_tree_configuration_with_no_head_commit_records_no_head(reposi
     assert (holon, MODEL.workingTreeHead, None) not in context
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [{"working_tree": None}, {"configured_at": "a" * 40}],
-    ids=["neither", "both"],
-)
-def test_a_version_gives_exactly_one_origin_of_its_configuration(changes):
+def test_a_version_gives_an_origin_of_its_configuration():
     versions = [
-        synthetic_version("branch", "main", "a", current=True)._replace(**changes),
+        synthetic_version("branch", "main", "a", current=True)._replace(working_tree=None),
         synthetic_version("tag", "v1", "b"),
     ]
-    with pytest.raises(ValueError, match=r"\['refs/heads/main'\] do not give exactly one"):
+    with pytest.raises(ValueError, match=r"\['refs/heads/main'\] give neither"):
         build_holons(synthetic_configuration(versions), versions, [])
+
+
+def test_a_version_whose_model_settings_came_from_the_working_tree_records_both_origins():
+    versions = [
+        synthetic_version("branch", "main", "a", current=True)._replace(configured_at="a" * 40),
+        synthetic_version("tag", "v1", "b"),
+    ]
+    dataset = build_holons(synthetic_configuration(versions), versions, [])
+    holon = URIRef(version_holon(BASE, versions[0].ref))
+    context = layer(dataset, holon, CGA.hasContext)
+    assert set(context.predicate_objects(holon)) >= {
+        (MODEL.configurationCommit, Literal("a" * 40)),
+        (MODEL.configuredFromWorkingTree, Literal(True)),
+        (MODEL.configurationBlob, Literal(WORKING_TREE.blob)),
+        (MODEL.configurationDiffersFromHead, Literal(WORKING_TREE.differs_from_head)),
+        (MODEL.workingTreeHead, Literal(WORKING_TREE.head)),
+    }
 
 
 def test_a_configuration_path_the_working_tree_holds_is_read_at_each_commit(library, reconfigured):
