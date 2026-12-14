@@ -619,6 +619,96 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
   - verifiedBy: src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration
+  - verifiedBy: src/weft/test/test_cli.py::test_check_writes_one_line_per_finding_and_fails
+  - verifiedBy: src/weft/test/test_cli.py::test_check_writes_the_tools_output_as_json
+  - verifiedBy: src/weft/test/test_cli.py::test_check_exits_with_2_when_it_cannot_run
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_fails_on_a_violation_and_groups_the_results_by_severity
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_counts_the_rules_of_the_shapes_it_does_not_run
+  - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk
+  - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_the_bindings_writes_one_line_and_no_traceback
+  - verifiedBy: src/weft/test/test_cli.py::test_an_exception_main_does_not_name_writes_one_line_and_no_traceback
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied
+  - verifiedBy: src/weft/test/test_cli.py::test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record
+  - verifiedBy: src/weft/test/test_cli.py::test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record
+  - verifiedBy: src/weft/test/test_cli.py::test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation
+  - verifiedBy: src/weft/test/test_cli.py::test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone
+
+- R10.2 A project's `weft.toml` MUST be able to state, in a `[model]` table, the patterns that select the model's sources and whether the model uses the packaged profile; a command-line option MUST override the table; and each recorded ref MUST be derived with the table of the configuration at its own commit, or with the working tree's table when that commit's configuration holds none (decision 0021).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Cli, Derivation
+  - acceptance: Given a project whose `weft.toml` holds a `[model]` table, when a command runs with no `--sources` and no `--profile`, then it derives the sources the table selects, with the profile when the table states it.
+  - acceptance: Given the same project, when the command is given `--sources` or `--no-profile`, then the option replaces the table's value for every ref.
+  - acceptance: Given two recorded refs whose commits hold different `[model]` tables, when both are derived with no option, then each is derived from the sources its own commit's table selects.
+  - verifiedBy: src/weft/test/test_configuration.py::test_the_model_table_states_the_sources_and_the_profile
+  - verifiedBy: src/weft/test/test_configuration.py::test_a_malformed_model_table_is_refused
+  - verifiedBy: src/weft/test/test_settings.py::test_an_option_overrides_the_model_table
+  - verifiedBy: src/weft/test/test_settings.py::test_each_ref_is_derived_with_the_model_table_of_its_own_commit
+  - verifiedBy: src/weft/test/test_settings.py::test_an_option_applies_to_every_ref
+  - verifiedBy: src/weft/test/test_settings.py::test_a_commit_without_a_model_table_takes_the_working_trees
+  - verifiedBy: src/weft/test/test_settings.py::test_a_ref_that_takes_the_working_trees_model_table_records_that_file
+  - verifiedBy: src/weft/test/test_cli.py::test_an_option_overrides_the_model_table
+  - verifiedBy: src/weft/test/test_service.py::test_a_project_without_options_reads_its_sources_from_the_model_table
+  - verifiedBy: src/weft/test/test_service.py::test_validate_reads_a_ref_with_the_model_table_of_its_commit
+
+- R10.3 Without `--configuration`, a command MUST use the `weft.toml` in the working directory or in the nearest directory above it inside the git working tree, MUST take that file's directory as the project's root unless `--root` is given, and MUST fail with a message that names `weft init` when it finds none (decision 0021).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Cli
+  - acceptance: Given a project with a `weft.toml` and a working directory below it, when `weft report` runs with no `--configuration`, then it renders the report of that project.
+  - acceptance: Given a `weft.toml` above the top level of the git working tree and none inside it, when a command runs, then it fails and names `weft init` and `--configuration`.
+  - verifiedBy: src/weft/test/test_settings.py::test_the_configuration_is_found_in_the_directory_or_the_nearest_one_above_it
+  - verifiedBy: src/weft/test/test_settings.py::test_the_search_stops_at_the_top_level_of_the_git_working_tree
+  - verifiedBy: src/weft/test/test_cli.py::test_report_finds_the_configuration_from_a_directory_below_it
+  - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_a_configuration_names_weft_init
+  - verifiedBy: src/weft/test/test_cli.py::test_the_root_is_the_directory_of_the_configuration
+  - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_finds_the_configuration_above_the_working_directory
+
+- R10.4 A command MUST resolve the standard library from `--library`, then from `WEFT_SYSML_LIBRARY`, then from a per-user directory keyed by the pinned library commit, and MUST name all three when none gives a directory. `weft library install` MUST fill that directory from the commit the package pins, which MUST agree with `toolkit/pins.toml`. `weft library install` and `weft sync issues` MUST be the only commands that make network requests, and validation, checks, reports, the service, and derivation MUST make none (decision 0021; AGENTS.md rule 9 and rule 12).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Cli, Repository
+  - acceptance: Given a library directory named by the option, by the variable, and present in the per-user directory, when the library is resolved, then the option's directory is used, then the variable's, then the per-user directory.
+  - acceptance: Given no library, when a command that derives runs, then its error names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`.
+  - acceptance: Given a checkout, when the pin tests run, then they fail if the packaged pin file differs from `toolkit/pins.toml`.
+  - verifiedBy: src/weft/test/test_standard_library.py::test_the_option_comes_before_the_variable_and_the_variable_before_the_installed_directory
+  - verifiedBy: src/weft/test/test_standard_library.py::test_a_missing_library_names_the_three_ways_to_give_one
+  - verifiedBy: src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform
+  - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit
+  - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory
+  - verifiedBy: src/weft/test/test_standard_library.py::test_only_install_and_weft_issues_reach_a_remote_and_only_their_commands_call_them
+  - verifiedBy: src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file
+  - verifiedBy: src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use
+  - verifiedBy: src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it
+  - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_make_no_network_request
+
+- R10.5 `weft init` MUST write a `weft.toml` that holds the base and the repository it is given, the model's source patterns and profile use, and the current branch as the recorded ref marked current. It MUST NOT write over an existing file, MUST NOT invent a base, and MUST refuse a base that is not an absolute IRI ending in `/` or `#` (decision 0021; AGENTS.md rule 4).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Cli
+  - acceptance: Given a new git repository with one SysML file that uses the profile, when `weft init` runs with a base, a repository, and `--profile`, the files are committed, and `weft report` runs on the branch with no other option, then it renders the report.
+  - acceptance: Given a directory that holds a `weft.toml`, when `weft init` runs, then it fails and the file is unchanged.
+  - acceptance: Given no `--base`, or a base without a trailing `/` or `#`, when `weft init` runs, then it fails and writes no file.
+  - verifiedBy: src/weft/test/test_cli.py::test_init_then_report_needs_no_other_option
+  - verifiedBy: src/weft/test/test_cli.py::test_init_writes_the_project_the_model_and_the_current_branch
+  - verifiedBy: src/weft/test/test_cli.py::test_init_does_not_write_over_a_configuration
+  - verifiedBy: src/weft/test/test_cli.py::test_init_invents_no_base
+  - verifiedBy: src/weft/test/test_cli.py::test_init_refuses_a_base_that_is_not_an_absolute_iri_ending_in_a_separator
+  - verifiedBy: src/weft/test/test_settings.py::test_the_first_configuration_holds_the_project_the_model_and_the_current_branch
+
+- R10.6 A command MUST report every problem of the configuration, and every failed precondition it checks before it derives, in one run (decision 0021).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Cli
+  - acceptance: Given a `weft.toml` with an invalid base, an invalid repository, and a malformed source table, when it is read, then one error names all three.
+  - acceptance: Given no standard library and a configuration with no repository and no source pattern, when `weft report` runs on a ref that is not recorded, then its output names all four problems.
+  - verifiedBy: src/weft/test/test_configuration.py::test_every_problem_of_a_configuration_is_reported_in_one_error
+  - verifiedBy: src/weft/test/test_configuration.py::test_the_problems_of_every_document_are_reported_in_one_error
+  - verifiedBy: src/weft/test/test_cli.py::test_report_states_every_problem_that_stops_it_at_once
+  - verifiedBy: src/weft/test/test_cli.py::test_report_states_every_problem_of_the_configuration_at_once
+  - verifiedBy: src/weft/test/test_cli.py::test_init_reports_every_value_it_refuses
 
 ## R11 Toolkit identity patch series
 

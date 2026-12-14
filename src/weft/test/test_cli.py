@@ -1,0 +1,1348 @@
+"""The ``weft`` command on a project that states its own settings (decision 0021;
+docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
+
+import io
+import json
+import logging
+import os
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from weft import cli, standard_library
+from weft.cli import main, parser, records_as_lines
+from weft.configuration import ModelSettings, RecordedRef, read_configuration
+from weft.standard_library import VARIABLE
+from weft.test._checkout import ROOT, needs_checkout
+from weft.test._fprime import FPRIME_CONFIGURATION, clone, git
+
+BASE = "https://example.org/weft/cli-test/"
+REPOSITORY = "https://example.org/cli-test.git"
+MODEL = (
+    "package Pump {\n"
+    "\tprivate import WeftProfile::*;\n"
+    "\tpart <'CMP-1'> pump {\n"
+    "\t\t@Component { bearer = material; }\n"
+    "\t}\n"
+    "\trequirement <'R-1'> mass {\n"
+    "\t\tdoc /* The pump shall have a mass of no more than 40 kg. */\n"
+    "\t}\n"
+    "}\n"
+)
+INIT = ["init", "--base", BASE, "--repository", REPOSITORY]
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A new git repository on the unborn branch ``main``, holding one source that uses the
+    profile, as the working directory."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    directory = tmp_path.resolve() / "project"
+    directory.mkdir()
+    git(directory, "init", "-q")
+    git(directory, "symbolic-ref", "HEAD", "refs/heads/main")
+    (directory / "pump.sysml").write_text(MODEL, encoding="utf-8")
+    monkeypatch.chdir(directory)
+    monkeypatch.delenv(VARIABLE, raising=False)
+    monkeypatch.setattr(standard_library, "data_directory", lambda: tmp_path / "user-data")
+    return directory
+
+
+def commit(directory, message="Add the model"):
+    git(directory, "add", "-A")
+    git(directory, "commit", "-q", "-m", message)
+
+
+def errors(capsys):
+    return capsys.readouterr().err.splitlines()
+
+
+def test_init_then_report_needs_no_other_option(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == f"wrote {project / 'weft.toml'}"
+    commit(project)
+    assert main(["report", "main"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "# Traceability of refs/heads/main"
+    assert any(line.startswith("| R-1 ") for line in lines)
+    assert any("CMP-1" in line for line in lines)
+
+
+def test_report_finds_the_configuration_from_a_directory_below_it(
+    project, library, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    (project / "notes").mkdir()
+    (project / "notes" / "pump.sysml").write_text("package Unselected {\n", encoding="utf-8")
+    commit(project)
+    monkeypatch.chdir(project / "notes")
+    capsys.readouterr()
+    assert main(["report", "main"]) == 0
+    assert capsys.readouterr().out.startswith("# Traceability of refs/heads/main\n")
+
+
+def test_an_option_overrides_the_model_table(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    (project / "plain.sysml").write_text(
+        "package Plain {\n\trequirement <'R-2'> plain;\n}\n", encoding="utf-8"
+    )
+    commit(project)
+    capsys.readouterr()
+    assert main(["report", "main", "--sources", "plain.sysml", "--no-profile"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("| R-2 ") for line in lines)
+    assert not any(line.startswith("| R-1 ") for line in lines)
+    assert main(["report", "main", "--no-profile"]) == 1
+    assert errors(capsys)[0].startswith("weft: unresolved references: pump.sysml:")
+
+
+def test_init_writes_the_project_the_model_and_the_current_branch(project, capsys):
+    git(project, "symbolic-ref", "HEAD", "refs/heads/feature/pump")
+    assert main([*INIT, "--sources", "*.sysml", "--sources", "parts/*.sysml"]) == 0
+    configuration = read_configuration(project / "weft.toml")
+    assert configuration.base == BASE
+    assert configuration.repository == REPOSITORY
+    assert configuration.model == ModelSettings(("*.sysml", "parts/*.sysml"), False)
+    assert configuration.refs == (RecordedRef("branch", "feature/pump", current=True),)
+    assert sorted(path.name for path in project.iterdir() if path.name != ".git") == [
+        "pump.sysml",
+        "weft.toml",
+    ]
+    printed = capsys.readouterr().out
+    assert "git add" in printed and "weft report feature/pump" in printed
+
+
+def test_init_selects_the_sources_of_the_working_directory_by_default(project):
+    assert main(INIT) == 0
+    assert read_configuration(project / "weft.toml").model == ModelSettings(("*.sysml",), False)
+
+
+def test_init_does_not_write_over_a_configuration(project, capsys):
+    (project / "weft.toml").write_text("kept", encoding="utf-8")
+    assert main(INIT) == 1
+    assert errors(capsys) == [
+        f"weft: {project / 'weft.toml'} exists; weft init does not write over it"
+    ]
+    assert (project / "weft.toml").read_text(encoding="utf-8") == "kept"
+
+
+def test_init_invents_no_base(project, capsys):
+    with pytest.raises(SystemExit) as exited:
+        main(["init", "--repository", REPOSITORY])
+    assert exited.value.code == 2
+    assert "--base" in capsys.readouterr().err
+    assert not (project / "weft.toml").exists()
+
+
+@pytest.mark.parametrize("base", ["https://example.org/no-separator", "relative/", "x:/"])
+def test_init_refuses_a_base_that_is_not_an_absolute_iri_ending_in_a_separator(
+    project, capsys, base
+):
+    assert main(["init", "--base", base, "--repository", REPOSITORY]) == 1
+    (error,) = errors(capsys)
+    assert "project.base must be an absolute IRI ending in '/' or '#'" in error
+    assert not (project / "weft.toml").exists()
+
+
+def test_init_reports_every_value_it_refuses(project, capsys):
+    (project / "weft.toml").write_text("kept", encoding="utf-8")
+    git(project, "commit", "-q", "--allow-empty", "-m", "Empty")
+    git(project, "checkout", "-q", "--detach")
+    arguments = ["init", "--base", "relative/", "--repository", "none", "--sources", "/a.sysml"]
+    assert main(arguments) == 1
+    found = errors(capsys)
+    assert len(found) == 5
+    assert "exists; weft init does not write over it" in found[0]
+    assert "HEAD names no branch" in found[1]
+    assert "project.base must be" in found[2]
+    assert "project.repository must be an absolute IRI" in found[3]
+    assert "model.sources must be a /-separated pattern" in found[4]
+
+
+@pytest.mark.parametrize(
+    ("remote", "iri"),
+    [
+        ("git@github.com:o/r.git", "ssh://git@github.com/~/o/r.git"),
+        ("git@[::1]:o/r.git", "ssh://git@[::1]/~/o/r.git"),
+        ("git@host:/srv/r.git", "ssh://git@host/srv/r.git"),
+        ("git@host:~/r.git", "ssh://git@host/~/r.git"),
+        ("git@host:~other/r.git", "ssh://git@host/~other/r.git"),
+        ("git@[fe80::1%eth0]:/srv/r.git", "ssh://git@[fe80::1%25eth0]/srv/r.git"),
+    ],
+)
+def test_init_names_the_iri_forms_for_gits_short_ssh_remote(project, capsys, remote, iri):
+    assert main(["init", "--base", BASE, "--repository", remote]) == 1
+    assert errors(capsys) == [
+        f"weft: --repository {remote} is git's short form of an SSH remote and "
+        f"not an IRI; give {iri} or the https:// form"
+    ]
+    assert not (project / "weft.toml").exists()
+    assert main(["init", "--base", BASE, "--repository", iri]) == 0
+
+
+def test_init_in_a_bare_repository_does_not_name_git_init(tmp_path, monkeypatch, capsys):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    bare = tmp_path / "bare.git"
+    bare.mkdir()
+    git(bare, "init", "-q", "--bare")
+    monkeypatch.chdir(bare)
+    assert main(INIT) == 1
+    (error,) = errors(capsys)
+    assert error.endswith("or a bare repository, which has no working tree")
+    assert not (bare / "weft.toml").exists()
+
+
+def test_init_names_git_init_outside_a_git_working_tree(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
+    directory = tmp_path / "plain"
+    directory.mkdir()
+    monkeypatch.chdir(directory)
+    assert main(INIT) == 1
+    (error,) = errors(capsys)
+    assert error.endswith("is not in a git working tree; run git init first")
+    assert not (directory / "weft.toml").exists()
+
+
+def test_a_command_without_a_configuration_names_weft_init(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main(["report", "main"]) == 1
+    (error,) = errors(capsys)
+    assert error.startswith(f"weft: no weft.toml in {project} ")
+    assert "run weft init" in error and "--configuration" in error
+
+
+def test_report_states_every_problem_that_stops_it_at_once(project, capsys):
+    (project / "weft.toml").write_text(
+        f'[project]\nbase = "{BASE}"\n\n[branch.main]\ncurrent = true\n', encoding="utf-8"
+    )
+    assert main(["report", "trunk", "--compare", "v1"]) == 1
+    found = errors(capsys)
+    assert len(found) == 5
+    for way in ("--library", VARIABLE, "weft library install"):
+        assert way in found[0]
+    assert found[1] == (
+        f"weft: {project / 'weft.toml'}: model.sources is not set, and no --sources is given"
+    )
+    assert found[2] == "weft: project.repository is not set"
+    assert found[3].startswith("weft: 'trunk' is not a recorded ref")
+    assert found[4].startswith("weft: 'v1' is not a recorded ref")
+
+
+def test_report_states_every_problem_of_the_configuration_at_once(
+    project, library, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    (project / "weft.toml").write_text(
+        '[project]\nbase = "relative/"\n\n[model]\nsources = "*.sysml"\n\n[branch."a..b"]\n',
+        encoding="utf-8",
+    )
+    assert main(["report", "main"]) == 1
+    found = errors(capsys)
+    assert len(found) == 3
+    assert all(error.startswith(f"weft: {project / 'weft.toml'}: ") for error in found)
+
+
+def test_the_root_is_the_directory_of_the_configuration(project, library, monkeypatch, capsys):
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    commit(project)
+    (project / "empty").mkdir()
+    monkeypatch.chdir(project / "empty")
+    capsys.readouterr()
+    assert main(["report", "main", "--configuration", "../weft.toml"]) == 0
+    assert any(line.startswith("| R-1 ") for line in capsys.readouterr().out.splitlines())
+    assert main(["report", "main", "--configuration", "../weft.toml", "--root", "."]) == 1
+    assert errors(capsys)[0].endswith("under . matches ['*.sysml']")
+
+
+def test_weft_mcp_leaves_the_settings_it_is_not_given_to_the_configuration(
+    project, library, monkeypatch
+):
+    pytest.importorskip("mcp")
+    from weft import service
+
+    served: list[service.Project] = []
+    monkeypatch.setattr(service, "serve", served.append)
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main(INIT) == 0
+    assert main(["mcp"]) == 0
+    assert main(["mcp", "--sources", "a.sysml", "--profile", "--root", "."]) == 0
+    assert served[0] == service.Project(project, project / "weft.toml", None, library, None)
+    assert served[1].patterns == ("a.sysml",) and served[1].profile is True
+    assert str(served[1].root) == "."
+
+
+def test_weft_mcp_states_a_missing_library_and_a_missing_configuration_at_once(project, capsys):
+    pytest.importorskip("mcp")
+    assert main(["mcp"]) == 1
+    found = errors(capsys)
+    assert len(found) == 2
+    assert "weft library install" in found[0]
+    assert "run weft init" in found[1]
+
+
+def test_weft_mcp_does_not_start_without_a_library(project, monkeypatch, capsys):
+    pytest.importorskip("mcp")
+    from weft import service
+
+    served: list[service.Project] = []
+    monkeypatch.setattr(service, "serve", served.append)
+    assert main(INIT) == 0
+    assert main(["mcp"]) == 1
+    (error,) = errors(capsys)
+    assert "weft library install" in error
+    assert served == []
+
+
+def test_library_path_prints_the_directory_a_command_would_use(
+    project, tmp_path, monkeypatch, capsys
+):
+    assert main(["library", "path"]) == 1
+    (error,) = errors(capsys)
+    for way in ("--library", VARIABLE, "weft library install"):
+        assert way in error
+    installed = standard_library.installed_directory()
+    installed.mkdir(parents=True)
+    assert main(["library", "path"]) == 0
+    assert capsys.readouterr().out == f"{installed}\n"
+    named = tmp_path / "named"
+    named.mkdir()
+    monkeypatch.setenv(VARIABLE, str(named))
+    assert main(["library", "path"]) == 0
+    assert capsys.readouterr().out == f"{named}\n"
+
+
+def test_library_install_fills_the_per_user_directory_and_prints_it(project, monkeypatch, capsys):
+    fetched = []
+
+    def checkout(root, *arguments):
+        fetched.append(arguments)
+        if arguments[0] == "checkout":
+            (root / standard_library.DIRECTORY).mkdir()
+        return b""
+
+    monkeypatch.setattr(standard_library, "git", checkout)
+    assert main(["library", "install"]) == 0
+    installed = standard_library.installed_directory()
+    assert capsys.readouterr().out == f"{installed}\n"
+    assert standard_library.pinned_commit() in fetched[-2]
+    assert main(["library", "path"]) == 0
+    assert capsys.readouterr().out == f"{installed}\n"
+
+
+BROKEN = "package Broken {\n\tpart valve : Missing;\n}\n"
+UNRESOLVED = "broken.sysml:2:15: warning: unresolved reference `Missing`"
+POLICY = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+ex:RationaleShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:property [
+        sh:path tk:declaredName ;
+        sh:hasValue "rationale" ;
+        sh:severity sh:Violation ;
+        sh:message "A requirement is not named rationale." ;
+    ] .
+"""
+RULE_POLICY = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+
+ex:MarkedShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate ex:marked ;
+        sh:object true ;
+    ] .
+"""
+BLOCKED_SDK = """
+import sys
+
+class Blocked:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in ("mcp", "typing_extensions", "pydantic"):
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+sys.meta_path.insert(0, Blocked())
+from weft.cli import main
+
+status = main(sys.argv[1:])
+assert not {"mcp", "typing_extensions", "pydantic"} & set(sys.modules)
+sys.exit(status)
+"""
+
+
+@pytest.fixture
+def configured(project, library, monkeypatch, capsys):
+    """The project with its first configuration, the standard library named, and its
+    files in the index."""
+    pytest.importorskip("sysmlv2")
+    monkeypatch.setenv(VARIABLE, str(library))
+    assert main([*INIT, "--profile"]) == 0
+    git(project, "add", "-A")
+    capsys.readouterr()
+    return project
+
+
+def served(directory, library):
+    from weft.service import Project
+
+    return Project(directory, directory / "weft.toml", None, library, None)
+
+
+def test_check_passes_a_model_without_findings(configured, capsys):
+    assert main(["check"]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "")
+
+
+def test_check_writes_one_line_per_finding_and_fails(configured, capsys):
+    (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    assert main(["check"]) == 0
+    assert errors(capsys) == ["weft: broken.sysml is not tracked by git and was not read"]
+    git(configured, "add", "-A")
+    assert main(["check"]) == 1
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (f"{UNRESOLVED}\n", "")
+
+
+def test_check_writes_the_tools_output_as_json(configured, library, capsys):
+    from weft.service import check
+
+    (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["check", "--json"]) == 1
+    written = json.loads(capsys.readouterr().out)
+    assert written.pop("warnings") == []
+    assert written == check(served(configured, library))
+    assert written["passed"] is False and len(written["findings"]) == 1
+
+
+def test_check_limits_the_findings_it_writes_to_the_paths_and_still_fails(configured, capsys):
+    (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["check", "pump.sysml"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "weft: the findings are in sources outside the paths given: broken.sysml\n"
+    )
+    assert main(["check", "broken.sysml"]) == 1
+    assert capsys.readouterr().out == f"{UNRESOLVED}\n"
+
+
+def test_check_exits_with_2_when_it_cannot_run(configured, monkeypatch, capsys):
+    assert main(["check", "absent.sysml"]) == 2
+    assert errors(capsys) == ["weft: ['absent.sysml'] name no source of the project"]
+    (configured / "weft.toml").write_text("[project]\n", encoding="utf-8")
+    assert main(["check"]) == 2
+    assert errors(capsys) == [f"weft: {configured / 'weft.toml'}: project.base is not set"]
+    monkeypatch.delenv(VARIABLE)
+    (configured / "weft.toml").unlink()
+    assert main(["check"]) == 2
+    found = errors(capsys)
+    assert len(found) == 2
+    assert "weft library install" in found[0] and "run weft init" in found[1]
+    with pytest.raises(SystemExit) as exited:
+        main(["check", "--no-such-option"])
+    assert exited.value.code == 2
+
+
+def test_check_with_both_options_does_not_read_the_configuration(configured, capsys):
+    (configured / "weft.toml").write_text("[project]\n", encoding="utf-8")
+    assert main(["check", "--sources", "*.sysml", "--profile"]) == 0
+    assert main(["check", "--sources", "*.sysml", "--no-profile"]) == 1
+    assert capsys.readouterr().out.startswith("pump.sysml:2:")
+
+
+def test_validate_passes_the_working_tree_with_warnings(configured, capsys):
+    assert main(["validate"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "working tree: passed (health weakened, conforms false)"
+    assert lines[1].startswith("Warning (")
+    index = lines.index("  R-1: No verification case verifies the requirement.")
+    assert lines[index + 1] == (
+        "    shape: https://example.org/weft/shapes#RequirementVerificationCaseShape"
+    )
+    assert not any(line.startswith("Violation") for line in lines)
+
+
+def with_policy(directory):
+    """Add a policy shape at Violation that the requirement of ``MODEL`` does not meet."""
+    (directory / "policy").mkdir()
+    (directory / "policy" / "project.ttl").write_text(POLICY, encoding="utf-8")
+    path = directory / "weft.toml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace("[project]\n", '[project]\nshapes = ["policy/*.ttl"]\n'), encoding="utf-8"
+    )
+    git(directory, "add", "-A")
+
+
+def test_validate_fails_on_a_violation_and_groups_the_results_by_severity(configured, capsys):
+    with_policy(configured)
+    assert main(["validate"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "working tree: failed (health compromised, conforms false)"
+    assert lines[1:5] == [
+        "Violation (1)",
+        "  R-1: A requirement is not named rationale.",
+        "    shape: https://example.org/weft/cli-test/policy#RationaleShape",
+        "    path: https://example.org/weft/toolkit-vocab#declaredName",
+    ]
+    assert lines.index("Violation (1)") < next(
+        index for index, line in enumerate(lines) if line.startswith("Warning (")
+    )
+
+
+UNNAMED_POLICY = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+[] a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:not [ sh:property [ sh:path tk:declaredName ; sh:hasValue "mass" ] ] ;
+    sh:severity sh:Violation ;
+    sh:message "A requirement is named mass." .
+"""
+
+
+def test_validate_writes_no_shape_line_for_a_shape_without_an_iri(configured, capsys):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(UNNAMED_POLICY, encoding="utf-8")
+    assert main(["validate"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:3] == ["Violation (1)", "  R-1: A requirement is named mass."]
+    assert not lines[3].startswith("    shape:")
+    assert "None" not in "\n".join(lines)
+
+
+def test_validate_sets_the_untargeted_nodes_apart_from_the_info_results(configured, capsys):
+    assert main(["validate"]) == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("Untargeted nodes (Info): ")
+    assert last.endswith(" typed nodes are the target of no shape")
+
+
+def test_validate_writes_the_tools_output_as_json(configured, library, capsys):
+    from weft.service import validate
+
+    with_policy(configured)
+    assert main(["validate", "--json"]) == 1
+    written = json.loads(capsys.readouterr().out)
+    assert written.pop("rules_not_run") == {"count": 0, "shapes": []}
+    assert written.pop("warnings") == []
+    assert written == validate(served(configured, library))
+    assert written["passed"] is False
+    assert [result["severity"] for result in written["results"]][0] == "Violation"
+
+
+def test_validate_counts_the_rules_of_the_shapes_it_does_not_run(configured, capsys):
+    with_policy(configured)
+    (configured / "policy" / "rules.ttl").write_text(RULE_POLICY, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["validate"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[1] == (
+        "SHACL rules not run: 1 sh:rule value, "
+        "declared by https://example.org/weft/cli-test/policy#MarkedShape"
+    )
+    (warned,) = captured.err.splitlines()
+    assert warned.startswith("weft: warning from holonic.")
+    assert main(["validate", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["rules_not_run"] == {
+        "count": 1,
+        "shapes": ["https://example.org/weft/cli-test/policy#MarkedShape"],
+    }
+
+
+def test_validate_writes_no_rules_line_for_shapes_without_a_rule(configured, capsys):
+    with_policy(configured)
+    assert main(["validate"]) == 1
+    assert not any(
+        line.startswith("SHACL rules not run") for line in capsys.readouterr().out.splitlines()
+    )
+
+
+def test_validate_reads_a_recorded_ref_at_its_commit(configured, capsys):
+    commit(configured)
+    head = git(configured, "rev-parse", "HEAD")
+    with_policy(configured)
+    assert main(["validate", "main"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f"main at {head}: passed (health weakened, conforms false)"
+    )
+    assert main(["validate", "main", "--json"]) == 0
+    written = json.loads(capsys.readouterr().out)
+    assert (written["commit"], written["configured_at"]) == (head, head)
+    assert written["holon"] == f"{BASE}holon/branch/main"
+    assert main(["validate"]) == 1
+
+
+def test_check_and_validate_make_no_network_request(configured, monkeypatch, capsys):
+    commit(configured)
+
+    def refused(*arguments, **keywords):
+        raise AssertionError("the command made a network request")
+
+    monkeypatch.setattr(socket, "socket", refused)
+    assert main(["check"]) == 0
+    assert main(["validate"]) == 0
+    assert main(["validate", "main"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_validate_names_a_focus_element_without_a_short_name_by_its_qualified_name(
+    configured, capsys
+):
+    (configured / "plain.sysml").write_text(
+        "package Plain {\n\trequirement plain;\n}\n", encoding="utf-8"
+    )
+    git(configured, "add", "-A")
+    assert main(["validate"]) == 0
+    assert "  Plain::plain: A requirement has no declared short name." in (
+        capsys.readouterr().out.splitlines()
+    )
+
+
+def test_validate_exits_with_2_when_it_cannot_run(configured, capsys):
+    assert main(["validate", "v9"]) == 2
+    assert errors(capsys)[0].startswith("weft: 'v9' is not a recorded ref")
+    (configured / "weft.toml").write_text(
+        '[project]\nbase = "relative/"\n\n[model]\nsources = 1\n', encoding="utf-8"
+    )
+    assert main(["validate"]) == 2
+    assert len(errors(capsys)) == 2
+
+
+def test_the_other_commands_still_exit_with_1_when_they_cannot_run(configured, capsys):
+    assert main(["report", "v9"]) == 1
+    assert main(INIT) == 1
+    assert main(["sync", "issues"]) == 1
+    assert errors(capsys)[-1].endswith('has adapter = "issues" and no "at"')
+
+
+@pytest.mark.parametrize("command", ["check", "validate"])
+def test_check_and_validate_run_without_the_mcp_sdk(configured, command):
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    completed = subprocess.run(
+        [sys.executable, "-c", BLOCKED_SDK, command],
+        cwd=configured,
+        env=environment,
+        capture_output=True,
+        check=False,
+    )
+    assert (completed.returncode, completed.stderr.decode()) == (0, "")
+
+
+BLOCKED_BINDINGS = """
+import sys
+
+class Blocked:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] == "sysmlv2":
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+sys.meta_path.insert(0, Blocked())
+from weft.cli import main
+
+sys.exit(main(sys.argv[1:]))
+"""
+CANNOT_RUN = [(["check"], 2), (["validate"], 2), (["report", "main"], 1), (["mcp"], 1)]
+
+
+@pytest.mark.parametrize(("command", "status"), CANNOT_RUN)
+def test_a_command_without_the_bindings_writes_one_line_and_no_traceback(
+    configured, command, status
+):
+    if command == ["mcp"]:
+        pytest.importorskip("mcp")
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    completed = subprocess.run(
+        [sys.executable, "-c", BLOCKED_BINDINGS, *command],
+        cwd=configured,
+        env=environment,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == status
+    (line,) = completed.stderr.decode().splitlines()
+    assert line.startswith("weft: the sysml-toolkit bindings (the Python package sysmlv2)")
+    assert completed.stdout == b""
+
+
+@pytest.mark.parametrize(
+    ("command", "status", "function"),
+    [
+        (["check"], 2, "weft.service.checking"),
+        (["validate"], 2, "weft.service.validation"),
+        (["report", "main"], 1, "weft.versions.derive_refs"),
+    ],
+)
+def test_an_exception_main_does_not_name_writes_one_line_and_no_traceback(
+    configured, monkeypatch, capsys, command, status, function
+):
+    def fail(*arguments):
+        raise RuntimeError("the first line\nthe second line")
+
+    monkeypatch.setattr(function, fail)
+    assert main(command) == status
+    captured = capsys.readouterr()
+    assert captured.err == "weft: RuntimeError: the first line (and 1 more)\n"
+    assert captured.out == ""
+
+
+UNPARSED_POLICY = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+
+<https://example.org/weft/cli-test/policy#Unparsed> a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:sparql [ sh:select "SELECT $this WHERE { nonsense" ] .
+"""
+RUN_MAIN = "import sys; from weft.cli import main; sys.exit(main(sys.argv[1:]))"
+
+
+def run_main(directory, *arguments, **options):
+    """Run ``weft`` in a process of its own, where no test fixture handles its log records."""
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **options}
+    return subprocess.Popen(
+        [sys.executable, "-c", RUN_MAIN, *arguments], cwd=directory, env=environment, **streams
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "subject"),
+    [
+        (["validate"], "the working tree"),
+        (["validate", "--json"], "the working tree"),
+        (["validate", "main"], "refs/heads/main"),
+    ],
+)
+def test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied(
+    configured, arguments, subject
+):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(UNPARSED_POLICY, encoding="utf-8")
+    commit(configured)
+    output, error = run_main(configured, *arguments).communicate()
+    (line,) = error.decode().splitlines()
+    assert line.startswith(f"weft: the shapes cannot be applied to {subject}: ")
+    assert output == b""
+    raised = run_main(configured, "--traceback", *arguments)
+    output, error = raised.communicate()
+    assert raised.returncode == 1
+    assert "Traceback (most recent call last):" in error.decode()
+    assert "ServiceError: the shapes cannot be applied" in error.decode()
+
+
+def test_the_traceback_option_raises_what_stops_a_command(configured, monkeypatch):
+    def fail(*arguments):
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr("weft.service.checking", fail)
+    with pytest.raises(RuntimeError, match="stopped"):
+        main(["--traceback", "check"])
+    assert main(["check"]) == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a closed pipe is no BrokenPipeError there")
+@pytest.mark.parametrize(
+    ("arguments", "status"), [(["validate"], 2), (["check"], 2), (["library", "path"], 1)]
+)
+def test_a_closed_standard_output_gives_the_cannot_run_status_and_no_traceback(
+    configured, arguments, status
+):
+    if arguments == ["check"]:
+        (configured / "broken.sysml").write_text(BROKEN, encoding="utf-8")
+    with_policy(configured)
+    running = run_main(configured, *arguments)
+    running.stdout.close()
+    error = running.stderr.read()
+    assert (running.wait(), error) == (status, b"")
+
+
+POLICY_PREFIXES = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+"""
+INVALID_LITERALS = (
+    "ex:Counted a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    '    sh:property [ sh:path tk:declaredName ; sh:minCount "x"^^xsd:integer ;\n'
+    '        sh:maxCount "2023-13-45"^^xsd:date ] .\n'
+)
+STRING_COUNT = (
+    "ex:Counted a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    '    sh:property [ sh:path tk:declaredName ; sh:maxCount "2"^^xsd:string ] .\n'
+)
+INVALID_COMMENT = (
+    'ex:Commented a sh:NodeShape ; rdfs:comment "x"^^xsd:integer ;\n'
+    "    sh:targetClass sysml:RequirementUsage ;\n"
+    "    sh:property [ sh:path tk:declaredName ; sh:maxCount 1 ] .\n"
+)
+UNLOADED = (
+    "ex:Unloaded a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    "    sh:qualifiedValueShape [ sh:class ex:Nothing ] ; sh:qualifiedMinCount 1 ;\n"
+    "    sh:severity sh:Violation .\n"
+)
+UNLOADED_LINE = (
+    "weft: warning from pyshacl-validate: ConstraintLoadWarning: "
+    "QualifiedValueShapeConstraintComponent can only be present on a PropertyShape, not a "
+    "NodeShape. For reference, see https://www.w3.org/TR/shacl/#QualifiedValueShapeConstraintComponent"
+)
+INVALID_COMMENT_LINE = (
+    "weft: warning from rdflib.term: Failed to convert Literal lexical form to value. "
+    "Datatype=http://www.w3.org/2001/XMLSchema#integer, Converter=<class 'int'>"
+)
+STRING_COUNT_REFUSAL = (
+    "weft: error from pyshacl-validate: ConstraintLoadError: MaxCountConstraintComponent "
+    "sh:maxCount must be a literal with datatype xsd:integer. "
+    "For reference, see https://www.w3.org/TR/shacl/#MaxCountConstraintComponent"
+)
+STRING_COUNT_LINE = (
+    "the shapes cannot be applied to {}: ConstraintLoadError: MaxCountConstraintComponent "
+    "sh:maxCount must be a literal with datatype xsd:integer. (and 1 more)"
+)
+DEPENDENCY_LINE = re.compile(r"weft: (warning|error|critical) from [^\s:]+: \S.*")
+VALIDATIONS = [
+    (["validate"], "the working tree"),
+    (["validate", "--json"], "the working tree"),
+    (["validate", "main"], "refs/heads/main"),
+]
+
+
+def committed_policy(directory, shape):
+    with_policy(directory)
+    (directory / "policy" / "project.ttl").write_text(POLICY_PREFIXES + shape, encoding="utf-8")
+    commit(directory)
+
+
+@pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
+def test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record(
+    configured, arguments, subject
+):
+    committed_policy(configured, INVALID_LITERALS)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    *warned, line = error.decode().splitlines()
+    assert all(DEPENDENCY_LINE.fullmatch(warning) for warning in warned)
+    assert warned[0].startswith(
+        "weft: warning from rdflib.term: Failed to convert Literal lexical form to value. "
+    )
+    assert line.startswith(f"weft: the shapes cannot be applied to {subject}: ")
+    assert (running.returncode, output) == (2, b"")
+
+
+@pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
+def test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record(
+    configured, arguments, subject
+):
+    committed_policy(configured, STRING_COUNT)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert error.decode().splitlines() == [
+        STRING_COUNT_REFUSAL,
+        f"weft: {STRING_COUNT_LINE.format(subject)}",
+    ]
+    assert (running.returncode, output) == (2, b"")
+
+
+@pytest.mark.parametrize(
+    "arguments", [["validate"], ["validate", "--json"], ["validate", "main"], ["report", "main"]]
+)
+def test_a_run_that_completes_writes_a_dependency_warning_as_one_line(configured, arguments):
+    committed_policy(configured, INVALID_COMMENT)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert (running.returncode, error.decode().splitlines()) == (0, [INVALID_COMMENT_LINE])
+    assert output
+    traced = run_main(configured, "--traceback", *arguments)
+    output, error = traced.communicate()
+    assert traced.returncode == 0
+    assert "Failed to convert Literal lexical form to value" in error.decode()
+    assert "Traceback (most recent call last):" in error.decode()
+
+
+@pytest.mark.parametrize("arguments", [["validate"], ["validate", "--json"], ["validate", "main"]])
+def test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation(
+    configured, arguments
+):
+    committed_policy(configured, UNLOADED)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert (running.returncode, error.decode().splitlines()) == (0, [UNLOADED_LINE])
+    if "--json" in arguments:
+        written = json.loads(output)
+        assert (written["passed"], written["warnings"]) == (True, [UNLOADED_LINE])
+    else:
+        assert ": passed (" in output.decode().splitlines()[0]
+
+
+def logging_state():
+    root = logging.getLogger()
+    return (
+        logging.root.manager.disable,
+        logging.lastResort,
+        list(root.handlers),
+        root.level,
+        dict(cli.COMMAND_THREADS),
+    )
+
+
+class Kept(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.records = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+def test_main_restores_the_logging_state_it_found(configured, monkeypatch, capsys):
+    from weft.service import ServiceError
+
+    committed_policy(configured, STRING_COUNT)
+    kept = Kept()
+    logging.getLogger().addHandler(kept)
+    monkeypatch.setattr(logging, "lastResort", logging.NullHandler())
+    logging.disable(logging.DEBUG)
+    try:
+        before = logging_state()
+        assert main(["check"]) == 0
+        assert logging_state() == before
+        assert main(["validate"]) == 2
+        assert logging_state() == before
+        assert kept.records == []
+        assert STRING_COUNT_REFUSAL in capsys.readouterr().err.splitlines()
+        with pytest.raises(ServiceError, match="the shapes cannot be applied"):
+            main(["--traceback", "validate"])
+        assert logging_state() == before
+
+        def interrupt(*arguments):
+            raise KeyboardInterrupt
+
+        def fail(*arguments):
+            raise RuntimeError("stopped")
+
+        monkeypatch.setattr("weft.service.validation", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            main(["validate"])
+        assert logging_state() == before
+        monkeypatch.setattr("weft.service.validation", fail)
+        assert main(["validate"]) == 2
+        assert logging_state() == before
+        logging.getLogger("weft.service").warning("after main")
+        assert [record.getMessage() for record in kept.records][-1] == "after main"
+    finally:
+        logging.disable(logging.NOTSET)
+        logging.getLogger().removeHandler(kept)
+    capsys.readouterr()
+
+
+@pytest.fixture
+def dependency():
+    """A logger outside ``weft`` at DEBUG that does not propagate, with a handler that keeps
+    its records."""
+    logger = logging.getLogger("weft-test.dependency")
+    kept = Kept()
+    logger.addHandler(kept)
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    yield logger, kept
+    logger.removeHandler(kept)
+    logger.setLevel(logging.NOTSET)
+    logger.propagate = True
+
+
+def test_a_record_below_warning_writes_nothing_and_reaches_no_handler(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        logger.info("an info record")
+        logger.debug("a debug record")
+    assert capsys.readouterr().err == ""
+    assert kept.records == []
+
+
+def test_a_record_is_one_line_without_its_traceback_and_written_once(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        try:
+            raise ValueError("the first line\nthe second line")
+        except ValueError:
+            logger.warning("it failed:\n  %s", "the detail", exc_info=True)
+        logger.error("an error")
+        logger.error("an error")
+        logging.getLogger("weft.service").warning("a record of Weft")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: it failed: the detail\n"
+        "weft: error from weft-test.dependency: an error\n"
+    )
+    assert kept.records == []
+
+
+def test_another_threads_records_reach_their_handlers(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        other = threading.Thread(target=logger.warning, args=("from another thread",))
+        other.start()
+        other.join()
+        logger.warning("from the command")
+    assert [record.getMessage() for record in kept.records] == ["from another thread"]
+    assert capsys.readouterr().err == "weft: warning from weft-test.dependency: from the command\n"
+
+
+def test_weft_mcp_leaves_the_log_records_to_the_handlers(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("mcp"):
+        assert threading.get_ident() not in cli.COMMAND_THREADS
+        logger.warning("served")
+    with records_as_lines("validate"):
+        assert threading.get_ident() in cli.COMMAND_THREADS
+    assert threading.get_ident() not in cli.COMMAND_THREADS
+    assert logging.Logger.callHandlers is cli.handle_as_line
+    assert [record.getMessage() for record in kept.records] == ["served"]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_wrapper_installed_during_a_command_keeps_working(dependency, monkeypatch, capsys):
+    logger, kept = dependency
+    wrapped = []
+    with records_as_lines("validate"):
+        inner = logging.Logger.callHandlers
+
+        def wrapper(self, record):
+            wrapped.append(record.getMessage())
+            inner(self, record)
+
+        monkeypatch.setattr(logging.Logger, "callHandlers", wrapper)
+    logger.warning("after the first command")
+    with records_as_lines("validate"):
+        logger.warning("in the second command")
+    logger.warning("after the second command")
+    assert wrapped == [
+        "after the first command",
+        "in the second command",
+        "after the second command",
+    ]
+    assert [record.getMessage() for record in kept.records] == [
+        "after the first command",
+        "after the second command",
+    ]
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: in the second command\n"
+    )
+
+
+def test_a_patch_started_in_a_command_and_stopped_after_it_leaves_logging_working(
+    dependency, capsys
+):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        patch = mock.patch.object(logging.Logger, "callHandlers", lambda self, record: None)
+        patch.start()
+    patch.stop()
+    with records_as_lines("validate"):
+        logger.warning("in the second command")
+    logger.warning("after the second command")
+    assert [record.getMessage() for record in kept.records] == ["after the second command"]
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: in the second command\n"
+    )
+
+
+RELOADED = """
+import importlib, logging, sys, threading
+import weft.cli as cli
+
+class Kept(logging.Handler):
+    def emit(self, record):
+        print("handled:", record.getMessage())
+
+log = logging.getLogger("dep.x")
+log.addHandler(Kept())
+log.propagate = False
+
+def on_both_threads(message):
+    log.warning(message)
+    other = threading.Thread(target=log.warning, args=(message + " on another thread",))
+    other.start()
+    other.join()
+
+with cli.records_as_lines("validate"):
+    log.warning("in command 1")
+importlib.reload(cli)
+on_both_threads("before command 2")
+with cli.records_as_lines("validate"):
+    on_both_threads("in command 2")
+on_both_threads("after command 2")
+"""
+
+
+def test_a_reload_of_the_module_after_a_command_leaves_logging_working():
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    completed = subprocess.run(
+        [sys.executable, "-c", RELOADED], env=environment, capture_output=True, check=False
+    )
+    assert (completed.returncode, completed.stderr.decode().splitlines()) == (
+        0,
+        [
+            "weft: warning from dep.x: in command 1",
+            "weft: warning from dep.x: in command 2",
+        ],
+    )
+    assert completed.stdout.decode().splitlines() == [
+        "handled: before command 2",
+        "handled: before command 2 on another thread",
+        "handled: in command 2 on another thread",
+        "handled: after command 2",
+        "handled: after command 2 on another thread",
+    ]
+
+
+class Failing(io.StringIO):
+    def write(self, text):
+        raise RuntimeError("boom")
+
+
+def test_a_warning_whose_write_raises_does_not_reach_the_logging_call(
+    dependency, monkeypatch, capsys
+):
+    logger, _ = dependency
+    monkeypatch.setattr(sys, "stderr", Failing())
+    with records_as_lines("validate"):
+        logger.warning("x")
+        assert cli.warnings_written() == ["weft: warning from weft-test.dependency: x"]
+
+
+def test_a_warning_line_escapes_control_characters(dependency, capsys):
+    logger, _ = dependency
+    with records_as_lines("validate"):
+        logger.warning("caf\u00e9 \x1b[31mRED\x1b[0m\x00\x07\x9b\tend\u2028next\rfake")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: "
+        "caf\u00e9 \\x1b[31mRED\\x1b[0m\\x00\\x07\\x9b\tend next fake\n"
+    )
+
+
+def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatch, capsys):
+    def fail(*arguments):
+        raise RuntimeError("an IRI \x1b]0;title\x07 here")
+
+    monkeypatch.setattr("weft.service.checking", fail)
+    assert main(["check"]) == 2
+    assert capsys.readouterr().err == "weft: RuntimeError: an IRI \\x1b]0;title\\x07 here\n"
+
+
+def test_the_notes_of_weft_escape_control_characters(configured, monkeypatch, capsys):
+    cli.note_untracked(["a\x1b.sysml"])
+    assert capsys.readouterr().err == "weft: a\\x1b.sysml is not tracked by git and was not read\n"
+    checked = {"passed": False, "findings": [], "untracked": []}
+    monkeypatch.setattr("weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"]))
+    assert main(["check", "pump.sysml"]) == 1
+    assert capsys.readouterr().err == (
+        "weft: the findings are in sources outside the paths given: b\\x1b.sysml\n"
+    )
+
+
+def test_the_unresolved_key_note_escapes_control_characters(configured, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from rdflib import Graph, URIRef
+
+    from weft.adapters import SourceGraph, UnresolvedKey
+
+    unresolved = UnresolvedKey(URIRef("urn:x:record"), "K-1", ())
+    source = SimpleNamespace(
+        configured=SimpleNamespace(name="tests\x1b"), graph=SourceGraph(Graph(), [unresolved])
+    )
+    monkeypatch.setattr("weft.sources.read_sources", lambda *arguments: [source])
+    monkeypatch.setattr("weft.holons.build_holons", mock.Mock(side_effect=RuntimeError("stop")))
+    commit(configured)
+    assert main(["report", "main"]) == 1
+    assert errors(capsys) == [
+        "weft: tests\\x1b: the key 'K-1' of urn:x:record names 0 elements and links none",
+        "weft: RuntimeError: stop",
+    ]
+
+
+def test_an_error_writing_standard_output_is_escaped(tmp_path, monkeypatch, capsys):
+    class Unwritable(io.StringIO):
+        def write(self, text):
+            raise OSError(5, "bad \x1b[31m device")
+
+        def fileno(self):
+            return target.fileno()
+
+    with open(tmp_path / "target", "w", encoding="utf-8") as target:
+        monkeypatch.setattr(sys, "stdout", Unwritable())
+        assert cli.written("output") is False
+    assert capsys.readouterr().err == "weft: standard output: bad \\x1b[31m device\n"
+
+
+@pytest.mark.parametrize(
+    ("stream", "written"),
+    [
+        (
+            io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict", newline=""),
+            "weft: warning from weft-test.dependency: caf\\xe9\n",
+        ),
+        (io.StringIO(), None),
+    ],
+)
+def test_a_warning_that_cannot_be_written_does_not_reach_the_logging_call(
+    dependency, monkeypatch, stream, written
+):
+    logger, _ = dependency
+    if written is None:
+        stream.close()
+    monkeypatch.setattr(sys, "stderr", stream)
+    with records_as_lines("validate"):
+        logger.warning("caf\u00e9")
+        assert cli.warnings_written() == ["weft: warning from weft-test.dependency: caf\u00e9"]
+    if written is not None:
+        stream.flush()
+        assert stream.buffer.getvalue().decode("ascii") == written
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="no /dev/full")
+def test_an_output_that_cannot_be_written_gives_the_cannot_run_status_in_one_line(configured):
+    with open("/dev/full", "w", encoding="utf-8") as full:
+        running = run_main(configured, "validate", stdout=full)
+        _, error = running.communicate()
+    assert (running.returncode, error.decode()) == (
+        2,
+        "weft: standard output: No space left on device\n",
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no file descriptor can be closed at start")
+def test_a_standard_output_closed_at_start_gives_the_cannot_run_status_in_one_line(configured):
+    running = run_main(configured, "validate", stdout=None, preexec_fn=lambda: os.close(1))
+    _, error = running.communicate()
+    assert (running.returncode, error.decode()) == (2, "weft: standard output is closed\n")
+
+
+def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(
+    project, library, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(library))
+    (project / "pump.sysml").write_text(
+        "package A {\n\trequirement <'R-A'> mass;\n}\n", encoding="utf-8"
+    )
+    (project / "drafts").mkdir()
+    (project / "drafts" / "b.sysml").write_text(
+        "package Draft {\n\trequirement <'R-DRAFT'> rejected;\n}\n", encoding="utf-8"
+    )
+    stated = (
+        f'[project]\nbase = "{BASE}"\nrepository = "{REPOSITORY}"\n\n'
+        "[branch.main]\ncurrent = true\n"
+    )
+    configuration = project / "weft.toml"
+    configuration.write_text(stated, encoding="utf-8")
+    commit(project)
+    tagged = git(project, "rev-parse", "HEAD")
+    git(project, "tag", "v1")
+    stated += f'\n[tag.v1]\ncommit = "{tagged}"\n'
+    configuration.write_text(stated + '\n[model]\nsources = ["*.sysml"]\n', encoding="utf-8")
+    commit(project, "Record v1 and state the sources")
+    head = git(project, "rev-parse", "HEAD")
+
+    def header(*arguments):
+        assert main(["report", "v1", *arguments]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        return lines[2], any(line.startswith("| R-DRAFT ") for line in lines)
+
+    blob = git(project, "hash-object", "weft.toml")
+    assert header() == (
+        f"Commit `{tagged}`. The `[model]` settings were read from the working tree's "
+        f"`weft.toml`, object id `{blob}`, as `HEAD` (`{head}`) holds it. Source holons: none.",
+        False,
+    )
+    assert header("--compare", "main") == header()
+    assert main(["report", "main"]) == 0
+    assert capsys.readouterr().out.splitlines()[2] == f"Commit `{head}`. Source holons: none."
+    assert header("--sources", "*.sysml", "--no-profile") == (
+        f"Commit `{tagged}`. Source holons: none.",
+        False,
+    )
+    configuration.write_text(
+        stated + '\n[model]\nsources = ["*.sysml", "drafts/*.sysml"]\n', encoding="utf-8"
+    )
+    blob = git(project, "hash-object", "weft.toml")
+    assert header() == (
+        f"Commit `{tagged}`. The `[model]` settings were read from the working tree's "
+        f"`weft.toml`, object id `{blob}`, which `HEAD` (`{head}`) does not hold. "
+        "Source holons: none.",
+        True,
+    )
+
+
+DOCUMENTS = ("README.md", "queries/README.md")
+SHELL_BLOCK = re.compile(r"^```(?:sh|console)\n(.*?)^```", re.MULTILINE | re.DOTALL)
+
+
+def documented_commands():
+    """Return the arguments of each ``weft`` command line in the documents' shell blocks."""
+    commands = []
+    for document in DOCUMENTS:
+        text = (ROOT / document).read_text(encoding="utf-8")
+        for block in SHELL_BLOCK.findall(text):
+            for line in block.replace("\\\n", " ").splitlines():
+                words = shlex.split(line)
+                if words[:1] == ["weft"]:
+                    commands.append(words[1:])
+    return commands
+
+
+@needs_checkout
+def test_the_parser_accepts_each_weft_command_the_documents_give():
+    commands = documented_commands()
+    assert {command[0] for command in commands} >= {
+        "report",
+        "mcp",
+        "check",
+        "validate",
+        "init",
+        "library",
+        "sync",
+    }
+    for command in commands:
+        parser().parse_args(command)
+
+
+@needs_checkout
+def test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone(
+    library, tmp_path, monkeypatch, capsys
+):
+    commands = [
+        command
+        for command in documented_commands()
+        if command[0] == "report" and FPRIME_CONFIGURATION in command
+    ]
+    assert commands
+    monkeypatch.chdir(clone(tmp_path))
+    monkeypatch.setenv(VARIABLE, str(library))
+    for command in commands:
+        assert main(command) == 0, capsys.readouterr().err
+        assert capsys.readouterr().out.startswith(f"# Traceability of refs/tags/{command[1]}\n")

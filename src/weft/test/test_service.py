@@ -8,6 +8,7 @@ of them and small models in temporary repositories when a test writes.
 
 import importlib.util
 import json
+import logging
 import os
 import re
 import shlex
@@ -26,9 +27,11 @@ import jsonschema  # noqa: E402
 
 from weft import profile, service  # noqa: E402
 from weft.cli import main  # noqa: E402
+from weft.configuration import ModelSettings  # noqa: E402
 from weft.normative import DerivationError, element_iris  # noqa: E402
 from weft.refs import RefError, sources_at  # noqa: E402
 from weft.service import Project, mapped, server  # noqa: E402
+from weft.settings import read_project  # noqa: E402
 from weft.test._checkout import ROOT, needs_checkout  # noqa: E402
 from weft.test._fprime import (  # noqa: E402
     FPRIME_CAPTURE_COMMIT,
@@ -1621,7 +1624,7 @@ def test_validate_refuses_a_policy_shape_pyshacl_cannot_load_on_a_ref(tmp_path, 
     shape, reason = UNLOADABLE["a count that is not an integer"]
     policy = POLICY.split(b"\n\n")[0] + b"\n\n" + shape
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert f"the shapes cannot be applied to the refs/heads/main: {reason}" in refused
+    assert f"the shapes cannot be applied to refs/heads/main: {reason}" in refused
 
 
 OWNERS_POLICY = POLICY.split(b"\n\n")[0] + (
@@ -1661,6 +1664,58 @@ def test_validate_names_the_one_shape_whose_property_chain_reaches_a_blank_shape
         "shared": {None},
         "seen": {f"{policy}Y"},
     }
+
+
+RULES_POLICY = b"""@prefix ex: <https://example.org/weft/service-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+ex:RuledShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:first ; sh:object true ] ,
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:second ; sh:object true ] ,
+        ex:SharedRule .
+
+ex:SharedRule a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:shared ; sh:object true .
+
+ex:OuterShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule ex:SharedRule ;
+    sh:property [
+        sh:path tk:declaredName ;
+        sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:third ; sh:object true ] ;
+    ] .
+"""
+
+
+def membrane_rule_counts(records):
+    return [
+        record.args[0]
+        for record in records
+        if record.name == "holonic._membrane" and record.levelno == logging.WARNING
+    ]
+
+
+def test_validate_counts_the_rules_holonic_does_not_run(tmp_path, library, caplog):
+    project = policy_project(tmp_path, library, RULES_POLICY)
+    with caplog.at_level(logging.WARNING, logger="holonic"):
+        validated = service.validation(project)
+    policy = f"{SERVICE_BASE}policy#"
+    assert validated.rules_not_run == {
+        "count": 4,
+        "shapes": [f"{policy}OuterShape", f"{policy}RuledShape"],
+    }
+    assert membrane_rule_counts(caplog.records) == [4]
+
+
+def test_validate_counts_no_rule_for_shapes_without_one(tmp_path, library, caplog):
+    project = small(tmp_path, library, {"p.sysml": MEASURED})
+    with caplog.at_level(logging.WARNING, logger="holonic"):
+        validated = service.validation(project)
+    assert validated.rules_not_run == {"count": 0, "shapes": []}
+    assert membrane_rule_counts(caplog.records) == []
 
 
 def test_validate_fails_a_ref_whose_policy_gives_a_violation_and_orders_the_results(
@@ -1750,7 +1805,7 @@ def test_validate_refuses_a_ref_whose_policy_declares_two_untargeted_severities(
         ).encode()
     )
     refused = refusal(policed(tmp_path, library, policy), "validate", {"ref": "main"})
-    assert "the shapes cannot be applied to the refs/heads/main: ValueError: " in refused
+    assert "the shapes cannot be applied to refs/heads/main: ValueError: " in refused
     assert "declares 2 values of cga:untargetedTypeSeverity" in refused
 
 
@@ -2516,3 +2571,71 @@ def test_a_run_whose_input_the_configuration_closes_returns_the_denial_and_no_co
         None,
     )
     assert ran["commit"] == FPRIME_CAPTURE_COMMIT
+
+
+MODEL_TABLE = b'\n[model]\nsources = ["models/*.sysml"]\n'
+
+
+def configured(tmp_path, library, files, table=MODEL_TABLE):
+    """Return a project that leaves its sources and its profile use to ``weft.toml``."""
+    checkout = repository(
+        tmp_path / "checkout", {"weft.toml": SMALL_CONFIGURATION + table, **files}
+    )
+    return Project(checkout, checkout / "weft.toml", None, library, None)
+
+
+def test_a_project_without_options_reads_its_sources_from_the_model_table(tmp_path, library):
+    project = configured(
+        tmp_path, library, {"models/p.sysml": b"package P;\n", "other/q.sysml": b"package Q {\n"}
+    )
+    assert output(project, "check")["passed"] is True
+    (project.root / "weft.toml").write_bytes(
+        SMALL_CONFIGURATION + b'\n[model]\nsources = ["other/*.sysml"]\n'
+    )
+    checked = output(project, "check")
+    assert checked["passed"] is False
+    assert {finding["span"]["path"] for finding in checked["findings"]} == {"other/q.sysml"}
+
+
+def test_a_project_without_options_reads_its_profile_use_from_the_model_table(tmp_path, library):
+    profiled = b"package P {\n    private import WeftProfile::*;\n}\n"
+    project = configured(tmp_path, library, {"models/p.sysml": profiled})
+    assert output(project, "check")["passed"] is False
+    (project.root / "weft.toml").write_bytes(
+        SMALL_CONFIGURATION + MODEL_TABLE + b"profile = true\n"
+    )
+    assert output(project, "check")["passed"] is True
+    assert output(project, "validate")["passed"] is True
+
+
+def test_a_project_without_options_or_a_model_table_names_the_setting(tmp_path, library):
+    project = configured(tmp_path, library, {"models/p.sysml": b"package P;\n"}, b"")
+    for tool in ("check", "validate", "list_intents"):
+        assert "model.sources is not set, and no --sources is given" in refusal(project, tool)
+
+
+def test_validate_reads_a_ref_with_the_model_table_of_its_commit(tmp_path, library):
+    project = configured(
+        tmp_path,
+        library,
+        {"models/p.sysml": MEASURED, "other/q.sysml": REMEASURED},
+        MODEL_TABLE + b"\n[branch.main]\ncurrent = true\n",
+    )
+    git(project.root, "symbolic-ref", "HEAD", "refs/heads/main")
+    git(project.root, "commit", "-q", "-m", "Select models")
+    (project.root / "weft.toml").write_bytes(
+        SMALL_CONFIGURATION
+        + b'\n[model]\nsources = ["other/*.sysml"]\n\n[branch.main]\ncurrent = true\n'
+    )
+    assert foci(output(project, "validate"), METHOD_MESSAGE) == set()
+    committed = output(project, "validate", {"ref": "main"})
+    assert foci(committed, METHOD_MESSAGE) == {f"{SERVICE_BASE}requirement/R-2"}
+    overridden = Project(project.root, project.configuration_file, ("other/*.sysml",), library)
+    assert foci(output(overridden, "validate", {"ref": "main"}), METHOD_MESSAGE) == set()
+
+
+def test_the_corpus_states_its_model_settings_and_checks_without_options(corpus):
+    assert read_project(corpus.configuration_file)[1] == ModelSettings(("*.sysml",), True)
+    project = Project(corpus.root, corpus.configuration_file, None, corpus.library, None)
+    assert service.read_working_tree(project) == service.read_working_tree(corpus)
+    assert output(project, "check")["passed"] is True

@@ -10,6 +10,7 @@ from weft.configuration import (
     ConfigurationError,
     ConfiguredIntent,
     ConfiguredSource,
+    ModelSettings,
     RecordedRef,
     is_ref_name,
     parse_configuration,
@@ -454,3 +455,112 @@ RESULTS = {"adapter": "test-results", "path": "r.xml", "at": HASH, "tested-commi
 def test_a_malformed_source_or_shape_pattern_is_refused(tmp_path, text, message):
     with pytest.raises(ConfigurationError, match=message):
         read_configuration(write(tmp_path / "weft.toml", text))
+
+
+MODEL_TABLE = PROJECT + '[model]\nsources = ["*.sysml", "parts/*.sysml"]\nprofile = true\n'
+
+
+def test_the_model_table_states_the_sources_and_the_profile(tmp_path):
+    configuration = read_configuration(write(tmp_path / "weft.toml", MODEL_TABLE))
+    assert configuration.model == ModelSettings(("*.sysml", "parts/*.sysml"), True)
+
+
+def test_a_configuration_without_a_model_table_states_no_model_settings(tmp_path):
+    assert read_configuration(write(tmp_path / "weft.toml", PROJECT)).model is None
+    stated = read_configuration(write(tmp_path / "weft.toml", PROJECT + "[model]\n")).model
+    assert stated == ModelSettings((), False)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("model = 1\n" + PROJECT, "model must be a table"),
+        (PROJECT + "[model]\nroot = 'x'\n", r"model has unknown keys \['root'\]"),
+        (PROJECT + "[model]\nsources = '*.sysml'\n", "model.sources must be a list of patterns"),
+        (
+            PROJECT + "[model]\nsources = ['**/*.sysml']\n",
+            r"model\.sources must be a /-separated pattern relative to the project's root "
+            r"directory and without \*\*",
+        ),
+        (PROJECT + "[model]\nsources = ['../a.sysml']\n", r"model\.sources must be"),
+        (PROJECT + "[model]\nprofile = 'yes'\n", r"model\.profile must be a boolean"),
+    ],
+)
+def test_a_malformed_model_table_is_refused(tmp_path, text, message):
+    with pytest.raises(ConfigurationError, match=message):
+        read_configuration(write(tmp_path / "weft.toml", text))
+
+
+def test_the_model_table_belongs_in_the_file_that_holds_the_project(tmp_path):
+    project = write(tmp_path / "weft.toml", PROJECT)
+    packages = write(tmp_path / "packages.toml", "[model]\nprofile = true\n")
+    with pytest.raises(
+        ConfigurationError, match="the model table belongs in the file that holds the project"
+    ):
+        read_configuration(project, packages)
+
+
+def test_every_problem_of_a_configuration_is_reported_in_one_error():
+    text = (
+        "[project]\n"
+        'base = "relative/"\n'
+        'repository = "not an iri"\n'
+        'shapes = ["policy/**"]\n'
+        "[model]\n"
+        "profile = 1\n"
+        "[branch.main]\n"
+        'current = "yes"\n'
+        "[tag.v1]\n"
+        'commit = "abc"\n'
+        "[source.tests]\n"
+        'adapter = "spreadsheet"\n'
+        'path = "/absolute"\n'
+        "[intent.review]\n"
+        'closed = ["absent"]\n'
+        '[key-kind."a b"]\n'
+        "[pump]\n"
+    )
+    with pytest.raises(ConfigurationError) as raised:
+        parse_configuration(("weft.toml", text))
+    problems = raised.value.problems
+    assert str(raised.value) == "\n".join(problems)
+    assert all(problem.startswith("weft.toml: ") for problem in problems)
+    for fragment in (
+        "unknown tables ['pump']",
+        "project.base must be an absolute IRI",
+        "project.repository must be an absolute IRI",
+        "project.shapes must be a /-separated pattern",
+        "model.profile must be a boolean",
+        'branch."main".current must be a boolean',
+        'tag."v1".commit must be the full lowercase hash',
+        'source."tests".adapter must be one of',
+        'source."tests".path must be a /-separated path',
+        "intent.\"review\".closed names 'absent'",
+        'key-kind."a b".base is not set',
+        "key kinds ['a b'] do not match",
+    ):
+        assert len([problem for problem in problems if fragment in problem]) == 1, fragment
+    assert len(problems) == 12
+
+
+def test_the_problems_of_every_document_are_reported_in_one_error():
+    with pytest.raises(ConfigurationError) as raised:
+        parse_configuration(("a.toml", "[project]\n"), ("b.toml", "= broken"), ("c.toml", PROJECT))
+    first, second, third = raised.value.problems
+    assert first == "a.toml: project.base is not set"
+    assert second.startswith("b.toml: ")
+    assert third == "c.toml: project.base is set in another file"
+
+
+def test_a_source_that_is_no_table_is_the_only_problem_of_an_intent_that_closes_one():
+    text = "source = 5\n" + PROJECT + '[intent.review]\nclosed = ["tests"]\n'
+    with pytest.raises(ConfigurationError) as raised:
+        parse_configuration(("weft.toml", text))
+    assert raised.value.problems == ("weft.toml: source must be a table",)
+
+
+def test_one_problem_is_the_whole_message():
+    with pytest.raises(ConfigurationError) as raised:
+        parse_configuration(("weft.toml", "[project]\n"))
+    assert str(raised.value) == "weft.toml: project.base is not set"
+    assert raised.value.problems == ("weft.toml: project.base is not set",)
