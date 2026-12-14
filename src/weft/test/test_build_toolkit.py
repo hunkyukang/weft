@@ -39,7 +39,7 @@ def build_toolkit():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     namespace = vars(module)
-    namespace["NOTICES"] |= {namespace["plain_words"](notice) for notice in TEST_NOTICES}
+    namespace["NOTICES"] |= set().union(*map(namespace["notice_forms"], TEST_NOTICES))
     return module
 
 
@@ -723,6 +723,12 @@ def test_a_license_text_with_an_added_sentence_carries_no_license(
         (b"# " + MIT_TEXT, {"MIT"}),
         (MIT_TEXT.replace(b"Copyright (c) 2026", b"COPYRIGHT  (C)  2026"), {"MIT"}),
         (CANONICAL["BSD-3-Clause"], {"BSD-3-Clause"}),
+        (BSD_BULLETED_TEXT, {"BSD-3-Clause"}),
+        (BSD_BULLETED_TEXT.replace(b"* ", b"- "), {"BSD-3-Clause"}),
+        (BSD_BULLETED_TEXT.replace(b"* ", b""), {"BSD-3-Clause"}),
+        (re.sub(rb"(?m)^(\s*)(\([a-d]\)|[1-9]\.) ", rb"\1", APACHE_TEXT), {"Apache-2.0"}),
+        (re.sub(rb"(?m)^(\s*)(\([a-d]\)|[1-9]\.) ", rb"\1* ", APACHE_TEXT), {"Apache-2.0"}),
+        (MIT_TEXT.replace(b"Copyright (c)", "Copyright \u00a9".encode()), {"MIT"}),
         (APACHE_TEXT[: APACHE_TEXT.index(b"APPENDIX")], {"Apache-2.0"}),
         (APACHE_TEXT[APACHE_TEXT.index(b"TERMS AND CONDITIONS") :], {"Apache-2.0"}),
         (APACHE_TEXT.replace(b"http://", b"https://"), {"Apache-2.0"}),
@@ -747,7 +753,7 @@ def test_a_license_file_carries_each_permitted_license_whose_text_it_holds(
         BSD_2_TEXT,
         BSD_4_TEXT,
         BSD_3_CLEAR_TEXT,
-        BSD_BULLETED_TEXT,
+        BSD_TEXT.replace(b"1. Redistributions", b"2. Redistributions"),
         BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc., which must not be used, nor"),
         BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc. nor"),
         MIT_TEXT.replace(b"Copyright (c) 2026", b"Copyright (c) 2014-2026"),
@@ -794,7 +800,6 @@ def test_a_reviewed_license_file_carries_the_licenses_its_record_names(
 
 
 UNRECORDED_LINES = [
-    "Copyright \u00a9 2026 The Leftpad Developers",
     "1. Copyright (c) 2026 The Leftpad Developers",
     "Copyright (c) 2026 The Leftpad Developers N. O. M. I. L. I. T. A. R. Y. U. S. E.",
     "Copyright 2024 Acme Corp. Proprietary and confidential.",
@@ -899,6 +904,12 @@ def test_each_recorded_notice_was_read_somewhere_and_each_canonical_one_is_used(
         assert not build_toolkit.disallowed(notice["text"]), notice
 
 
+def test_a_recorded_notice_reads_alike_with_the_copyright_sign_or_c_in_parentheses(build_toolkit):
+    assert build_toolkit.recorded_notice("Copyright \u00a9 2015 Andrew Gallant")
+    assert build_toolkit.recorded_notice("Copyright (c) 1991-2024 Unicode, Inc.")
+    assert not build_toolkit.recorded_notice("Copyright 2015 Andrew Gallant")
+
+
 SPELLED = b"N. O. M. I. L. I. T. A. R. Y. U. S. E."
 NOTICE_LINE = b"Copyright (c) 2026 The Leftpad Developers"
 APACHE_OWN_STATEMENT = b"You may add Your own copyright statement"
@@ -922,6 +933,63 @@ APACHE_OWN_STATEMENT = b"You may add Your own copyright statement"
 )
 def test_a_restriction_spelled_as_list_labels_refuses_the_file(build_toolkit, tmp_path, text):
     assert carried(build_toolkit, tmp_path, text) == frozenset()
+
+
+BANNER = b"""
+ #   #  ###      ####  ###  #   # #   # ##### ####   #### #####  ###  #       #   #  #### #####
+ ##  # #   #    #     #   # ## ## ## ## #     #   # #       #   #   # #       #   # #     #
+ # # # #   #    #     #   # # # # # # # ####  ####  #       #   ##### #       #   #  ###  ####
+ #  ## #   #    #     #   # #   # #   # #     #  #  #       #   #   # #       #   #     # #
+ #   #  ###      ####  ###  #   # #   # ##### #   #  #### #####  #   # #####   ###  ####  #####
+"""
+FIGLET = rb"""
+ _   _  ___     ____ ___  __  __ __  __ _____ ____   ____ ___    _    _       _   _ ____  _____
+| \ | |/ _ \   / ___/ _ \|  \/  |  \/  | ____|  _ \ / ___|_ _|  / \  | |     | | | / ___|| ____|
+|  \| | | | | | |  | | | | |\/| | |\/| |  _| | |_) | |    | |  / _ \ | |     | | | \___ \|  _|
+| |\  | |_| | | |__| |_| | |  | | |  | | |___|  _ <| |___ | | / ___ \| |___  | |_| |___) | |___
+|_| \_|\___/   \____\___/|_|  |_|_|  |_|_____|_| \_\\____|___/_/   \_\_____|  \___/|____/|_____|
+"""
+MORSE = b"-. --- / -- .. .-.. .. - .- .-. -.-- / ..- ... ."
+LEETSPEAK = b"|\\| ()   /\\/\\ | |_ | '][' /-\\ |? `/   |_| $ [-"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        MIT_TEXT.replace(b"THE SOFTWARE IS PROVIDED", BANNER + b"\nTHE SOFTWARE IS PROVIDED"),
+        BSD_TEXT.replace(b"written permission.", b"written permission.\n" + BANNER),
+        APACHE_TEXT.replace(APACHE_OWN_STATEMENT, BANNER + b"\n     " + APACHE_OWN_STATEMENT),
+        MIT_TEXT + FIGLET,
+        MIT_TEXT + b"\n" + MORSE + b"\n",
+        MIT_TEXT + b"\n" + b"\n".join(MORSE.split()) + b"\n",
+        MIT_TEXT + b"\n" + LEETSPEAK + b"\n",
+        rewrapped(MIT_TEXT, prefix=b"# ") + b"\n# " + MORSE + b"\n",
+    ],
+)
+def test_text_drawn_in_punctuation_refuses_the_file(build_toolkit, tmp_path, text):
+    assert carried(build_toolkit, tmp_path, text) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "separator", [b"-----", b"=====", b"  ****  ", "\u2014\u2014\u2014".encode()]
+)
+def test_a_separator_line_of_one_repeated_character_is_read(build_toolkit, tmp_path, separator):
+    text = MIT_TEXT + b"\n" + separator + b"\n\n" + UNLICENSE_TEXT
+    assert carried(build_toolkit, tmp_path, text) == {"MIT", "Unlicense"}
+
+
+def test_a_refusal_names_the_text_without_letters_and_a_differing_holder_field(
+    build_toolkit, tmp_path
+):
+    drawn = tmp_path / "LICENSE-MIT"
+    drawn.write_bytes(MIT_TEXT + b"\n" + MORSE + b"\n")
+    assert "text without letters or digits: '-. ---'" in build_toolkit.unaccepted(drawn)
+    holder = tmp_path / "LICENSE"
+    holder.write_bytes(BSD_TEXT.replace(b"the copyright holder nor", b"Jane Roe nor"))
+    assert (
+        "unrecorded holder field: BSD-3-Clause field 'the copyright holder' reads 'jane roe'"
+        in build_toolkit.unaccepted(holder)
+    )
 
 
 @pytest.mark.parametrize("notice", [SPELLED + b"\n", NOTICE_LINE + b"\n", b"\n-----\n"])

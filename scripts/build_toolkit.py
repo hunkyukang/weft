@@ -79,6 +79,8 @@ EQUIVALENT_WORDS = {
     "https": "http",
 }
 FIELD = re.compile(r"<<(.+?)>>")
+LIST_LABEL = re.compile(r"^(\s*)(\([0-9a-z]+\)|[0-9]+\.)(?=\s)", re.MULTILINE | re.IGNORECASE)
+LABEL_MARK = re.compile(r" listlabel([0-9a-z]+)mark")
 RECORDING_GUIDE = "CONTRIBUTING.md, section Recording a license file the build refuses"
 
 
@@ -97,6 +99,37 @@ def disallowed(text: str) -> list[str]:
     return list(found)
 
 
+def letterless(text: str) -> bool:
+    """Return whether ``text`` holds no letter and no digit."""
+    return not any(character.isalnum() for character in text)
+
+
+def drawn_in_punctuation(text: str) -> list[str]:
+    """Return each part of ``text``, once and in order, that could draw text without letters.
+
+    A part is a line that holds no letter or digit and is neither blank nor one
+    run of one repeated character, or two adjacent whitespace-separated tokens
+    that hold no letter or digit. When every non-blank line begins with the same
+    token without a letter or digit, that token is left out of each line first.
+    """
+    lines = text.removeprefix("\ufeff").splitlines()
+    firsts = {line.split()[0] for line in lines if line.split()}
+    if len(firsts) == 1 and letterless(prefix := firsts.pop()):
+        lines = [line.replace(prefix, "", 1) for line in lines]
+    found = [
+        line.strip()
+        for line in lines
+        if line.strip() and letterless(line) and len(set(line.strip())) > 1
+    ]
+    tokens = "\n".join(lines).split()
+    found += [
+        f"{first} {second}"
+        for first, second in zip(tokens, tokens[1:], strict=False)
+        if letterless(first) and letterless(second)
+    ]
+    return list(dict.fromkeys(found))
+
+
 def plain_words(text: str) -> str:
     """Return ``text`` as lower-case words separated by single spaces.
 
@@ -110,19 +143,24 @@ def plain_words(text: str) -> str:
     return " ".join(EQUIVALENT_WORDS.get(word, word) for word in re.findall(r"[^\W_]+", joined))
 
 
+def notice_forms(line: str) -> set[str]:
+    """Return the ``plain_words`` of ``line``, and of ``line`` with each ``\u00a9`` as ``(c)``."""
+    return {plain_words(line), plain_words(line.replace("\u00a9", "(c)"))}
+
+
 LICENSE_RECORD = tomllib.loads((ROOT / "toolkit" / "licenses.toml").read_text(encoding="utf-8"))
-NOTICES = frozenset(plain_words(notice["text"]) for notice in LICENSE_RECORD["notice"])
-"""The words of each copyright or rights notice line ``toolkit/licenses.toml`` records."""
+NOTICES = frozenset().union(*(notice_forms(notice["text"]) for notice in LICENSE_RECORD["notice"]))
+"""The ``notice_forms`` of each copyright or rights notice ``toolkit/licenses.toml`` records."""
+
+
+def recorded_notice(line: str) -> bool:
+    """Return whether one of the ``notice_forms`` of ``line`` is in ``NOTICES``."""
+    return not notice_forms(line).isdisjoint(NOTICES)
 
 
 def words(text: str) -> str:
-    """Return ``text`` as ``plain_words`` reads it, without each line ``NOTICES`` records.
-
-    A line is dropped when its ``plain_words`` equal those of a recorded notice.
-    """
-    return plain_words(
-        "\n".join(line for line in text.splitlines() if plain_words(line) not in NOTICES)
-    )
+    """Return ``text`` as ``plain_words`` reads it, less each line ``recorded_notice`` accepts."""
+    return plain_words("\n".join(line for line in text.splitlines() if not recorded_notice(line)))
 
 
 def license_pattern(
@@ -131,19 +169,25 @@ def license_pattern(
     optional: Sequence[str] = (),
     optional_tail: str | None = None,
     fields: Sequence[dict[str, Any]] = (),
+    open_fields: bool = False,
 ) -> re.Pattern[str]:
     """Return the pattern that matches ``text`` as words, each word preceded by a space.
 
     A match may begin with one of ``titles`` and may omit each passage of
     ``optional`` and everything from ``optional_tail`` on. In the ``passage`` of
     each field, the words between ``<<`` and ``>>`` may be replaced by the words of
-    one of the field's recorded ``values``.
+    one of the field's recorded ``values``, or by any words when ``open_fields`` is
+    true, which the match holds in the group ``field<n>`` for the ``n``-th field.
+    A list label at the start of a line of ``text``, such as ``1.`` or ``(a)``,
+    may be omitted.
 
     Raises:
         ValueError: A title, passage, or tail does not occur in ``text`` where it
             must, or occurs more than once.
     """
-    body = " " + words(text)
+    body = " " + words(
+        LIST_LABEL.sub(lambda label: f"{label[1]}listlabel{label[2].strip('(.)')}mark", text)
+    )
     for title in sorted(titles, key=len, reverse=True):
         if body.startswith(" " + words(title) + " "):
             body = body[len(words(title)) + 1 :]
@@ -155,11 +199,15 @@ def license_pattern(
         return pattern.replace(passage, replacement)
 
     pattern = body
-    for field in fields:
+    for number, field in enumerate(fields):
         before, original, after = FIELD.split(field["passage"])
         passage = " " + words(" ".join((before, original, after)))
-        choices = "|".join(
-            sorted({plain_words(value) for value in [original, *field.get("values", [])]})
+        choices = (
+            f"(?P<field{number}>[^ ]+(?: [^ ]+)*?)"
+            if open_fields
+            else "|".join(
+                sorted({plain_words(value) for value in [original, *field.get("values", [])]})
+            )
         )
         replacement = f" {words(before)} (?:{choices}) {words(after)}"
         pattern = place(passage, replacement.replace("  ", " "), pattern)
@@ -171,6 +219,7 @@ def license_pattern(
             raise ValueError(f"{optional_tail!r} does not occur exactly once in the text")
         pattern = f"{head}(?:{tail_start}{tail})?"
     title_words = "|".join(words(title) for title in sorted(titles, key=len, reverse=True))
+    pattern = LABEL_MARK.sub(r"(?: \1)?", pattern)
     return re.compile((f"(?: (?:{title_words}))?" if titles else "") + pattern)
 
 
@@ -185,6 +234,19 @@ LICENSE_PATTERNS = {
     for name, text in LICENSE_RECORD["text"].items()
 }
 """Each license text in ``toolkit/licenses.toml`` as the pattern its comparison uses."""
+OPEN_FIELD_PATTERNS = {
+    name: license_pattern(
+        (ROOT / "toolkit" / text["file"]).read_text(encoding="utf-8"),
+        text.get("titles", ()),
+        text.get("optional", ()),
+        text.get("optional-tail"),
+        text["fields"],
+        open_fields=True,
+    )
+    for name, text in LICENSE_RECORD["text"].items()
+    if "fields" in text
+}
+"""Each license text with fields as ``license_pattern`` makes it with ``open_fields``."""
 EXCEPTION_TO = {
     name: text["exception-to"]
     for name, text in LICENSE_RECORD["text"].items()
@@ -280,22 +342,25 @@ def permitted(expression: str, licenses: frozenset[str] = PERMITTED_LICENSES) ->
         return False
 
 
-def license_texts(text: str) -> list[str] | None:
+def license_texts(
+    text: str, patterns: dict[str, re.Pattern[str]] = LICENSE_PATTERNS
+) -> list[str] | None:
     """Return the names of the license texts ``text`` consists of, in order.
 
     Returns:
-        The names, from ``toolkit/licenses.toml``, of texts that together make up
-        all of ``text`` as ``words`` reads it, or ``None`` when ``text`` holds
-        anything else, including a character ``disallowed`` names.
+        The names, from ``patterns``, of texts that together make up all of
+        ``text`` as ``words`` reads it, or ``None`` when ``text`` holds anything
+        else, including a character ``disallowed`` names or a part
+        ``drawn_in_punctuation`` names.
     """
-    if disallowed(text):
+    if disallowed(text) or drawn_in_punctuation(text):
         return None
     read = "".join(f" {word}" for word in words(text).split())
 
     def parse(start: int) -> list[str] | None:
         if start == len(read):
             return []
-        for name, pattern in LICENSE_PATTERNS.items():
+        for name, pattern in patterns.items():
             match = pattern.match(read, start)
             end = match.end() if match else start
             if end > start and (end == len(read) or read[end] == " "):
@@ -332,14 +397,35 @@ def carried(paths: list[Path]) -> frozenset[str]:
     return frozenset(held)
 
 
+def unrecorded_fields(text: str) -> list[str]:
+    """Return each field of a license text that ``text`` fills with words no record holds.
+
+    Each entry names the license, the field's wording, and the words ``text``
+    holds in its place. The list is empty unless ``text`` consists of license
+    texts once any field may hold any words.
+    """
+    if not license_texts(text, {**LICENSE_PATTERNS, **OPEN_FIELD_PATTERNS}):
+        return []
+    read = " " + words(text)
+    found = []
+    for name, pattern in OPEN_FIELD_PATTERNS.items():
+        for match in pattern.finditer(read):
+            for number, field in enumerate(LICENSE_RECORD["text"][name]["fields"]):
+                value = match.group(f"field{number}")
+                _, original, _ = FIELD.split(field["passage"])
+                if value not in {plain_words(v) for v in [original, *field.get("values", [])]}:
+                    found.append(f"{name} field {original!r} reads {value!r}")
+    return found
+
+
 def unaccepted(path: Path) -> str | None:
     """Return why the license file at ``path`` is refused, or ``None`` when it is accepted.
 
     A license file is accepted when ``toolkit/licenses.toml`` records its SHA-256 as
     read, or when it consists of one or more permitted license texts and recorded
-    notices alone. The reason names the file's SHA-256, each refused character, each line
-    that looks like a copyright or rights notice and is not recorded, and the
-    file's full text.
+    notices alone. The reason names the file's SHA-256, each refused character, each part
+    ``drawn_in_punctuation`` names, each line that looks like a copyright or rights notice
+    and is not recorded, each field ``unrecorded_fields`` names, and the file's full text.
     """
     content = path.read_bytes()
     digest = hashlib.sha256(content).hexdigest()
@@ -351,12 +437,17 @@ def unaccepted(path: Path) -> str | None:
         f"  refused character: U+{ord(character):04X} {unicodedata.name(character, '')}"
         for character in disallowed(text)
     ]
+    lines += [f"  text without letters or digits: {part!r}" for part in drawn_in_punctuation(text)]
     lines += [
         f"  unrecorded notice: {line.strip()!r}"
         for line in text.splitlines()
         if COPYRIGHT_LINE.search(LINE_PREFIX.sub("", line)[:40])
-        and plain_words(line) not in NOTICES
+        and not recorded_notice(line)
         and not any(plain_words(line) in pattern.pattern for pattern in LICENSE_PATTERNS.values())
+    ]
+    lines += [
+        f"  unrecorded holder field: {field}, which toolkit/licenses.toml does not record"
+        for field in unrecorded_fields(text)
     ]
     if len(lines) == 1:
         lines.append(
