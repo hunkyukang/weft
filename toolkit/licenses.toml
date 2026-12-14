@@ -1,6 +1,8 @@
 # The license texts scripts/build_toolkit.py compares each crate's license
-# files with (AGENTS.md rule 13), and the license files read by a person whose
-# content the comparison does not identify.
+# files with (AGENTS.md rule 13), the license files a person read whose content
+# the comparison does not identify, and each copyright or rights notice line a
+# person read and found to state only a copyright notice. A BSD-3-Clause holder
+# field accepts the wording of the text and each of its recorded values.
 
 [text."Apache-2.0"]
 file = "licenses/Apache-2.0.txt"
@@ -17,9 +19,9 @@ source = "pypdfium2-5.14.0.dist-info/licenses/LICENSES/BSD-3-Clause.txt of the w
 status = "The license's own text, unmodified. Its first two conditions require every redistribution of a work under it to carry it."
 titles = ["BSD 3-Clause License", "The 3-Clause BSD License", "BSD-3-Clause", "New BSD License"]
 fields = [
-  "Neither the name of <<the copyright holder>> nor the names of its contributors",
-  "PROVIDED BY <<THE COPYRIGHT HOLDERS AND CONTRIBUTORS>> \"AS IS\"",
-  "IN NO EVENT SHALL <<THE COPYRIGHT HOLDER OR CONTRIBUTORS>> BE LIABLE",
+  { passage = "Neither the name of <<the copyright holder>> nor the names of its contributors", values = [] },
+  { passage = "PROVIDED BY <<THE COPYRIGHT HOLDERS AND CONTRIBUTORS>> \"AS IS\"", values = [] },
+  { passage = "IN NO EVENT SHALL <<THE COPYRIGHT HOLDER OR CONTRIBUTORS>> BE LIABLE", values = [] },
 ]
 
 [text.LLVM-exception]
@@ -54,3 +56,115 @@ sha256 = "282a21b0710441c364025461a447362daf18f5798a7b72ae2f801a2aa536da51"
 carries = ["BSD-3-Clause", "MIT"]
 read-in = "LICENSE of the crate sha1_smol 1.0.1 from crates.io"
 review = "Read on 2026-12-14. The file holds the BSD-3-Clause text, a separator, the sentence \"src/simd.rs is licensed under the MIT license:\", and the MIT text. The sentence states which file of the crate the MIT text covers and adds no term to either license."
+
+[[reviewed]]
+sha256 = "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+carries = []
+read-in = "COPYING of the crate memchr 2.8.3 from crates.io"
+review = "Read on 2026-12-14. It states that the crate is dual-licensed under the Unlicense and MIT and may be used under either; it adds no term, and the crate's UNLICENSE and LICENSE-MIT hold the texts."
+
+[[reviewed]]
+sha256 = "b16db96b93b1d7cf7bea533f572091ec6bca3234fbe0a83038be772ff391a44c"
+carries = []
+read-in = "LICENSE-THIRD-PARTY of the crate crossbeam-channel 0.5.17 from crates.io"
+review = "Read on 2026-12-14. It holds CC-BY-3.0 for matching.go, which examples/matching.rs ports, the Go BSD-3-Clause license for tests/golang.rs, and Rust's MIT and Apache-2.0 texts for tests/mpsc.rs. Cargo.toml declares those files as [[example]] and [[test]] targets, so none is compiled into the extension, and a redistributor of the wheel owes nothing under these licenses."
+
+[[notice]]
+text = "Copyright [yyyy] [name of copyright owner]"
+read-in = ["toolkit/licenses/Apache-2.0.txt", "autocfg 1.5.1 LICENSE-APACHE", "bitflags 1.3.2 LICENSE-APACHE", "bumpalo 3.20.3 LICENSE-APACHE", "cfg-if 1.0.5 LICENSE-APACHE", "crossbeam-channel 0.5.17 LICENSE-APACHE", "crossbeam-utils 0.8.23 LICENSE-APACHE", "getrandom 0.4.3 LICENSE-APACHE", "heck 0.5.0 LICENSE-APACHE", "js-sys 0.3.106 LICENSE-APACHE", "log 0.4.34 LICENSE-APACHE", "num-bigint 0.4.8 LICENSE-APACHE", "num-integer 0.1.47 LICENSE-APACHE", "num-rational 0.4.2 LICENSE-APACHE", "num-traits 0.2.19 LICENSE-APACHE", "once_cell 1.21.4 LICENSE-APACHE", "regex-lite 0.1.9 LICENSE-APACHE", "target-lexicon 0.13.5 LICENSE", "uuid 1.28.0 LICENSE-APACHE", "wasm-bindgen-macro-support 0.2.129 LICENSE-APACHE", "wasm-bindgen-macro 0.2.129 LICENSE-APACHE", "wasm-bindgen-shared 0.2.129 LICENSE-APACHE", "wasm-bindgen 0.2.129 LICENSE-APACHE"]
+
+[[notice]]
+text = "Copyright (c) <year> <owner>."
+read-in = ["toolkit/licenses/BSD-3-Clause.txt"]
+
+[[notice]]
+text = "Copyright (c) <year> <copyright holders>"
+read-in = ["toolkit/licenses/MIT.txt"]
+
+[[notice]]
+text = "Copyright © 1991-2024 Unicode, Inc."
+read-in = ["toolkit/licenses/Unicode-3.0.txt"]
+
+[[notice]]
+text = "Copyright (c) 2014 Alex Crichton"
+read-in = ["cfg-if 1.0.5 LICENSE-MIT", "js-sys 0.3.106 LICENSE-MIT", "wasm-bindgen-macro-support 0.2.129 LICENSE-MIT", "wasm-bindgen-macro 0.2.129 LICENSE-MIT", "wasm-bindgen-shared 0.2.129 LICENSE-MIT", "wasm-bindgen 0.2.129 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2014 The Rust Project Developers"
+read-in = ["bitflags 1.3.2 LICENSE-MIT", "getrandom 0.4.3 LICENSE-MIT", "log 0.4.34 LICENSE-MIT", "num-bigint 0.4.8 LICENSE-MIT", "num-integer 0.1.47 LICENSE-MIT", "num-rational 0.4.2 LICENSE-MIT", "num-traits 0.2.19 LICENSE-MIT", "regex-lite 0.1.9 LICENSE-MIT", "uuid 1.28.0 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2015 Andrew Gallant"
+read-in = ["memchr 2.8.3 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2015 Dan Burkert"
+read-in = ["memmap2 0.9.11 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2015 The Rust Project Developers"
+read-in = ["heck 0.5.0 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2016 Alex Crichton"
+read-in = ["futures-core 0.3.34 LICENSE-APACHE", "futures-core 0.3.34 LICENSE-MIT", "futures-task 0.3.34 LICENSE-APACHE", "futures-task 0.3.34 LICENSE-MIT", "futures-util 0.3.34 LICENSE-APACHE", "futures-util 0.3.34 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2016 Markus Westerlind"
+read-in = ["lsp-types 0.97.0 LICENSE"]
+
+[[notice]]
+text = "Copyright (c) 2017 The Tokio Authors"
+read-in = ["futures-core 0.3.34 LICENSE-APACHE", "futures-core 0.3.34 LICENSE-MIT", "futures-task 0.3.34 LICENSE-APACHE", "futures-task 0.3.34 LICENSE-MIT", "futures-util 0.3.34 LICENSE-APACHE", "futures-util 0.3.34 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2017-present PyO3 Project and Contributors.  https://github.com/PyO3"
+read-in = ["pyo3-build-config 0.29.3 LICENSE-APACHE", "pyo3-ffi 0.29.3 LICENSE-APACHE", "pyo3-macros-backend 0.29.3 LICENSE-APACHE", "pyo3-macros 0.29.3 LICENSE-APACHE", "pyo3 0.29.3 LICENSE-APACHE"]
+
+[[notice]]
+text = "Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon"
+read-in = ["uuid 1.28.0 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2018 Josh Stone"
+read-in = ["autocfg 1.5.1 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2018-2026 The rust-random Project Developers"
+read-in = ["getrandom 0.4.3 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2019 Carl Lerche"
+read-in = ["slab 0.4.12 LICENSE"]
+
+[[notice]]
+text = "Copyright (c) 2019 Nick Fitzgerald"
+read-in = ["bumpalo 3.20.3 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2019 The Crossbeam Project Developers"
+read-in = ["crossbeam-channel 0.5.17 LICENSE-MIT", "crossbeam-utils 0.8.23 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2020 Yevhenii Reizner"
+read-in = ["memmap2 0.9.11 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) 2021 Scallop Ye"
+read-in = ["fluent-uri 0.1.4 LICENSE"]
+
+[[notice]]
+text = "Copyright (c) 2023-present PyO3 Project and Contributors.  https://github.com/PyO3"
+read-in = ["pyo3-build-config 0.29.3 LICENSE-MIT", "pyo3-ffi 0.29.3 LICENSE-MIT", "pyo3-macros-backend 0.29.3 LICENSE-MIT", "pyo3-macros 0.29.3 LICENSE-MIT", "pyo3 0.29.3 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright (c) The Rust Project Developers"
+read-in = ["libc 0.2.190 LICENSE-MIT"]
+
+[[notice]]
+text = "Copyright [2015] [Dan Burkert]"
+read-in = ["memmap2 0.9.11 LICENSE-APACHE"]
+
+[[notice]]
+text = "Copyright © 1991-2023 Unicode, Inc."
+read-in = ["unicode-ident 1.0.27 LICENSE-UNICODE"]

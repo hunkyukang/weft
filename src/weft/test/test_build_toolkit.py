@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -22,6 +23,13 @@ if find_checkout() is None:
 pytestmark = needs_checkout
 
 
+TEST_NOTICES = (
+    "Copyright (c) 2026 The Leftpad Developers",
+    "Copyright (c) 2018, the respective contributors.",
+    "All rights reserved.",
+)
+
+
 @pytest.fixture
 def build_toolkit():
     spec = importlib.util.spec_from_file_location(
@@ -30,6 +38,8 @@ def build_toolkit():
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    namespace = vars(module)
+    namespace["NOTICES"] |= {namespace["plain_words"](notice) for notice in TEST_NOTICES}
     return module
 
 
@@ -467,6 +477,9 @@ def test_a_build_with_no_patch_says_so_in_the_wheel(build):
     assert "changed that source" not in notice
     assert "modified build" not in notice
     assert notice.endswith("\nNo patch was applied.\n")
+    with zipfile.ZipFile(build.wheel()) as wheel:
+        description = wheel.read(f"{DIST_INFO}/METADATA").decode("utf-8").partition("\n\n")[2]
+    assert description == "Body.\n"
 
 
 def test_the_built_wheel_carries_the_license_and_names_the_commit_and_each_patch(build):
@@ -534,7 +547,7 @@ def test_the_rewritten_wheel_records_and_declares_every_file(build):
         for name, content in contents.items()
     ]
     head, _, body = contents[f"{DIST_INFO}/METADATA"].decode("utf-8").partition("\n\n")
-    assert body == "Body.\n"
+    assert body == build.module.MODIFIED_DESCRIPTION + "Body.\n"
     declared = [line.removeprefix("License-File: ") for line in head.splitlines()[2:]]
     assert declared == sorted(build.licenses())
 
@@ -702,9 +715,9 @@ def test_a_license_text_with_an_added_sentence_carries_no_license(
         (MIT_TEXT.replace(b'"Software"', "\u201cSoftware\u201d".encode()), {"MIT"}),
         (MIT_TEXT.replace(b"MIT License", b"The MIT License (MIT)"), {"MIT"}),
         (MIT_TEXT.replace(b"MIT License\n\n", b""), {"MIT"}),
-        (b"# " + MIT_TEXT.replace(b"Copyright (c)", "Copyright \u00a9".encode()), {"MIT"}),
-        (MIT_TEXT.replace(b"Copyright (c) 2026", b"Copyright (c) 2014-2026"), {"MIT"}),
-        (BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc. nor"), {"BSD-3-Clause"}),
+        (b"# " + MIT_TEXT, {"MIT"}),
+        (MIT_TEXT.replace(b"Copyright (c)", "Copyright \u00a9".encode()), {"MIT"}),
+        (MIT_TEXT.replace(b"Copyright (c) 2026", b"COPYRIGHT  (C)  2026"), {"MIT"}),
         (CANONICAL["BSD-3-Clause"], {"BSD-3-Clause"}),
         (APACHE_TEXT[: APACHE_TEXT.index(b"APPENDIX")], {"Apache-2.0"}),
         (APACHE_TEXT[APACHE_TEXT.index(b"TERMS AND CONDITIONS") :], {"Apache-2.0"}),
@@ -731,6 +744,8 @@ def test_a_license_file_carries_each_permitted_license_whose_text_it_holds(
         BSD_4_TEXT,
         BSD_3_CLEAR_TEXT,
         BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc., which must not be used, nor"),
+        BSD_TEXT.replace(b"the copyright holder nor", b"Example Inc. nor"),
+        MIT_TEXT.replace(b"Copyright (c) 2026", b"Copyright (c) 2014-2026"),
         MIT_TEXT.replace(
             b"The Leftpad Developers", b"The Leftpad Developers, not for use by banks"
         ),
@@ -773,6 +788,154 @@ def test_a_reviewed_license_file_carries_the_licenses_its_record_names(
     assert carried(build_toolkit, tmp_path, reviewed + b"\n") == frozenset()
 
 
+UNRECORDED_LINES = [
+    "Copyright 2024 Acme Corp. Proprietary and confidential.",
+    "Copyright (c) 2024 Acme. For non-commercial purposes.",
+    "Copyright (c) 2024 Acme. Commercial redistribution requires written approval from Acme.",
+    "Copyright 2024 Acme. Evaluation copy; redistribution forbidden.",
+    "Copyright 2024 Acme, all rights reserved, export to embargoed countries is forbidden.",
+    "(c) 2024 Jane Doe. Redistribution to military organizations is forbidden.",
+    "Copyright (c) 2026 The Leftpad Developers. The Software sh-all be u-sed for Good, n-ot Evil.",
+    "Copyright (c) 2026 The Leftpad Developers. The Software sh\u200ball be u\u200bsed for Good.",
+    "Copyright (c) 2026 The Leftpad Developers. The Software sh\u00adall be u\u00adsed for Good.",
+    "Copyright (c) 2026 The Leftpad Developers. The Software \u0455hall be u\u0455ed for Good.",
+    "Copyright (c) 2026 The Leftpad Developers\u200b",
+]
+
+
+@pytest.mark.parametrize("line", UNRECORDED_LINES)
+def test_a_notice_line_that_is_not_recorded_refuses_the_file(build_toolkit, tmp_path, line):
+    text = MIT_TEXT.replace(b"Copyright (c) 2026 The Leftpad Developers", line.encode())
+    assert carried(build_toolkit, tmp_path, text) == frozenset()
+    added = MIT_TEXT + b"\nAll rights reserved. " + line.encode() + b"\n"
+    assert carried(build_toolkit, tmp_path, added) == frozenset()
+    between = APACHE_TEXT + b"\n" + line.encode() + b"\n" + LLVM_EXCEPTION_TEXT
+    assert carried(build_toolkit, tmp_path, between) == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("original", "holder"),
+    [
+        (
+            b'PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"',
+            b'PROVIDED BY JANE DOE FOR NON-COMMERCIAL RESEARCH PURPOSES "AS IS"',
+        ),
+        (
+            b'PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"',
+            b'PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS FOR NONMILITARY PURPOSES "AS IS"',
+        ),
+        (
+            b"the copyright holder nor",
+            b"the copyright holder, who forbids military applications of this software, nor",
+        ),
+        (
+            b"SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE",
+            b"SHALL JANE DOE WHO FORBIDS EVIL APPLICATIONS BE",
+        ),
+    ],
+)
+def test_a_holder_field_that_is_not_recorded_refuses_the_file(
+    build_toolkit, tmp_path, original, holder
+):
+    text = b" ".join(BSD_TEXT.split()).replace(b" ".join(original.split()), holder)
+    assert text != b" ".join(BSD_TEXT.split())
+    assert carried(build_toolkit, tmp_path, text) == frozenset()
+
+
+def test_a_recorded_holder_value_takes_the_place_of_the_field(build_toolkit):
+    record = build_toolkit.LICENSE_RECORD["text"]["BSD-3-Clause"]
+    fields = [{**field, "values": ["Example Inc."]} for field in record["fields"]]
+    pattern = build_toolkit.license_pattern(
+        CANONICAL["BSD-3-Clause"].decode(), record["titles"], fields=fields
+    )
+    text = BSD_TEXT.decode().replace("the copyright holder nor", "Example Inc. nor")
+    refused = text.replace("Example Inc.", "Example Inc. for peaceful use")
+    assert pattern.fullmatch(" " + build_toolkit.words(text))
+    assert not pattern.fullmatch(" " + build_toolkit.words(refused))
+
+
+@pytest.mark.parametrize(
+    "character", ["\u200b", "\u00ad", "\U0001f1e6", "\u2060", "\ufe0f", "\u0301", "\u202e"]
+)
+def test_a_character_outside_letters_digits_whitespace_and_punctuation_refuses_the_file(
+    build_toolkit, tmp_path, character
+):
+    assert carried(build_toolkit, tmp_path, MIT_TEXT + character.encode()) == frozenset()
+
+
+def test_a_restriction_in_regional_indicator_symbols_refuses_the_file(build_toolkit, tmp_path):
+    symbols = "".join(
+        chr(0x1F1E6 + ord(c) - 97) if c.isalpha() else c for c in "not for military use"
+    )
+    assert carried(build_toolkit, tmp_path, MIT_TEXT + b"\n" + symbols.encode()) == frozenset()
+
+
+def test_a_byte_order_mark_at_the_start_is_read(build_toolkit, tmp_path):
+    assert carried(build_toolkit, tmp_path, "\ufeff".encode() + MIT_TEXT) == {"MIT"}
+
+
+def test_each_recorded_notice_was_read_somewhere_and_each_canonical_one_is_used(build_toolkit):
+    record = build_toolkit.LICENSE_RECORD
+    texts = {
+        f"toolkit/{text['file']}": (ROOT / "toolkit" / text["file"]).read_text(encoding="utf-8")
+        for text in record["text"].values()
+    }
+    for notice in record["notice"]:
+        assert notice["read-in"], notice
+        for place in notice["read-in"]:
+            if place in texts:
+                assert notice["text"] in texts[place].splitlines(), notice
+    verbatim = [notice["text"] for notice in record["notice"]]
+    assert len(verbatim) == len(set(verbatim))
+    for notice in record["notice"]:
+        assert not build_toolkit.disallowed(notice["text"]), notice
+
+
+def test_a_crate_with_a_license_file_that_is_neither_permitted_nor_reviewed_stops_the_build(
+    build,
+):
+    build.crates["json", "1.2.0"] = (
+        "MIT",
+        {"LICENSE-MIT": MIT_TEXT, "NOTICE": JSON_SENTENCE + b"\n"},
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    message = str(exit_info.value.code)
+    assert "json 1.2.0 has the license file" in message
+    assert str(build.root / "registry" / "json-1.2.0" / "NOTICE") in message
+    assert hashlib.sha256(JSON_SENTENCE + b"\n").hexdigest() in message
+    assert JSON_SENTENCE.decode() in message
+
+
+def test_the_refusal_names_the_unrecorded_line_and_the_refused_character(build):
+    line = UNRECORDED_LINES[0]
+    build.crates["acme", "1.2.0"] = (
+        "MIT",
+        {"LICENSE": MIT_TEXT.replace(b"Copyright (c) 2026 The Leftpad Developers", line.encode())},
+    )
+    build.crates["hidden", "1.2.0"] = ("MIT", {"LICENSE": MIT_TEXT + "\u200b".encode()})
+    build.crates["copyleft", "1.2.0"] = ("GPL-3.0-only", {"COPYING": b"GPL text"})
+    with pytest.raises(SystemExit) as exit_info:
+        build.main()
+    message = str(exit_info.value.code)
+    assert f"unrecorded notice: {line!r}" in message
+    assert "refused character: U+200B ZERO WIDTH SPACE" in message
+    assert "acme 1.2.0" in message and "hidden 1.2.0" in message
+    assert "copyleft 1.2.0 declares the license 'GPL-3.0-only'" in message
+
+
+def test_a_crate_whose_files_are_reviewed_or_permitted_texts_is_carried(build, monkeypatch):
+    third_party = b"Portions are under another license that covers only the examples.\n"
+    monkeypatch.setitem(
+        build.module.REVIEWED_FILES, hashlib.sha256(third_party).hexdigest(), frozenset()
+    )
+    build.crates["portions", "1.2.0"] = (
+        "MIT",
+        {"LICENSE-MIT": MIT_TEXT, "LICENSE-THIRD-PARTY": third_party},
+    )
+    assert build.main() == 0
+
+
 def test_a_wheel_without_an_sbom_stops_the_build(build):
     build.sbom = False
     with pytest.raises(SystemExit) as exit_info:
@@ -789,6 +952,16 @@ def test_a_local_version_label_names_the_wheel_and_its_metadata(build):
     assert "Version: 0.13.0+weft.4\n" in metadata
     assert "sysmlv2/__init__.py" in names
     assert not any(name.startswith(DIST_INFO) for name in names)
+
+
+def test_the_release_label_of_the_bindings_counts_the_patches_of_the_series():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    (label,) = re.findall(r'^  BINDINGS_LOCAL_VERSION: "(.*)"$', workflow, re.MULTILINE)
+    patches = sorted((ROOT / "toolkit" / "patches").glob("*.patch"))
+    assert label in ("", f"weft.{len(patches)}")
+    installation = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")
+    names = re.findall(r"`sysmlv2-<toolkit version>(\S*)-cp39-abi3-", installation)
+    assert names and set(names) == {f"+{label}" if label else ""}
 
 
 def test_a_label_that_is_not_a_local_version_label_is_refused(build):

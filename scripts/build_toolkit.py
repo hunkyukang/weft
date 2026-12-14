@@ -11,8 +11,11 @@ The wheel is a modified build of an Apache-2.0 work (decision 0011), so the
 script then places in it the toolkit's license, a notice that names the pinned
 commit and each patch with the files it changes, the license files of every
 crate the wheel's SBOM lists, and the Rust standard library's copyright notices
-where the toolchain carries them. It refuses a crate whose declared license is
-not in ``PERMITTED_LICENSES`` (AGENTS.md rule 13).
+where the toolchain carries them, and prepends a modification notice to the
+wheel's description. It refuses a crate whose declared license is not in
+``PERMITTED_LICENSES`` (AGENTS.md rule 13), and a crate with a license file
+that neither consists of permitted texts and recorded notices nor is recorded
+by its SHA-256 in ``toolkit/licenses.toml``.
 
 Usage::
 
@@ -44,6 +47,7 @@ import json
 import re
 import shlex
 import shutil
+import string
 import subprocess
 import sys
 import tomllib
@@ -52,6 +56,7 @@ import warnings
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "https://github.com/Open-MBEE/sysml-toolkit"
@@ -60,13 +65,10 @@ LIBRARY_REPOSITORY = "https://github.com/Systems-Modeling/SysML-v2-Release"
 LIBRARY_DIRECTORY = "sysml.library"
 
 
-CONDITION_WORDS = frozenset(
-    "except grant granted license licensed may must no not only permission permitted "
-    "prohibited provided restricted restriction shall terms unless use used using "
-    "without".split()
+ALLOWED_PUNCTUATION = frozenset(
+    string.punctuation + "\u00a9\u2010\u2011\u2012\u2013\u2014\u2018\u2019\u201c\u201d"
 )
-NOT_CONDITION = "(?!(?:" + "|".join(sorted(CONDITION_WORDS)) + ")(?![^\\W_]))"
-COPYRIGHT_LINE = re.compile(r"copyright\s*(?:\(c\)|\d|[\[<{])|\(c\)\s*\d|all rights reserved")
+COPYRIGHT_LINE = re.compile(r"copyright\b|\(c\)\s*\d|\u00a9|all rights reserved", re.IGNORECASE)
 LINE_PREFIX = re.compile(r"^[^\w(]+")
 LINE_END_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010-\u2013]+[ \t]*\n\s*(?=[^\W_])")
 WORD_HYPHEN = re.compile(r"(?<=[^\W_])[-\u2010-\u2013](?=[^\W_])")
@@ -80,29 +82,49 @@ EQUIVALENT_WORDS = {
 FIELD = re.compile(r"<<(.+?)>>")
 
 
-def words(text: str) -> str:
-    """Return ``text`` as the words a license comparison reads, separated by single spaces.
+def disallowed(text: str) -> list[str]:
+    """Return each character of ``text``, once and in order, that a license comparison refuses.
 
-    The comparison follows the SPDX License List matching guidelines: case,
-    punctuation, list markers, comment and Markdown prefixes, hyphens (also a word
-    hyphenated across a line break), and the spellings in ``EQUIVALENT_WORDS`` do
-    not count, and a copyright line or an "All rights reserved." line is dropped.
-    A copyright line is one that starts with "Copyright" followed by "(c)", a
-    digit, or a placeholder, or with "(c)" followed by a digit, and that holds no
-    word of ``CONDITION_WORDS``.
+    A comparison reads letters, digits, whitespace, and ``ALLOWED_PUNCTUATION``,
+    and a byte order mark at the start of ``text``; any other character refuses
+    the file.
     """
-    normalized = unicodedata.normalize("NFKC", text).lower().replace("©", "(c)")
-    lines = [LINE_PREFIX.sub("", line) for line in normalized.splitlines()]
-    lines = [
-        line
-        for line in lines
-        if not COPYRIGHT_LINE.match(line)
-        or not CONDITION_WORDS.isdisjoint(re.findall(r"[^\W_]+", line))
-    ]
+    found = dict.fromkeys(
+        character
+        for character in text.removeprefix("\ufeff")
+        if not (character.isalnum() or character.isspace() or character in ALLOWED_PUNCTUATION)
+    )
+    return list(found)
+
+
+def plain_words(text: str) -> str:
+    """Return ``text`` as lower-case words separated by single spaces.
+
+    Punctuation, a line's leading punctuation (a comment or Markdown prefix), list
+    labels such as ``1.``, ``(a)``, or ``iv.``, and hyphens, also a word's hyphen at
+    a line break, do not count, and each spelling in ``EQUIVALENT_WORDS`` reads as
+    its value.
+    """
+    lines = [LINE_PREFIX.sub("", line) for line in text.lower().splitlines()]
     joined = WORD_HYPHEN.sub("", LINE_END_HYPHEN.sub("", "\n".join(lines)))
     return " ".join(
         EQUIVALENT_WORDS.get(word, word)
         for word in re.findall(r"[^\W_]+", LIST_MARKER.sub(" ", joined))
+    )
+
+
+LICENSE_RECORD = tomllib.loads((ROOT / "toolkit" / "licenses.toml").read_text(encoding="utf-8"))
+NOTICES = frozenset(plain_words(notice["text"]) for notice in LICENSE_RECORD["notice"])
+"""The words of each copyright or rights notice line ``toolkit/licenses.toml`` records."""
+
+
+def words(text: str) -> str:
+    """Return ``text`` as ``plain_words`` reads it, without each line ``NOTICES`` records.
+
+    A line is dropped when its ``plain_words`` equal those of a recorded notice.
+    """
+    return plain_words(
+        "\n".join(line for line in text.splitlines() if plain_words(line) not in NOTICES)
     )
 
 
@@ -111,14 +133,14 @@ def license_pattern(
     titles: Sequence[str] = (),
     optional: Sequence[str] = (),
     optional_tail: str | None = None,
-    fields: Sequence[str] = (),
+    fields: Sequence[dict[str, Any]] = (),
 ) -> re.Pattern[str]:
     """Return the pattern that matches ``text`` as words, each word preceded by a space.
 
     A match may begin with one of ``titles`` and may omit each passage of
-    ``optional`` and everything from ``optional_tail`` on. In each passage of
-    ``fields``, the words between ``<<`` and ``>>`` may be replaced by one to
-    sixteen words that are not in ``CONDITION_WORDS``.
+    ``optional`` and everything from ``optional_tail`` on. In the ``passage`` of
+    each field, the words between ``<<`` and ``>>`` may be replaced by the words of
+    one of the field's recorded ``values``.
 
     Raises:
         ValueError: A title, passage, or tail does not occur in ``text`` where it
@@ -137,10 +159,12 @@ def license_pattern(
 
     pattern = body
     for field in fields:
-        before, original, after = FIELD.split(field)
-        passage = " " + words(before + " " + original + " " + after)
-        any_words = f"(?: {NOT_CONDITION}[^\\W_]+){{1,16}}?"
-        replacement = " " + words(before) + any_words + " " + words(after)
+        before, original, after = FIELD.split(field["passage"])
+        passage = " " + words(" ".join((before, original, after)))
+        choices = "|".join(
+            sorted({plain_words(value) for value in [original, *field.get("values", [])]})
+        )
+        replacement = f" {words(before)} (?:{choices}) {words(after)}"
         pattern = place(passage, replacement.replace("  ", " "), pattern)
     for passage in optional:
         pattern = place(" " + words(passage), f"(?: {words(passage)})?", pattern)
@@ -153,7 +177,6 @@ def license_pattern(
     return re.compile((f"(?: (?:{title_words}))?" if titles else "") + pattern)
 
 
-LICENSE_RECORD = tomllib.loads((ROOT / "toolkit" / "licenses.toml").read_text(encoding="utf-8"))
 LICENSE_PATTERNS = {
     name: license_pattern(
         (ROOT / "toolkit" / text["file"]).read_text(encoding="utf-8"),
@@ -266,8 +289,10 @@ def license_texts(text: str) -> list[str] | None:
     Returns:
         The names, from ``toolkit/licenses.toml``, of texts that together make up
         all of ``text`` as ``words`` reads it, or ``None`` when ``text`` holds
-        anything else.
+        anything else, including a character ``disallowed`` names.
     """
+    if disallowed(text):
+        return None
     read = "".join(f" {word}" for word in words(text).split())
 
     def parse(start: int) -> list[str] | None:
@@ -308,6 +333,37 @@ def carried(paths: list[Path]) -> frozenset[str]:
             elif previous == EXCEPTION_TO[name]:
                 held.add(f"{previous} WITH {name}")
     return frozenset(held)
+
+
+def unaccepted(path: Path) -> str | None:
+    """Return why the license file at ``path`` is refused, or ``None`` when it is accepted.
+
+    A license file is accepted when ``toolkit/licenses.toml`` records its SHA-256 as
+    read, or when it consists of permitted license texts and recorded notices
+    alone. The reason names the file's SHA-256, each refused character, each line
+    that looks like a copyright or rights notice and is not recorded, and the
+    file's full text.
+    """
+    content = path.read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    text = content.decode("utf-8", "replace")
+    if digest in REVIEWED_FILES or license_texts(text) is not None:
+        return None
+    lines = [f"  SHA-256: {digest}"]
+    lines += [
+        f"  refused character: U+{ord(character):04X} {unicodedata.name(character, '')}"
+        for character in disallowed(text)
+    ]
+    lines += [
+        f"  unrecorded notice: {line.strip()!r}"
+        for line in text.splitlines()
+        if COPYRIGHT_LINE.search(LINE_PREFIX.sub("", line)[:40])
+        and plain_words(line) not in NOTICES
+        and not any(plain_words(line) in pattern.pattern for pattern in LICENSE_PATTERNS.values())
+    ]
+    if len(lines) == 1:
+        lines.append("  the text is no permitted license text and no recorded notice")
+    return "\n".join([*lines, "  --- full text ---", text.rstrip("\n"), "  --- end ---"])
 
 
 def crate_directories(source: Path) -> dict[tuple[str, str], Path | None]:
@@ -365,8 +421,10 @@ def third_party_notices(
 
     Raises:
         SystemExit: A crate's declared license is not permitted, cargo does not
-            know the crate, or its package holds no license file with the text of
-            a permitted license that satisfies the declaration.
+            know the crate, its package holds no license file, one of its license
+            files is refused (``unaccepted``), or its license files hold no
+            permitted license that satisfies the declaration. The message names
+            every such crate of ``components``, not only the first.
     """
     index = [
         "The crates listed below are those the wheel's SBOM names. The extension module in",
@@ -378,6 +436,7 @@ def third_party_notices(
         "",
     ]
     files: dict[str, bytes] = {}
+    refused: list[str] = []
     for component in sorted(components, key=lambda c: (c["name"], c["version"])):
         name, version = component["name"], component["version"]
         entries = [
@@ -390,9 +449,15 @@ def third_party_notices(
             else "".join(entries)
         )
         if not all(permitted(entry) for entry in entries) or not permitted(declared):
-            sys.exit(f"{name} {version} declares the license {declared!r}, which is not permitted")
+            refused.append(
+                f"{name} {version} declares the license {declared!r}, which is not permitted"
+            )
+            continue
         if (name, version) not in crates:
-            sys.exit(f"the wheel's SBOM lists {name} {version}, which cargo metadata does not")
+            refused.append(
+                f"the wheel's SBOM lists {name} {version}, which cargo metadata does not"
+            )
+            continue
         directory = crates[name, version]
         if directory is None:
             index.append(f"{name} {version}: {declared} (sysml-toolkit, see LICENSE)")
@@ -402,15 +467,25 @@ def third_party_notices(
         )
         if name not in WITHOUT_LICENSE_FILE:
             if not found:
-                sys.exit(f"{name} {version} has no license file in {directory}")
-            if not permitted(declared, carried(found)):
-                sys.exit(
+                refused.append(f"{name} {version} has no license file in {directory}")
+            for path in found:
+                reason = unaccepted(path)
+                if reason is not None:
+                    refused.append(
+                        f"{name} {version} has the license file {path}, which holds text that is "
+                        f"neither a permitted license text nor recorded in toolkit/licenses.toml:\n"
+                        f"{reason}"
+                    )
+            if found and not permitted(declared, carried(found)):
+                refused.append(
                     f"{name} {version} declares the license {declared!r}, and the license files "
                     f"in {directory} hold the text of no permitted license that satisfies it"
                 )
         index.append(f"{name} {version}: {declared}" + ("" if found else " (no license file)"))
         for path in found:
             files[f"third-party/{name}-{version}/{path.name}"] = path.read_bytes()
+    if refused:
+        sys.exit("\n\n".join(refused))
     return "\n".join(index) + "\n", files
 
 
@@ -448,12 +523,22 @@ def renamed(info: zipfile.ZipInfo, name: str) -> zipfile.ZipInfo:
     return info
 
 
-def metadata(content: bytes, version: str, license_files: list[str]) -> bytes:
-    """Return a wheel's ``METADATA`` with this version and a ``License-File`` field per file."""
-    head, separator, body = content.decode("utf-8").partition("\n\n")
+MODIFIED_DESCRIPTION = (
+    "Modified by Weft (https://github.com/zwelz3/weft): this is a modified build of "
+    "sysml-toolkit, and licenses/MODIFICATIONS.txt in this wheel's dist-info directory "
+    "lists the changed files.\n\n"
+)
+
+
+def metadata(content: bytes, version: str, license_files: list[str], modified: bool) -> bytes:
+    """Return a wheel's ``METADATA`` with this version and a ``License-File`` field per file.
+
+    With ``modified``, the description begins with ``MODIFIED_DESCRIPTION``.
+    """
+    head, _, body = content.decode("utf-8").partition("\n\n")
     head = re.sub(r"^Version: .*$", f"Version: {version}", head, flags=re.MULTILINE)
     head += "".join(f"\nLicense-File: {name}" for name in license_files)
-    return (head + separator + body).encode("utf-8")
+    return (head + "\n\n" + (MODIFIED_DESCRIPTION if modified else "") + body).encode("utf-8")
 
 
 def add_notices(
@@ -499,7 +584,9 @@ def add_notices(
     written = [
         (
             renamed(info, name.replace(old, new, 1)) if name.startswith(old) else info,
-            metadata(content, labelled, sorted(licenses)) if name == f"{old}METADATA" else content,
+            metadata(content, labelled, sorted(licenses), bool(patches))
+            if name == f"{old}METADATA"
+            else content,
         )
         for name, info, content in members
         if name != f"{old}RECORD"
