@@ -1675,10 +1675,14 @@ ex:RuledShape a sh:NodeShape ;
     sh:targetClass sysml:RequirementUsage ;
     sh:rule
         [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:first ; sh:object true ] ,
-        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:second ; sh:object true ] .
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:second ; sh:object true ] ,
+        ex:SharedRule .
+
+ex:SharedRule a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:shared ; sh:object true .
 
 ex:OuterShape a sh:NodeShape ;
     sh:targetClass sysml:RequirementUsage ;
+    sh:rule ex:SharedRule ;
     sh:property [
         sh:path tk:declaredName ;
         sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:third ; sh:object true ] ;
@@ -1700,10 +1704,10 @@ def test_validate_counts_the_rules_holonic_does_not_run(tmp_path, library, caplo
         validated = service.validation(project)
     policy = f"{SERVICE_BASE}policy#"
     assert validated.rules_not_run == {
-        "count": 3,
+        "count": 4,
         "shapes": [f"{policy}OuterShape", f"{policy}RuledShape"],
     }
-    assert membrane_rule_counts(caplog.records) == [3]
+    assert membrane_rule_counts(caplog.records) == [4]
 
 
 def test_validate_counts_no_rule_for_shapes_without_one(tmp_path, library, caplog):
