@@ -10,12 +10,13 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 
 from weft import standard_library
-from weft.cli import main, parser, unlogged
+from weft.cli import main, parser, records_as_lines
 from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
 from weft.test._checkout import ROOT, needs_checkout
@@ -559,7 +560,8 @@ def test_validate_counts_the_rules_of_the_shapes_it_does_not_run(configured, cap
         "SHACL rules not run: 1 sh:rule value, "
         "declared by https://example.org/weft/cli-test/policy#MarkedShape"
     )
-    assert captured.err == ""
+    (warned,) = captured.err.splitlines()
+    assert warned.startswith("weft: warning from holonic.")
     assert main(["validate", "--json"]) == 1
     assert json.loads(capsys.readouterr().out)["rules_not_run"] == {
         "count": 1,
@@ -795,10 +797,30 @@ INVALID_COMMENT = (
     "    sh:targetClass sysml:RequirementUsage ;\n"
     "    sh:property [ sh:path tk:declaredName ; sh:maxCount 1 ] .\n"
 )
+UNLOADED = (
+    "ex:Unloaded a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+    "    sh:qualifiedValueShape [ sh:class ex:Nothing ] ; sh:qualifiedMinCount 1 ;\n"
+    "    sh:severity sh:Violation .\n"
+)
+UNLOADED_LINE = (
+    "weft: warning from pyshacl-validate: ConstraintLoadWarning: "
+    "QualifiedValueShapeConstraintComponent can only be present on a PropertyShape, not a "
+    "NodeShape. For reference, see https://www.w3.org/TR/shacl/#QualifiedValueShapeConstraintComponent"
+)
+INVALID_COMMENT_LINE = (
+    "weft: warning from rdflib.term: Failed to convert Literal lexical form to value. "
+    "Datatype=http://www.w3.org/2001/XMLSchema#integer, Converter=<class 'int'>"
+)
+STRING_COUNT_REFUSAL = (
+    "weft: error from pyshacl-validate: ConstraintLoadError: MaxCountConstraintComponent "
+    "sh:maxCount must be a literal with datatype xsd:integer. "
+    "For reference, see https://www.w3.org/TR/shacl/#MaxCountConstraintComponent"
+)
 STRING_COUNT_LINE = (
     "the shapes cannot be applied to {}: ConstraintLoadError: MaxCountConstraintComponent "
     "sh:maxCount must be a literal with datatype xsd:integer. (and 1 more)"
 )
+DEPENDENCY_LINE = re.compile(r"weft: (warning|error|critical) from [^\s:]+: \S.*")
 VALIDATIONS = [
     (["validate"], "the working tree"),
     (["validate", "--json"], "the working tree"),
@@ -813,44 +835,74 @@ def committed_policy(directory, shape):
 
 
 @pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
-def test_a_shape_whose_literals_rdflib_logs_writes_one_line(configured, arguments, subject):
+def test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record(
+    configured, arguments, subject
+):
     committed_policy(configured, INVALID_LITERALS)
     running = run_main(configured, *arguments)
     output, error = running.communicate()
-    (line,) = error.decode().splitlines()
+    *warned, line = error.decode().splitlines()
+    assert all(DEPENDENCY_LINE.fullmatch(warning) for warning in warned)
+    assert warned[0].startswith(
+        "weft: warning from rdflib.term: Failed to convert Literal lexical form to value. "
+    )
     assert line.startswith(f"weft: the shapes cannot be applied to {subject}: ")
     assert (running.returncode, output) == (2, b"")
 
 
 @pytest.mark.parametrize(("arguments", "subject"), VALIDATIONS)
-def test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line(
+def test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record(
     configured, arguments, subject
 ):
     committed_policy(configured, STRING_COUNT)
     running = run_main(configured, *arguments)
     output, error = running.communicate()
-    assert error.decode().splitlines() == [f"weft: {STRING_COUNT_LINE.format(subject)}"]
+    assert error.decode().splitlines() == [
+        STRING_COUNT_REFUSAL,
+        f"weft: {STRING_COUNT_LINE.format(subject)}",
+    ]
     assert (running.returncode, output) == (2, b"")
 
 
 @pytest.mark.parametrize(
     "arguments", [["validate"], ["validate", "--json"], ["validate", "main"], ["report", "main"]]
 )
-def test_a_run_that_completes_writes_no_dependency_log_record(configured, arguments):
+def test_a_run_that_completes_writes_a_dependency_warning_as_one_line(configured, arguments):
     committed_policy(configured, INVALID_COMMENT)
     running = run_main(configured, *arguments)
     output, error = running.communicate()
-    assert (running.returncode, error) == (0, b"")
+    assert (running.returncode, error.decode()) == (0, f"{INVALID_COMMENT_LINE}\n")
     assert output
     traced = run_main(configured, "--traceback", *arguments)
     output, error = traced.communicate()
     assert traced.returncode == 0
     assert "Failed to convert Literal lexical form to value" in error.decode()
+    assert "Traceback (most recent call last):" in error.decode()
+
+
+@pytest.mark.parametrize("arguments", [["validate"], ["validate", "--json"], ["validate", "main"]])
+def test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation(
+    configured, arguments
+):
+    committed_policy(configured, UNLOADED)
+    running = run_main(configured, *arguments)
+    output, error = running.communicate()
+    assert (running.returncode, error.decode()) == (0, f"{UNLOADED_LINE}\n")
+    if "--json" in arguments:
+        assert json.loads(output)["passed"] is True
+    else:
+        assert ": passed (" in output.decode().splitlines()[0]
 
 
 def logging_state():
     root = logging.getLogger()
-    return logging.root.manager.disable, logging.lastResort, list(root.handlers), root.level
+    return (
+        logging.root.manager.disable,
+        logging.lastResort,
+        list(root.handlers),
+        root.level,
+        logging.Logger.callHandlers,
+    )
 
 
 class Kept(logging.Handler):
@@ -872,9 +924,12 @@ def test_main_restores_the_logging_state_it_found(configured, monkeypatch, capsy
     logging.disable(logging.DEBUG)
     try:
         before = logging_state()
+        assert main(["check"]) == 0
+        assert logging_state() == before
         assert main(["validate"]) == 2
         assert logging_state() == before
         assert kept.records == []
+        assert STRING_COUNT_REFUSAL in capsys.readouterr().err.splitlines()
         with pytest.raises(ServiceError, match="the shapes cannot be applied"):
             main(["--traceback", "validate"])
         assert logging_state() == before
@@ -882,9 +937,15 @@ def test_main_restores_the_logging_state_it_found(configured, monkeypatch, capsy
         def interrupt(*arguments):
             raise KeyboardInterrupt
 
+        def fail(*arguments):
+            raise RuntimeError("stopped")
+
         monkeypatch.setattr("weft.service.validation", interrupt)
         with pytest.raises(KeyboardInterrupt):
             main(["validate"])
+        assert logging_state() == before
+        monkeypatch.setattr("weft.service.validation", fail)
+        assert main(["validate"]) == 2
         assert logging_state() == before
         logging.getLogger("weft.service").warning("after main")
         assert [record.getMessage() for record in kept.records][-1] == "after main"
@@ -894,12 +955,68 @@ def test_main_restores_the_logging_state_it_found(configured, monkeypatch, capsy
     capsys.readouterr()
 
 
-def test_weft_mcp_leaves_the_log_records_to_the_handlers():
-    before = logging.root.manager.disable
-    with unlogged("mcp"):
-        assert logging.root.manager.disable == before
-    with unlogged("validate"):
-        assert not logging.getLogger("rdflib.term").isEnabledFor(logging.CRITICAL)
+@pytest.fixture
+def dependency():
+    """A logger outside ``weft`` at DEBUG that does not propagate, with a handler that keeps
+    its records."""
+    logger = logging.getLogger("weft-test.dependency")
+    kept = Kept()
+    logger.addHandler(kept)
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    yield logger, kept
+    logger.removeHandler(kept)
+    logger.setLevel(logging.NOTSET)
+    logger.propagate = True
+
+
+def test_a_record_below_warning_writes_nothing_and_reaches_no_handler(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        logger.info("an info record")
+        logger.debug("a debug record")
+    assert capsys.readouterr().err == ""
+    assert kept.records == []
+
+
+def test_a_record_is_one_line_without_its_traceback_and_written_once(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        try:
+            raise ValueError("the first line\nthe second line")
+        except ValueError:
+            logger.warning("it failed:\n  %s", "the detail", exc_info=True)
+        logger.error("an error")
+        logger.error("an error")
+        logging.getLogger("weft.service").warning("a record of Weft")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: it failed: the detail\n"
+        "weft: error from weft-test.dependency: an error\n"
+    )
+    assert kept.records == []
+
+
+def test_another_threads_records_reach_their_handlers(dependency, capsys):
+    logger, kept = dependency
+    with records_as_lines("validate"):
+        other = threading.Thread(target=logger.warning, args=("from another thread",))
+        other.start()
+        other.join()
+        logger.warning("from the command")
+    assert [record.getMessage() for record in kept.records] == ["from another thread"]
+    assert capsys.readouterr().err == "weft: warning from weft-test.dependency: from the command\n"
+
+
+def test_weft_mcp_leaves_the_log_records_to_the_handlers(dependency):
+    logger, kept = dependency
+    before = logging.Logger.callHandlers
+    with records_as_lines("mcp"):
+        assert logging.Logger.callHandlers is before
+        logger.info("served")
+    with records_as_lines("validate"):
+        assert logging.Logger.callHandlers is not before
+    assert logging.Logger.callHandlers is before
+    assert [record.getMessage() for record in kept.records] == ["served"]
 
 
 @pytest.mark.skipif(not Path("/dev/full").exists(), reason="no /dev/full")

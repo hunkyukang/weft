@@ -20,8 +20,9 @@ commands that make network requests, and validation, checks, and reports make no
 1 when it does not, and 2 when the command cannot run. Every other command
 exits with 0 on success and 1 on failure. A command that cannot run writes
 one line per problem, and ``weft --traceback`` raises the exception instead,
-which exits with 1. Without ``--traceback``, no log record of Weft or of a
-dependency is written while a command other than ``weft mcp`` runs.
+which exits with 1. Without ``--traceback``, while a command other than ``weft mcp``
+runs, each warning a dependency logs is written as one line on standard error,
+``weft: LEVEL from LOGGER: MESSAGE``, and no traceback is written.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ import logging
 import os
 import re
 import sys
+import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -857,21 +859,89 @@ def problems_of(error: Exception) -> Sequence[str]:
     return [unnamed_failure(error)]
 
 
-@contextmanager
-def unlogged(command: str) -> Iterator[None]:
-    """Drop the record of every logger at every level while ``command`` runs, unless it is
-    ``mcp``, whose process is the service the records are logged for.
+COMMAND_THREADS: dict[int, set[str]] = {}
+REPLACED: dict[str, Any] = {}
+REPLACING = threading.Lock()
 
-    No handler receives a record in the meantime, the root logger's included.
-    The threshold :func:`logging.disable` had before is restored on exit.
+
+def warning_line(level: str, origin: str, message: str) -> str:
+    """Return the line a command writes for a warning: ``weft: LEVEL from ORIGIN: MESSAGE``.
+
+    ``level`` is lowercased, and the lines of ``message`` are joined by one space.
     """
-    disabled = logging.root.manager.disable
-    if command != "mcp":
-        logging.disable(sys.maxsize)
+    folded = " ".join(line.strip() for line in message.splitlines() if line.strip())
+    return f"weft: {level.lower()} from {origin}: {folded}"
+
+
+def write_warning(line: str) -> None:
+    """Write ``line`` to standard error, unless the calling thread's command wrote it
+    already or standard error is closed.
+    """
+    written = COMMAND_THREADS[threading.get_ident()]
+    if line in written or sys.stderr is None:
+        return
+    written.add(line)
+    try:
+        sys.stderr.write(line + "\n")
+    except OSError:
+        pass
+
+
+def handle_as_line(logger: logging.Logger, record: logging.LogRecord) -> None:
+    """Stand in for :meth:`logging.Logger.callHandlers` while a command runs.
+
+    On a thread in :data:`COMMAND_THREADS`, no handler receives ``record``. A
+    record at WARNING or above, of a logger outside ``weft``, is written as
+    one :func:`warning_line` naming the logger. On any other thread the
+    replaced method handles the record.
+    """
+    if threading.get_ident() not in COMMAND_THREADS:
+        REPLACED["callHandlers"](logger, record)
+        return
+    if record.levelno < logging.WARNING or record.name.split(".")[0] == "weft":
+        return
+    try:
+        message = record.getMessage()
+    except Exception:
+        message = str(record.msg)
+    write_warning(warning_line(record.levelname, record.name, message))
+
+
+@contextmanager
+def records_as_lines(command: str) -> Iterator[None]:
+    """Write each log record of the calling thread at WARNING or above as one line on
+    standard error while ``command`` runs, unless it is ``mcp``, whose process is the
+    service the records are logged for.
+
+    A record becomes ``weft: LEVEL from LOGGER: MESSAGE``, without its traceback
+    (:func:`handle_as_line`), and a command writes the same line once. No log
+    handler receives a record of the calling thread, and records below WARNING and
+    the records of Weft's own loggers are dropped. Other threads' records are
+    handled as before, and Python warnings are left to :mod:`warnings`. On exit,
+    :meth:`logging.Logger.callHandlers` is restored once no other thread is inside
+    this context, unless something else replaced it in the meantime. No logger,
+    handler, level, filter, or :func:`logging.disable` threshold is changed.
+    """
+    if command == "mcp":
+        yield
+        return
+    thread = threading.get_ident()
+    with REPLACING:
+        entered = thread not in COMMAND_THREADS
+        if not COMMAND_THREADS:
+            REPLACED["callHandlers"] = logging.Logger.callHandlers
+            setattr(logging.Logger, "callHandlers", handle_as_line)
+        if entered:
+            COMMAND_THREADS[thread] = set()
     try:
         yield
     finally:
-        logging.disable(disabled)
+        with REPLACING:
+            if entered:
+                del COMMAND_THREADS[thread]
+            if not COMMAND_THREADS:
+                if logging.Logger.callHandlers is handle_as_line:
+                    setattr(logging.Logger, "callHandlers", REPLACED["callHandlers"])
 
 
 def written(output: str) -> bool:
@@ -905,9 +975,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         cannot be written to standard output, its status in :data:`FAILURE`,
         or 1. The error is written to standard error, one line per problem,
         except that a reader closing standard output is not reported. While a
-        subcommand other than ``mcp`` runs, no logger's record is handled
-        (:func:`unlogged`), so standard error holds those lines, the lines
-        the subcommand writes itself, and no traceback.
+        subcommand other than ``mcp`` runs, each log record of its thread at
+        WARNING or above is one line (:func:`records_as_lines`), so standard
+        error holds those lines, the lines the subcommand writes itself, and
+        no traceback.
 
     Raises:
         Exception: With ``--traceback``, the exception that stops the
@@ -919,7 +990,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ran = COMMANDS[arguments.command](arguments)
     else:
         try:
-            with unlogged(arguments.command):
+            with records_as_lines(arguments.command):
                 ran = COMMANDS[arguments.command](arguments)
         except Exception as error:
             for problem in problems_of(error):
