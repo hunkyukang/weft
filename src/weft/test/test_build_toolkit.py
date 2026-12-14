@@ -654,6 +654,14 @@ def test_each_recorded_license_text_carries_its_license(build_toolkit, tmp_path,
     assert carried(build_toolkit, tmp_path, CANONICAL[name]) == expected
 
 
+@pytest.mark.parametrize("name", sorted(CANONICAL))
+def test_a_license_text_reads_alike_with_either_line_ending(build_toolkit, tmp_path, name):
+    lf = CANONICAL[name].replace(b"\r\n", b"\n")
+    crlf = lf.replace(b"\n", b"\r\n")
+    assert build_toolkit.words(lf.decode()) == build_toolkit.words(crlf.decode())
+    assert carried(build_toolkit, tmp_path, crlf) == carried(build_toolkit, tmp_path, lf)
+
+
 @pytest.mark.parametrize("name", sorted(PERMITTED_TEXTS))
 @pytest.mark.parametrize("prefix", [b"", b"// ", b" * ", b"# ", b"    "])
 def test_a_license_text_carries_its_license_with_comment_prefixes_and_rewrapped(
