@@ -4,7 +4,7 @@ The requirement `REQ-1` names the test `test:tests/test_control.py::test_hold`, 
 
 ## A test inventory
 
-The package registers a pytest plugin. A test names the requirements it validates, by declared short name, with the `requirement` marker, which the plugin registers:
+The package registers a pytest plugin. pytest is not a dependency of `mdd-weft`, so it is installed in the project's environment (`pip install pytest`) before the commands of this page run. A test names the requirements it validates, by declared short name, with the `requirement` marker, which the plugin registers:
 
 ```{literalinclude} example/5-tests/tests/test_control.py
 :language: python
