@@ -3,35 +3,20 @@
 A page is a list of :class:`Markup` lines, and :func:`page` refuses any other
 string. A ``Markup`` is made only here: by :func:`text`, which writes a value
 so that no Markdown parser reads markup in it, and by the functions that place
-such text in a template the caller writes as a literal. A value is therefore
-escaped once, wherever it is written, and a writer that interpolates a value
-without :func:`text` fails when its page is assembled.
-
-:func:`text` does not track what a parser would do with a value. It writes a
-value on one line, and writes each character CommonMark or MyST can read as
-markup as a numeric character reference, which neither reads as markup in any
-position outside a code span or a code block. No value is written inside a code
-span. :func:`fenced` writes a code block whose fence is longer than any run of
-backticks in its content, so the content cannot close it.
+such text in a template the caller writes as a literal. A writer that
+interpolates a value without :func:`text` fails when its page is assembled.
 """
 
 from __future__ import annotations
 
 import re
+import string
 from collections.abc import Iterable
 from urllib.parse import quote
 
 ACTIVE = "&<>`~|\\{}*[]#$"
-"""The ASCII characters written as a numeric character reference wherever they stand.
-
-Each opens or closes a construct in the middle of a line: an entity, an HTML
-element or an autolink, a code span, a tilde fence or a strikethrough, a table
-cell, a backslash escape, a MyST role or substitution, an emphasis, a link, a
-heading's closing sequence, or dollar math. The other ASCII punctuation
-characters are markup only at the start of a line or after one of these, and
-:func:`text` writes the first character of a value as a reference when it is
-punctuation.
-"""
+"""The ASCII characters :func:`text` writes as a numeric character reference wherever
+they stand."""
 
 ORDERED_LIST_MARKER = re.compile(r"(\d{1,9})([.)])")
 BACKTICKS = re.compile(r"`+")
@@ -73,7 +58,7 @@ def text(value: object) -> Markup:
             plain[index - 1 : index].isalnum() and plain[index + 1 : index + 2].isalnum()
         ):
             written.append(reference(character))
-        elif index == 0 and character.isascii() and not character.isalnum():
+        elif index == 0 and character in string.punctuation:
             written.append(reference(character))
         else:
             written.append(character)

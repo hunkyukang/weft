@@ -373,6 +373,13 @@ def literal(node, module):
 @pytest.mark.parametrize("module", WRITERS, ids=lambda module: module.__name__)
 def test_a_writer_makes_markdown_only_by_the_functions_that_escape_a_value(module):
     assert not calls(module, "Markup")
+    assert not calls(module, "type")
+    assert not any(
+        alias.asname
+        for node in ast.walk(tree(module))
+        if isinstance(node, ast.ImportFrom) and node.module == "weft.markdown"
+        for alias in node.names
+    )
     assert "trusted" not in imported(module)
     assert "markdown" not in imported(module)
     assert not any(
