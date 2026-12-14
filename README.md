@@ -33,7 +33,7 @@ Git is the record. Every core feature works on a git checkout without a server, 
 
 ## Requirements
 
-The package does not ship the SysML v2 standard library. `weft library install` fetches it with git, once per pinned library commit, into a per-user directory, and `weft sync issues` reads GitHub's REST API. These two are the commands that make network requests. Every other command, `weft report`, `weft init`, `weft library path`, and the tools of `weft mcp` (`check` and `validate` among them), runs without network access once the library is installed. A command that needs the library and finds none exits with an error that names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`, and does not fetch it.
+The package does not ship the SysML v2 standard library. `weft library install` fetches it with git into a per-user directory, and a person runs it once for each pinned library commit (every run makes a request), and `weft sync issues` reads GitHub's REST API. These two are the commands that make network requests. Every other command, `weft report`, `weft init`, `weft library path`, and the tools of `weft mcp` (`check` and `validate` among them), runs without network access once the library is installed. A command that needs the library, when no directory is given and none is installed, exits with an error that names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`, and does not fetch it. When `--library` or `WEFT_SYSML_LIBRARY` names a path that is not a directory, the error names that path.
 
 ## Starting a project
 
