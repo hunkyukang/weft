@@ -7,8 +7,9 @@ traceability matrix, the component sections, and the gap analysis of one
 ref, and with ``--compare`` what differs from another ref, as Markdown or
 JSON. ``weft mcp`` serves the capture tools, ``validate``, and the serve tools of
 the MCP service on a project's checkout over standard input and output (decision
-0017); it needs the extra ``weft[mcp]``. ``weft check`` and ``weft validate``
-run the service's ``check`` and ``validate`` without the MCP Python SDK.
+0017); it needs the extra ``weft[mcp]`` and makes no network request.
+``weft check`` and ``weft validate`` run the service's ``check`` and
+``validate`` without the MCP Python SDK.
 ``weft init`` writes a project's first ``weft.toml``, and ``weft library`` finds
 and installs the standard library (decision 0021). ``weft sync issues`` reads the
 state of the project's issues from GitHub and writes it as a snapshot file into
