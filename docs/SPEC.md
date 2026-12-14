@@ -620,6 +620,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_cli.py::test_validate_fails_on_a_violation_and_groups_the_results_by_severity
   - verifiedBy: src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json
   - verifiedBy: src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit
+  - verifiedBy: src/weft/test/test_cli.py::test_validate_counts_the_rules_of_the_shapes_it_does_not_run
   - verifiedBy: src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk
   - verifiedBy: src/weft/test/test_cli.py::test_a_command_without_the_bindings_writes_one_line_and_no_traceback
   - verifiedBy: src/weft/test/test_cli.py::test_an_exception_main_does_not_name_writes_one_line_and_no_traceback

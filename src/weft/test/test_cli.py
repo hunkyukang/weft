@@ -356,6 +356,19 @@ ex:RationaleShape a sh:NodeShape ;
         sh:message "A requirement is not named rationale." ;
     ] .
 """
+RULE_POLICY = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+
+ex:MarkedShape a sh:NodeShape ;
+    sh:targetClass sysml:RequirementUsage ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate ex:marked ;
+        sh:object true ;
+    ] .
+"""
 BLOCKED_SDK = """
 import sys
 
@@ -530,9 +543,36 @@ def test_validate_writes_the_tools_output_as_json(configured, library, capsys):
     with_policy(configured)
     assert main(["validate", "--json"]) == 1
     written = json.loads(capsys.readouterr().out)
+    assert written.pop("rules_not_run") == {"count": 0, "shapes": []}
     assert written == validate(served(configured, library))
     assert written["passed"] is False
     assert [result["severity"] for result in written["results"]][0] == "Violation"
+
+
+def test_validate_counts_the_rules_of_the_shapes_it_does_not_run(configured, capsys):
+    with_policy(configured)
+    (configured / "policy" / "rules.ttl").write_text(RULE_POLICY, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["validate"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[1] == (
+        "SHACL rules not run: 1 sh:rule value, "
+        "declared by https://example.org/weft/cli-test/policy#MarkedShape"
+    )
+    assert captured.err == ""
+    assert main(["validate", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["rules_not_run"] == {
+        "count": 1,
+        "shapes": ["https://example.org/weft/cli-test/policy#MarkedShape"],
+    }
+
+
+def test_validate_writes_no_rules_line_for_shapes_without_a_rule(configured, capsys):
+    with_policy(configured)
+    assert main(["validate"]) == 1
+    assert not any(
+        line.startswith("SHACL rules not run") for line in capsys.readouterr().out.splitlines()
+    )
 
 
 def test_validate_reads_a_recorded_ref_at_its_commit(configured, capsys):

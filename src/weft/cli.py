@@ -562,6 +562,8 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     ``weft.service.element_label`` gives, its message, and its shape when the
     shape has an IRI. The Info results follow as holonic words them. When a
     typed node is the target of no shape, a last line counts those nodes.
+    When the shapes hold an ``sh:rule`` value, the second line counts those
+    values, none of which ran, and names the shapes that declare them.
     """
     from weft.service import SEVERITIES, WORKING_TREE, element_label
 
@@ -571,6 +573,11 @@ def render_validation(validated: Validation, ref: str | None) -> str:
         f"{subject}: {'passed' if output['passed'] else 'failed'} "
         f"(health {output['health']}, conforms {str(output['conforms']).lower()})"
     ]
+    rules = validated.rules_not_run
+    if rules["count"]:
+        declared = f", declared by {', '.join(rules['shapes'])}" if rules["shapes"] else ""
+        values = "value" if rules["count"] == 1 else "values"
+        lines.append(f"SHACL rules not run: {rules['count']} sh:rule {values}{declared}")
     for severity in SEVERITIES:
         results = [result for result in output["results"] if result["severity"] == severity]
         if results:
@@ -600,7 +607,8 @@ def run_validate(arguments: argparse.Namespace) -> Outcome:
 
     The validation is the one the MCP service's ``validate`` tool runs
     (``weft.service.validation``). The status is 0 when it passes and 1 when
-    a result or the untargeted nodes are at Violation.
+    a result or the untargeted nodes are at Violation. The JSON is the tool's
+    output with the key ``rules_not_run`` added.
 
     Raises:
         CommandError: As :func:`served_project` states.
@@ -614,7 +622,8 @@ def run_validate(arguments: argparse.Namespace) -> Outcome:
     validated = validation(served_project(arguments), arguments.ref)
     status = 0 if validated.output["passed"] else FOUND
     if arguments.json:
-        return Outcome(json.dumps(validated.output, indent=2), status)
+        written = {**validated.output, "rules_not_run": validated.rules_not_run}
+        return Outcome(json.dumps(written, indent=2), status)
     note_untracked(validated.output["untracked"])
     return Outcome(render_validation(validated, arguments.ref), status)
 

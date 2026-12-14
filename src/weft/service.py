@@ -292,6 +292,15 @@ class Untargeted(TypedDict):
     severity: UntargetedSeverity
 
 
+class RulesNotRun(TypedDict):
+    """The ``sh:rule`` values of the shapes a validation applied, none of which it runs."""
+
+    count: int
+    """The number of distinct ``sh:rule`` values."""
+    shapes: list[str]
+    """The IRIs of the shapes that declare them, in order."""
+
+
 class ValidationOutput(TypedDict):
     """The output of ``validate``."""
 
@@ -1273,16 +1282,32 @@ def severity_order(result: ShapeResult) -> tuple[int, str, str, str, str, str]:
 
 
 class Validation(NamedTuple):
-    """What ``validate`` returns, and the graph it validated."""
+    """What ``validate`` returns, the graph it validated, and the rules it did not run."""
 
     output: ValidationOutput
     """The output of ``validate``."""
     normative: Graph
     """The normative graph of the version holon the shapes ran over."""
+    rules_not_run: RulesNotRun
+    """The ``sh:rule`` values of the shapes, which holonic's membrane validation
+    does not run, as :func:`rules_not_run` gives them."""
+
+
+def rules_not_run(shapes: Graph) -> RulesNotRun:
+    """Return the number of distinct ``sh:rule`` values of ``shapes``, and the shapes
+    that declare them: each by its IRI, a blank node by the IRI :func:`owning_shape`
+    gives, and a blank node it gives none for left out.
+    """
+    declaring = {owning_shape(shapes, str(shape)) for shape in shapes.subjects(SH.rule, None)}
+    return {
+        "count": len(set(shapes.objects(None, SH.rule))),
+        "shapes": sorted(shape for shape in declaring if shape is not None),
+    }
 
 
 def validation(project: Project, ref: str | None = None) -> Validation:
-    """Return the output of :func:`validate` with the normative graph it validated.
+    """Return the output of :func:`validate` with the normative graph it validated and
+    the ``sh:rule`` values of the shapes it applied.
 
     The arguments and the errors are those of :func:`validate`.
     """
@@ -1360,7 +1385,7 @@ def validation(project: Project, ref: str | None = None) -> Validation:
         },
         "untracked": untracked,
     }
-    return Validation(output, normative)
+    return Validation(output, normative, rules_not_run(shapes))
 
 
 def validate(project: Project, ref: str | None = None) -> ValidationOutput:
