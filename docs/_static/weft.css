@@ -25,7 +25,7 @@
 }
 
 .rst-content table.docutils td {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   min-width: 5.5em;
 }
 

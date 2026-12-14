@@ -35,7 +35,7 @@ QUOTED = r"'(?:\\.|[^'\\\n])*'"
 
 
 class SysMLLexer(RegexLexer):
-    """Lex SysML v2 textual notation; every character of the input is emitted in some token."""
+    """Lex SysML v2 textual notation; no character of the text Pygments passes in is dropped."""
 
     name = "SysML"
     aliases = ["sysml"]
@@ -45,10 +45,10 @@ class SysMLLexer(RegexLexer):
     tokens = {
         "root": [
             (r"\s+", Whitespace),
-            (r"(\bdoc\b)(\s*)(/\*.*?\*/)", bygroups(Keyword, Whitespace, String.Doc)),
-            (r"//\*.*?\*/", Comment.Multiline),
+            (r"(\bdoc\b)(\s*)(/\*.*?(?:\*/|\Z))", bygroups(Keyword, Whitespace, String.Doc)),
+            (r"//\*.*?(?:\*/|\Z)", Comment.Multiline),
             (r"//[^\n]*", Comment.Single),
-            (r"/\*.*?\*/", Comment.Multiline),
+            (r"/\*.*?(?:\*/|\Z)", Comment.Multiline),
             (r'"(?:\\.|[^"\\\n])*"', String.Double),
             (rf"(<)({QUOTED}|{NAME})(>)", bygroups(Punctuation, Name.Label, Punctuation)),
             (QUOTED, Name),
