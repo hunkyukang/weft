@@ -135,6 +135,16 @@ package Chained {
 }
 """
 
+ENUMERATED = """
+package Enumerated {
+    private import WeftProfile::*;
+    enum def Mode { enum on; }
+    enum mode : Mode;
+    requirement <'E-1'> usage { @Implementation { constrains = mode; } }
+    requirement <'E-2'> literal { @Implementation { constrains = Mode::on; } }
+}
+"""
+
 OWN_KIND = """
 package Concepts {
     DECLARATION
@@ -312,6 +322,22 @@ def test_the_shape_reports_malformed_values_and_requires_neither_feature(library
     _, built, _ = derived(tmp_path, library, BUILT)
     _, built_report = shape_validation(built)
     assert not {message for _, _, message in results(built_report)} & implementation_messages
+
+
+def test_an_enumeration_usage_is_constrained_and_an_enumeration_literal_is_reported(
+    library, tmp_path
+):
+    assert check([profile.source(), ("enumerated.sysml", ENUMERATED)], library) == []
+    elements, graph, configuration = derived(tmp_path, library, ENUMERATED)
+    iris = element_iris(elements, configuration)
+    _, report = shape_validation(graph)
+    implementation_results = {result for result in results(report) if "Implementation" in result[2]}
+    assert implementation_results == {
+        (SH.Violation, usage_iri(elements, iris, "E-2"), LITERAL_MESSAGE)
+    }
+    report_graph = project(graph, [], iris, BASE).report
+    mode = labeled(elements, iris, "Enumerated::mode")
+    assert (requirement("E-1"), mode) in set(report_graph.subject_objects(PROJECTION.constrains))
 
 
 def test_the_gap_analysis_tells_not_built_from_unsatisfied_from_untested(library, tmp_path):

@@ -223,7 +223,7 @@ wsh:ImplementationValueShape
                 ?constrains tk:name "constrains" ;
                     ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)* ?value .
                 ?value a sysml:FeatureReferenceExpression ;
-                    tk:referent/a sysml:EnumerationUsage .
+                    tk:referent/tk:owningNamespace/a sysml:EnumerationDefinition .
                 FILTER NOT EXISTS {
                     ?chain a sysml:FeatureChainExpression ;
                         tk:input/^tk:featureWithValue/tk:value ?value .
