@@ -3,6 +3,7 @@
 - Status: proposed 2026-12-15, with every numbered choice under Decisions for the maintainer at its default (for [zwelz3/weft#163](https://github.com/zwelz3/weft/issues/163))
 - Date: 2026-12-15
 - Precedent: the maintainer's choices of 2026-12-14 on #163, which move the implementation status of a requirement and "requirement constrains a component" into the profile, and defer or keep per project the other eight concepts the issue lists
+- Extends: [0016](0016-report-projection-graph.md), by three terms of the report graph and two gap kinds of the report; the decision text of 0016 does not change
 
 ## Context
 
@@ -67,19 +68,29 @@ A requirement is built when its statuses include `implemented` or `verified`, an
 
 | Kind | Entries |
 |---|---|
-| `not-built` | Each requirement that is not built, once for each usage it constrains (`SYS-003 constrains PlantRequirements::pump1`), or once alone when it constrains none |
+| `not-built` ("Requirements not built, by constrained usage") | Each requirement that is not built, once for each usage it constrains (`SYS-003 constrains PlantRequirements::pump1`), or once alone when it constrains none; the count is the number of entries |
 | `unsatisfied` | As before, except a requirement that is not built |
 | `built-untested` | Each requirement that is built and has no test in its Tests column |
 
-A stereotyped component that a requirement constrains is not listed under `unconcerned-component`. For a ref paired with an issue snapshot, an entry of either new kind counts as a gap for `closed-issues`, as an entry of the seven kinds of every ref does. The two new kinds are listed after the seven kinds of every ref, and only for a ref whose model states a status or a constrained usage of some requirement. A requirement with neither a status nor a constrained usage is reported as before, so the report of a model that does not use the metadata is the same, in Markdown and in JSON.
+A stereotyped component that a requirement constrains is not listed under `unconcerned-component`. For a ref paired with an issue snapshot, an entry of either new kind counts as a gap for `closed-issues`, as an entry of the seven kinds of every ref does. The two new kinds are listed after the seven kinds of every ref, and only for a ref whose model states a status or a constrained usage of some requirement. A requirement with neither a status nor a constrained usage is reported as before, so the report of a model that does not use the metadata, and that declares no member named `ImplementationKind` or `Implementation` (The names of the terms), is the same, in Markdown and in JSON.
+
+This narrows R8.2 of [docs/SPEC.md](../SPEC.md), whose gap analysis lists the requirements with no satisfying element. A requirement that is not built and has no satisfy claim is listed under `not-built` and not under `unsatisfied`. R8.2's text does not change; R4.8 states the narrowing (Decisions for the maintainer, item 13).
+
+### The names of the terms
+
+The profile's new names, `ImplementationKind` and `Implementation`, reach every package that imports `WeftProfile::*`. A model that declares its own member of either name, and imports both the package that declares it and `WeftProfile::*` by wildcard, no longer resolves: at sysml-toolkit's pinned commit, each unqualified use of the name fails the check with `ambiguous reference ... resolves to multiple memberships`, and `weft check` and `weft report` fail with it. The model resolves again once it removes its own declaration and uses the profile's, or qualifies each use with its own package's name. `src/weft/test/test_implementation.py` asserts both outcomes.
+
+The model of Weft and the model of holonic each declare `ImplementationKind` in `SpecificationConcepts`, which their requirement packages import by wildcard beside `WeftProfile::*`. The merge order is therefore: zwelz3/weft#165, which adds the model of Weft, merges first; the pull request of this record then carries that model's adoption, which deletes its `ImplementationKind` and writes `@Implementation`; the model of holonic adopts in a pull request on zwelz3/holonic, made when holonic moves to a Weft release that holds this record.
 
 ### The shape
 
-`wsh:ImplementationValueShape`, at Violation severity, targets each `Implementation` metadata usage. It reports a `status` value that is not a reference to an `ImplementationKind` literal, more than one `status` value, and a `constrains` value that is neither a feature reference nor a feature chain. `null` and `()` give no value. The shape requires neither feature, so a requirement with no `Implementation` metadata, and one whose metadata gives only one of the two features, conforms.
+`wsh:ImplementationValueShape`, at Violation severity, targets each `Implementation` metadata usage. It reports a `status` value that is not a reference to an `ImplementationKind` literal, such as `implemented + 1`, more than one `status` value across the `Implementation` usages of one requirement, a `constrains` value that is neither a feature reference nor a feature chain, a `constrains` value whose element is not a usage the derived graph holds, such as `Base::things`, and a `constrains` value that names an enumeration literal. `null` and `()` give no value. The shape requires neither feature, so a requirement with no `Implementation` metadata, and one whose metadata gives only one of the two features, conforms. Every value it accepts is written in textual notation (AGENTS.md rule 7).
+
+`wsh:ImplementationDefinitionValueShape`, at Warning severity, targets each metadata definition that specializes `Implementation` and reports one that binds a `status` or `constrains` value, which the report graph does not read (item 10).
 
 ### The graph contract
 
-The contract adds the three terms above and the four individuals, and the profile's two new definitions and their features join the profile's elements in the normative graph of every project that derives with the profile. The increment is not additive under decision 0020, for the reason Decisions for the maintainer, item 11, states, and the contract's version moves from 0.14.0 to 0.15.0.
+The contract adds the three terms above and the four individuals, and the profile's two new definitions and their features join the profile's elements in the normative graph of every project that derives with the profile. The increment is not additive under decision 0020, for the reason Decisions for the maintainer, item 11, states, and the contract's version moves from 0.14.0 to 0.15.0. The two new names can also stop a model from resolving (The names of the terms).
 
 ## Decisions for the maintainer
 
@@ -94,8 +105,12 @@ Each item is the default this record takes.
 7. `constrains` and `satisfy`. Default: `constrains` generates no claim, and a requirement that is not built keeps any claim its author writes. Alternative: a gap kind for a requirement that is not built and has a satisfy claim, which this record does not add.
 8. The gap kinds. Default: `not-built` with one entry per constrained usage, `unsatisfied` without the requirements that are not built, `built-untested`, and `unconcerned-component` without the components a requirement constrains, the two new kinds listed only for a ref whose model uses the metadata. Alternative: a requirement that is not built also leaves `unverified` and `untested`, which changes two more kinds for every model that states a status.
 9. The shape's severity. Default: Violation, because the report drops a malformed value without a finding. Alternative: Warning.
-10. Values bound in a definition. Default: the query and the shape read the values the metadata usage gives, and not a value that a specialization of `Implementation` binds. Alternative: the rule decision 0013 states for `TraceLinks` and `wsh:ComponentBearerShape` reads for `bearer`, under which the most specific definition that binds a value gives it.
+10. Values bound in a definition. Default: the query and `wsh:ImplementationValueShape` read the values the metadata usage gives, and not a value that a specialization of `Implementation` binds, and `wsh:ImplementationDefinitionValueShape` warns of a specialization that binds one. Alternative: the rule decision 0013 states for `TraceLinks` and `wsh:ComponentBearerShape` reads for `bearer`, under which the most specific definition that binds a value gives it.
 11. The kind of contract increment. Default: not additive, 0.15.0. No IRI pattern, triple pattern, or existing term changes, and every new triple about a model's own elements uses a new term. The profile's package node, which every normative graph derived with the profile holds, gains ten triples under existing terms (`tk:member`, `tk:membership`, `tk:ownedElement`, `tk:ownedMember`, `tk:ownedMembership`), and its `ownedRelationship` list gains two cells, so the former last cell's `rdf:rest` no longer is `rdf:nil`. Decision 0020's definition of additive requires each new triple to use a new term or to have a new node as its subject, which those triples do not. Alternative: 0.14.1, reading a change to the profile's own elements as outside that definition.
+12. The names of the terms. Default: `ImplementationKind` and `Implementation`, the names both known models give the concept, which a model that declares either name itself must remove or qualify (The names of the terms). Alternative: names that cannot collide with a model's own, which leaves two spellings of one concept.
+13. R8.2. Default: R8.2's text stays, and R4.8 states that it narrows R8.2, so that a requirement that is not built and has no satisfying element is listed under `not-built` and not under `unsatisfied`. Alternative: amend R8.2's own text.
+14. The count of `not-built`. Default: the heading "Requirements not built, by constrained usage" states that the count is of entries, one for each constrained usage. Alternative: count the requirements, which leaves the count different from the number of entries the row lists.
+15. What the shape checks of a `constrains` value. Default: that its element is a usage the derived graph holds and not an enumeration literal, so a usage of the standard library, which the derived graph does not hold, is reported. Alternative: only the form of the value, which leaves `constrains = Base::things` and `constrains = ImplementationKind::implemented` unreported.
 
 ## Consequences
 
@@ -103,7 +118,7 @@ A project states the implementation status of each requirement and the usages it
 
 The profile corpus (`models/profile-corpus/requirements.sysml`) uses every status, a constrained usage, and a constrained feature chain, and `src/weft/test/test_implementation.py` asserts it (AGENTS.md rule 8).
 
-A model that does not use the metadata derives the same projection and report graph, and its report is unchanged in Markdown and in JSON. Its normative graph gains the profile's new elements.
+A model that does not use the metadata derives the same projection and report graph, and its report is unchanged in Markdown and in JSON, unless it declares a member named `ImplementationKind` or `Implementation` and imports `WeftProfile::*`, in which case it does not resolve until it removes or qualifies that declaration. Its normative graph gains the profile's new elements.
 
 A feature chain names the feature at its end as the chain's last type declares it, so `pump2.outlet` and `pump1.outlet` constrain one element, `Plant::Pump::outlet`, as two `satisfy` claims through them name one satisfying element.
 
