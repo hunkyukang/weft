@@ -15,7 +15,7 @@ Four facts about sysml-toolkit at the commit decision 0002 pins bear on the text
 - A metadata definition that restricts `annotatedElement` to a metaclass is enforced (`validateMetadataFeatureAnnotatedElement`). `SysML::RequirementUsage` admits a concern usage, which specializes it, and refuses a requirement definition.
 - A metadata value is not checked against the feature's type. `status = "implemented"` and `constrains = "pump"` pass the check.
 - A metadata value that references a feature a definition owns, such as `Skid::chassis`, is refused (`validateMetadataFeatureBody`, and `validateConnectorTypeFeaturing` for a single value). A package-level usage and a feature chain that starts at one, such as `pump2.outlet`, pass.
-- The `targetFeature` of a feature chain such as `pump2.outlet` is the feature the chain ends at as its type declares it, `Plant::Pump::outlet`. A `satisfy ... by pump2.outlet` gives the same element as its `satisfyingFeature`.
+- The `targetFeature` of a feature chain such as `pump2.outlet` is the feature the chain ends at as its type declares it, `Plant::Pump::outlet`. In a chain of three or more steps, such as `distribution.dataset.scope`, the `targetFeature` is an anonymous feature that chains the steps after the first, and its `featureTarget` is the feature the chain ends at. A `satisfy ... by pump2.outlet` gives the same element as its `satisfyingFeature`.
 
 ## Decision
 
@@ -55,7 +55,7 @@ The report graph (decision 0016) gains the terms below, derived from the normati
 |---|---|---|---|---|
 | `proj:implementationStatus` | Object property | None declared | `proj:ImplementationStatus` | Each `status` value that references a literal of `WeftProfile::ImplementationKind` |
 | `proj:ImplementationStatus` | Class | | | `owl:oneOf` `proj:notStarted`, `proj:inProgress`, `proj:implemented`, `proj:verified`, one individual per literal |
-| `proj:constrains` | Object property | None declared | None declared | Each `constrains` value: the referent of a feature reference, or the `targetFeature` of a feature chain |
+| `proj:constrains` | Object property | None declared | None declared | Each `constrains` value: the referent of a feature reference, or the `featureTarget` of a feature chain's `targetFeature` |
 
 `proj:` is `https://example.org/weft/projection-vocab#`. No domain is declared, because the requirement need not have a declared short name. `proj:constrains` declares no range, because SysML lets a requirement constrain a usage of any kind and the model of holonic constrains a port usage. `labels.rq` labels each usage `proj:constrains` names. Both properties are object properties, and neither is emitted with a literal (AGENTS.md rule 5).
 

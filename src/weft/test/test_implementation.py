@@ -40,7 +40,8 @@ STATUSES = {
 BUILT = """
 package Built {
     private import WeftProfile::*;
-    part def Pump { port outlet; }
+    part def Housing { port vent; }
+    part def Pump { port outlet; part housing : Housing; }
     part def <'C-1'> Controller { @Component { bearer = information; } }
     part pump : Pump;
     part <'C-2'> controller : Controller;
@@ -51,7 +52,7 @@ package Built {
     requirement <'I-2'> inProgress {
         @Implementation {
             status = ImplementationKind::'in-progress';
-            constrains = (pump, pump.outlet);
+            constrains = (pump, pump.outlet, pump.housing.vent);
         }
     }
     requirement <'I-3'> implementedUnsatisfied {
@@ -175,14 +176,17 @@ def test_the_report_graph_states_each_status_and_each_constrained_usage(library,
     }
     pump = labeled(elements, iris, "Built::pump")
     outlet = labeled(elements, iris, "Built::Pump::outlet")
+    vent = labeled(elements, iris, "Built::Housing::vent")
     controller = labeled(elements, iris, "Built::controller")
     assert set(report_graph.subject_objects(PROJECTION.constrains)) == {
         (requirement("I-1"), controller),
         (requirement("I-2"), pump),
         (requirement("I-2"), outlet),
+        (requirement("I-2"), vent),
         (requirement("I-4"), pump),
     }
     assert report_graph.value(outlet, PROJECTION.qualifiedName) == Literal("Built::Pump::outlet")
+    assert report_graph.value(vent, PROJECTION.qualifiedName) == Literal("Built::Housing::vent")
 
 
 def test_the_terms_state_no_satisfy_claim(library, tmp_path):
@@ -222,6 +226,7 @@ def test_the_gap_analysis_tells_not_built_from_unsatisfied_from_untested(library
     analysis = analyze(projection.graph + projection.report)
     assert gap_entries(analysis, "not-built") == {
         ("I-1", "C-2"),
+        ("I-2", "Built::Housing::vent"),
         ("I-2", "Built::Pump::outlet"),
         ("I-2", "Built::pump"),
         ("I-6", None),
@@ -232,6 +237,7 @@ def test_the_gap_analysis_tells_not_built_from_unsatisfied_from_untested(library
     rows = {row.requirement.label: row for row in analysis.rows}
     assert rows["I-2"].status == ("in-progress",)
     assert [element.label for element in rows["I-2"].constrains] == [
+        "Built::Housing::vent",
         "Built::Pump::outlet",
         "Built::pump",
     ]
@@ -239,7 +245,7 @@ def test_the_gap_analysis_tells_not_built_from_unsatisfied_from_untested(library
     (controller,) = [item for item in analysis.components if item.component.label == "C-2"]
     assert [requirement.label for requirement in controller.constrained_by] == ["I-1"]
     rendered = render_report(Report("refs/heads/main", "0" * 40, (), *analysis))
-    assert "| Requirements not built | 4 | I-1 constrains C-2<br>" in rendered
+    assert "| Requirements not built | 5 | I-1 constrains C-2<br>" in rendered
     assert "| Built requirements with no traced test | 2 | I-3<br>I-4 |" in rendered
 
 

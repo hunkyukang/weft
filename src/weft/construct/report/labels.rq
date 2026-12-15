@@ -37,7 +37,7 @@ WHERE {
     }
     { ?expression a sysml:FeatureReferenceExpression ; tk:referent ?element . }
     UNION
-    { ?expression a sysml:FeatureChainExpression ; tk:targetFeature ?element . }
+    { ?expression a sysml:FeatureChainExpression ; tk:targetFeature/tk:featureTarget ?element . }
   }
   OPTIONAL { ?element tk:declaredShortName ?shortName }
   OPTIONAL { ?element tk:qualifiedName ?qualifiedName }
