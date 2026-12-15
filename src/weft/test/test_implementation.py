@@ -116,6 +116,7 @@ package Malformed {
     requirement <'M-7'> twoUsages {
         @Implementation { status = ImplementationKind::implemented; }
         @Implementation { status = ImplementationKind::verified; }
+        @Implementation { constrains = pump; }
     }
     requirement <'M-8'> libraryFeature { @Implementation { constrains = Base::things; } }
     requirement <'M-9'> literal {
@@ -304,9 +305,18 @@ def test_the_shape_reports_malformed_values_and_requires_neither_feature(library
         usage_iri(elements, iris, "M-1"),
         usage_iri(elements, iris, "M-6"),
     }
+    statuses = {
+        usage
+        for usage in usage_iris(elements, iris, "M-7")
+        if any(
+            graph.value(feature, TOOLKIT_PROPERTY.name) == Literal("status")
+            for feature in graph.objects(URIRef(usage), TOOLKIT_PROPERTY.ownedFeature)
+        )
+    }
+    assert len(statuses) == 2
     assert foci(report, SH.Violation, STATUSES_MESSAGE) == {
         usage_iri(elements, iris, "M-2"),
-        *usage_iris(elements, iris, "M-7"),
+        *statuses,
     }
     assert foci(report, SH.Violation, CONSTRAINS_MESSAGE) == {usage_iri(elements, iris, "M-3")}
     assert foci(report, SH.Violation, NOT_A_USAGE_MESSAGE) == {usage_iri(elements, iris, "M-8")}
