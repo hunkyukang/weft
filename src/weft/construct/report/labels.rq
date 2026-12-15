@@ -24,6 +24,20 @@ WHERE {
         (^tk:superclassifier/tk:subclassifier)* ?definition .
     ?metadata tk:metadataDefinition ?definition ;
         tk:annotatedElement/(tk:client|tk:supplier) ?element .
+  } UNION {
+    ?implementation tk:qualifiedName "WeftProfile::Implementation" ;
+        (^tk:superclassifier/tk:subclassifier)* ?definition .
+    ?metadata tk:metadataDefinition ?definition ;
+        tk:ownedFeature ?constrains .
+    ?constrains tk:name "constrains" ;
+        ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)* ?expression .
+    FILTER NOT EXISTS {
+      ?chain a sysml:FeatureChainExpression ;
+          tk:input/^tk:featureWithValue/tk:value ?expression .
+    }
+    { ?expression a sysml:FeatureReferenceExpression ; tk:referent ?element . }
+    UNION
+    { ?expression a sysml:FeatureChainExpression ; tk:targetFeature ?element . }
   }
   OPTIONAL { ?element tk:declaredShortName ?shortName }
   OPTIONAL { ?element tk:qualifiedName ?qualifiedName }

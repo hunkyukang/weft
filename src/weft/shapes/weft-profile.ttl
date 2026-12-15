@@ -111,6 +111,79 @@ wsh:ComponentBearerShape
         """ ;
     ] .
 
+wsh:ImplementationValueShape
+    a sh:NodeShape ;
+    vs:term_status "draft" ;
+    rdfs:comment "Decision 0024: an Implementation metadata usage binds status to at most one reference to an ImplementationKind literal, and binds constrains to references to usages or feature chains, or to lists of them. A value given in the usage is read; a value a definition binds is not. The shape requires neither feature." ;
+    sh:severity sh:Violation ;
+    sh:target [
+        a sh:SPARQLTarget ;
+        sh:prefixes wsh: ;
+        sh:select """
+            SELECT ?this WHERE {
+                ?implementation tk:qualifiedName "WeftProfile::Implementation" ;
+                    (^tk:superclassifier/tk:subclassifier)* ?definition .
+                ?this a sysml:MetadataUsage ;
+                    tk:metadataDefinition ?definition .
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An Implementation status value is not a reference to an ImplementationKind literal." ;
+        sh:prefixes wsh: ;
+        sh:select """
+            SELECT DISTINCT $this WHERE {
+                $this tk:ownedFeature ?status .
+                ?status tk:name "status" ;
+                    ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)* ?value .
+                FILTER NOT EXISTS { ?value a sysml:NullExpression }
+                FILTER NOT EXISTS { ?value a sysml:OperatorExpression ; tk:operator "," }
+                FILTER NOT EXISTS {
+                    ?value a sysml:FeatureReferenceExpression ;
+                        tk:referent/tk:owningNamespace/tk:qualifiedName
+                            "WeftProfile::ImplementationKind" .
+                }
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An Implementation metadata usage gives more than one status value." ;
+        sh:prefixes wsh: ;
+        sh:select """
+            SELECT $this WHERE {
+                $this tk:ownedFeature ?status .
+                ?status tk:name "status" ;
+                    ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)* ?value .
+                FILTER NOT EXISTS { ?value a sysml:NullExpression }
+                FILTER NOT EXISTS { ?value a sysml:OperatorExpression ; tk:operator "," }
+            }
+            GROUP BY $this
+            HAVING (COUNT(DISTINCT ?value) > 1)
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An Implementation constrains value is not a reference to a usage or a feature chain." ;
+        sh:prefixes wsh: ;
+        sh:select """
+            SELECT DISTINCT $this WHERE {
+                $this tk:ownedFeature ?constrains .
+                ?constrains tk:name "constrains" ;
+                    ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)* ?value .
+                FILTER NOT EXISTS { ?value a sysml:NullExpression }
+                FILTER NOT EXISTS { ?value a sysml:OperatorExpression ; tk:operator "," }
+                FILTER NOT EXISTS { ?value a sysml:FeatureReferenceExpression }
+                FILTER NOT EXISTS { ?value a sysml:FeatureChainExpression }
+                FILTER NOT EXISTS {
+                    ?chain a sysml:FeatureChainExpression ;
+                        tk:input/^tk:featureWithValue/tk:value ?value .
+                }
+            }
+        """ ;
+    ] .
+
 wsh:StereotypedElementShortNameShape
     a sh:NodeShape ;
     vs:term_status "draft" ;

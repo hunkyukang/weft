@@ -145,6 +145,42 @@ proj:test
     rdfs:comment "VerificationCases::VerificationMethodKind::test." ;
     vs:term_status "draft" .
 
+proj:ImplementationStatus
+    a owl:Class ;
+    rdfs:isDefinedBy proj: ;
+    rdfs:label "implementation status" ;
+    rdfs:comment "A literal of the profile's WeftProfile::ImplementationKind, one individual per literal (decision 0024)." ;
+    owl:oneOf ( proj:notStarted proj:inProgress proj:implemented proj:verified ) ;
+    vs:term_status "draft" .
+
+proj:notStarted
+    a owl:NamedIndividual , proj:ImplementationStatus ;
+    rdfs:isDefinedBy proj: ;
+    rdfs:label "not started" ;
+    rdfs:comment "WeftProfile::ImplementationKind::'not-started'." ;
+    vs:term_status "draft" .
+
+proj:inProgress
+    a owl:NamedIndividual , proj:ImplementationStatus ;
+    rdfs:isDefinedBy proj: ;
+    rdfs:label "in progress" ;
+    rdfs:comment "WeftProfile::ImplementationKind::'in-progress'." ;
+    vs:term_status "draft" .
+
+proj:implemented
+    a owl:NamedIndividual , proj:ImplementationStatus ;
+    rdfs:isDefinedBy proj: ;
+    rdfs:label "implemented" ;
+    rdfs:comment "WeftProfile::ImplementationKind::implemented." ;
+    vs:term_status "draft" .
+
+proj:verified
+    a owl:NamedIndividual , proj:ImplementationStatus ;
+    rdfs:isDefinedBy proj: ;
+    rdfs:label "verified" ;
+    rdfs:comment "WeftProfile::ImplementationKind::verified." ;
+    vs:term_status "draft" .
+
 proj:qualifiedName
     a owl:DatatypeProperty ;
     rdfs:isDefinedBy proj: ;
@@ -176,6 +212,21 @@ proj:verificationMethod
     rdfs:label "verification method" ;
     rdfs:comment "A verification method the model states for the requirement or concern usage: in VerificationCases::VerificationMethod metadata on the usage, on its definition, on a verification case whose objective verifies it, on that objective, or on a usage of that case." ;
     rdfs:range proj:VerificationMethod ;
+    vs:term_status "draft" .
+
+proj:implementationStatus
+    a owl:ObjectProperty ;
+    rdfs:isDefinedBy proj: ;
+    rdfs:label "implementation status" ;
+    rdfs:comment "An implementation status the model states for the requirement or concern usage, in the status feature of WeftProfile::Implementation metadata on the usage (decision 0024). No domain is declared, because the usage need not have a declared short name." ;
+    rdfs:range proj:ImplementationStatus ;
+    vs:term_status "draft" .
+
+proj:constrains
+    a owl:ObjectProperty ;
+    rdfs:isDefinedBy proj: ;
+    rdfs:label "constrains" ;
+    rdfs:comment "A usage the requirement or concern usage constrains, named by a feature reference or the last feature of a feature chain in the constrains feature of WeftProfile::Implementation metadata on the requirement (decision 0024). It states no satisfy claim. No domain is declared, because the requirement need not have a declared short name, and no range, because the usage can be of any kind." ;
     vs:term_status "draft" .
 
 proj:subrequirementOf

@@ -974,6 +974,10 @@ def test_the_projection_uses_only_the_vocabularys_terms(projected_model):
     assert reported - {RDF.type} <= terms | LINK_PROPERTIES
     methods = set(derived.report.objects(None, PROJECTION.verificationMethod))
     assert methods <= set(projection.vocabulary().subjects(RDF.type, PROJECTION.VerificationMethod))
+    statuses = set(derived.report.objects(None, PROJECTION.implementationStatus))
+    assert statuses <= set(
+        projection.vocabulary().subjects(RDF.type, PROJECTION.ImplementationStatus)
+    )
 
 
 def test_the_models_use_every_projection_term(
@@ -984,10 +988,14 @@ def test_the_models_use_every_projection_term(
         graph += derived.graph
         graph += derived.report
     terms = projection.vocabulary()
+    enumerations = {
+        PROJECTION.VerificationMethod: PROJECTION.verificationMethod,
+        PROJECTION.ImplementationStatus: PROJECTION.implementationStatus,
+    }
     for term in terms.subjects(RDF.type, OWL.Class):
         individuals = set(terms.subjects(RDF.type, term))
         if individuals:
-            assert individuals == set(graph.objects(None, PROJECTION.verificationMethod)), term
+            assert individuals == set(graph.objects(None, enumerations[term])), term
         else:
             assert (None, RDF.type, term) in graph, term
     for kind in (OWL.ObjectProperty, OWL.DatatypeProperty):
@@ -1008,11 +1016,13 @@ def test_each_projection_term_but_the_short_name_is_constructed_by_one_query():
         str(path.relative_to(projection.CONSTRUCTS)): construct_template(path)
         for path in [*projection.construct_queries(), *projection.report_queries()]
     }
-    assert len(templates) == 4 + 11
+    assert len(templates) == 4 + 12
     terms = projection.vocabulary()
     enumerated = {
         PROJECTION.VerificationMethod,
         *terms.subjects(RDF.type, PROJECTION.VerificationMethod),
+        PROJECTION.ImplementationStatus,
+        *terms.subjects(RDF.type, PROJECTION.ImplementationStatus),
     }
     for term in terms.subjects(VOCABULARY_STATUS, None):
         name = str(term).removeprefix(str(PROJECTION))

@@ -26,22 +26,29 @@ package PlantRequirements {
 		requirement motorShare {
 			doc /* The motor's share of the mass budget is tracked separately. */
 		}
+		@Implementation { status = ImplementationKind::verified; }
 	}
 
 	requirement <'SYS-002'> motorMass : MassLimit {
 		doc /* The motor shall have a mass of no more than 25 kg. */
 		attribute :>> limit = 25 [kg];
 		@VerificationMethod { kind = VerificationMethodKind::analyze; }
+		@Implementation { status = ImplementationKind::implemented; }
 	}
 
 	requirement <'SYS-003'> transferRate {
 		doc /* The skid shall transfer fluid from the pump to the tank. */
 		@VerificationMethod { kind = VerificationMethodKind::demo; }
+		@Implementation {
+			status = ImplementationKind::'in-progress';
+			constrains = (pump1, pump2.outlet);
+		}
 	}
 
 	requirement <'SYS-004'> transferRateDetail {
 		doc /* The skid shall transfer at least 2 L/s. */
 		@VerificationMethod { kind = VerificationMethodKind::test; }
+		@Implementation { status = ImplementationKind::'not-started'; }
 	}
 
 	requirement <'SYS-005'> cabling {
