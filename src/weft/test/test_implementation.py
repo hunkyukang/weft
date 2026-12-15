@@ -26,9 +26,18 @@ from weft.vocabulary import PROJECTION, TOOLKIT_PROPERTY
 STATUS_MESSAGE = (
     "An Implementation status value is not a reference to an ImplementationKind literal."
 )
-STATUSES_MESSAGE = "An Implementation metadata usage gives more than one status value."
+STATUSES_MESSAGE = "The Implementation metadata of a requirement gives more than one status value."
 CONSTRAINS_MESSAGE = (
     "An Implementation constrains value is not a reference to a usage or a feature chain."
+)
+NOT_A_USAGE_MESSAGE = (
+    "An Implementation constrains value names an element that is not a usage "
+    "the derived graph holds."
+)
+LITERAL_MESSAGE = "An Implementation constrains value names an enumeration literal."
+DEFINITION_MESSAGE = (
+    "A specialization of Implementation binds a status or constrains value, "
+    "which the report does not read."
 )
 STATUSES = {
     "not-started": PROJECTION.notStarted,
@@ -101,6 +110,17 @@ package Malformed {
     requirement <'M-5'> wellFormed {
         @Implementation { status = ImplementationKind::verified; constrains = pump; }
     }
+    requirement <'M-6'> arithmetic {
+        @Implementation { status = ImplementationKind::verified + 1; }
+    }
+    requirement <'M-7'> twoUsages {
+        @Implementation { status = ImplementationKind::implemented; }
+        @Implementation { status = ImplementationKind::verified; }
+    }
+    requirement <'M-8'> libraryFeature { @Implementation { constrains = Base::things; } }
+    requirement <'M-9'> literal {
+        @Implementation { constrains = ImplementationKind::implemented; }
+    }
 }
 """
 
@@ -133,15 +153,19 @@ def labeled(elements, iris, name):
     return iris[element["@id"]]
 
 
-def usage_iri(elements, iris, short_name):
+def usage_iris(elements, iris, short_name):
     (target,) = [element for element in elements if element.get("declaredShortName") == short_name]
-    (usage,) = [
-        usage
+    return {
+        str(iris[usage["@id"]])
         for usage in elements
         if usage["@type"] == "MetadataUsage"
         and usage["annotatedElement"][0]["@id"] == target["@id"]
-    ]
-    return str(iris[usage["@id"]])
+    }
+
+
+def usage_iri(elements, iris, short_name):
+    (usage,) = usage_iris(elements, iris, short_name)
+    return usage
 
 
 def gap_entries(analysis, kind):
@@ -200,7 +224,12 @@ def test_the_terms_state_no_satisfy_claim(library, tmp_path):
 
 def test_a_specialization_is_read_and_a_definitions_value_is_not(library, tmp_path):
     assert check([profile.source(), ("specialized.sysml", SPECIALIZED)], library) == []
-    report_graph = projected(tmp_path, library, SPECIALIZED).report
+    elements, graph, configuration = derived(tmp_path, library, SPECIALIZED)
+    iris = element_iris(elements, configuration)
+    _, report = shape_validation(graph)
+    defaulted = labeled(elements, iris, "Specialized::Defaulted")
+    assert foci(report, SH.Warning, DEFINITION_MESSAGE) == {str(defaulted)}
+    report_graph = project(graph, [], iris, BASE).report
     assert set(report_graph.subject_objects(PROJECTION.implementationStatus)) == {
         (requirement("P-1"), PROJECTION.implemented)
     }
@@ -212,10 +241,25 @@ def test_the_shape_reports_malformed_values_and_requires_neither_feature(library
     iris = element_iris(elements, configuration)
     conforms, report = shape_validation(graph)
     assert not conforms
-    assert foci(report, SH.Violation, STATUS_MESSAGE) == {usage_iri(elements, iris, "M-1")}
-    assert foci(report, SH.Violation, STATUSES_MESSAGE) == {usage_iri(elements, iris, "M-2")}
+    assert foci(report, SH.Violation, STATUS_MESSAGE) == {
+        usage_iri(elements, iris, "M-1"),
+        usage_iri(elements, iris, "M-6"),
+    }
+    assert foci(report, SH.Violation, STATUSES_MESSAGE) == {
+        usage_iri(elements, iris, "M-2"),
+        *usage_iris(elements, iris, "M-7"),
+    }
     assert foci(report, SH.Violation, CONSTRAINS_MESSAGE) == {usage_iri(elements, iris, "M-3")}
-    implementation_messages = {STATUS_MESSAGE, STATUSES_MESSAGE, CONSTRAINS_MESSAGE}
+    assert foci(report, SH.Violation, NOT_A_USAGE_MESSAGE) == {usage_iri(elements, iris, "M-8")}
+    assert foci(report, SH.Violation, LITERAL_MESSAGE) == {usage_iri(elements, iris, "M-9")}
+    implementation_messages = {
+        STATUS_MESSAGE,
+        STATUSES_MESSAGE,
+        CONSTRAINS_MESSAGE,
+        NOT_A_USAGE_MESSAGE,
+        LITERAL_MESSAGE,
+        DEFINITION_MESSAGE,
+    }
     _, built, _ = derived(tmp_path, library, BUILT)
     _, built_report = shape_validation(built)
     assert not {message for _, _, message in results(built_report)} & implementation_messages
