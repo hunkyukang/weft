@@ -44,7 +44,12 @@ package WeftArchitecture {
 	enum def Command {
 		doc /* The subcommands of the `weft` command (`weft.cli.COMMANDS`). */
 		enum report;
+		enum docs;
 		enum mcp;
+		enum check;
+		enum validate;
+		enum init;
+		enum 'library';
 		enum sync;
 	}
 
@@ -215,6 +220,30 @@ package WeftArchitecture {
 		doc /* Reads a project's `weft.toml` and the configuration of each library package. */
 	}
 
+	part def <'src/weft/settings.py'> SettingsModule {
+		doc /* Finds a project's configuration and settles the model settings a command runs with (decision 0021). */
+	}
+
+	part def <'src/weft/standard_library.py'> StandardLibraryModule {
+		doc /* Finds the SysML v2 standard library a derivation resolves against, and installs it for `weft library install` (decision 0021). */
+	}
+
+	part def <'src/weft/reference.py'> ReferenceModule {
+		doc /* Renders the reference page of `weft.toml` from the schema the configuration reader checks a file against. */
+	}
+
+	part def <'src/weft/markdown.py'> MarkdownModule {
+		doc /* Writes Markdown in which text from a model or a configuration is text and never markup. */
+	}
+
+	part def <'src/weft/junit.py'> JunitModule {
+		doc /* The identifier pytest's JUnit XML report gives a test (decision 0022). */
+	}
+
+	part def <'src/weft/documentation.py'> DocumentationModule {
+		doc /* Renders the documentation of one recorded ref of a model as Markdown pages for `weft docs`. */
+	}
+
 	part def <'src/weft/issues.py'> IssuesModule {
 		doc /* Writes a snapshot of the state of a project's issues, read from GitHub, for `weft sync issues`. */
 	}
@@ -283,6 +312,10 @@ package WeftArchitecture {
 		doc /* The one definition of the namespace of Weft's own vocabulary. */
 	}
 
+	part def <'scripts/build_docs_pages.py'> BuildDocsPagesScript {
+		doc /* Writes the reference page of `weft.toml` and the pages `weft docs` writes for each model in `models/`, which the documentation build reads. */
+	}
+
 	part def <'scripts/build_toolkit.py'> BuildToolkitScript {
 		doc /* Builds the sysml-toolkit bindings at the pinned commit with the patch series applied. */
 	}
@@ -297,7 +330,8 @@ package WeftArchitecture {
 
 	part def <'Weft.Repository'> Repository {
 		@Component { bearer = information; }
-		doc /* The git repository zwelz3/weft: its documents, decision records, and pins. */
+		doc /* The git repository zwelz3/weft: its documents, decision records, and pins, and the script that writes the generated pages of its documentation. */
+		part docsPages : BuildDocsPagesScript;
 	}
 
 	part def <'Weft.ToolkitBuild'> ToolkitBuild {
@@ -414,8 +448,9 @@ package WeftArchitecture {
 
 	part def <'Weft.Reports'> Reports {
 		@Component { bearer = information; }
-		doc /* The traceability matrix and the gap analysis, with the SELECT queries of `src/weft/queries/`. */
+		doc /* The traceability matrix, the gap analysis, and the documentation pages of a recorded ref, with the SELECT queries of `src/weft/queries/`. */
 		part module : ReportModule;
+		part documentation : DocumentationModule;
 		port dataset : ~HolonsOutput;
 		port holonic : ~HolonicApi;
 		port result : ReportOutput;
@@ -436,12 +471,16 @@ package WeftArchitecture {
 
 	part def <'Weft.Cli'> Cli {
 		@Component { bearer = information; }
-		doc /* The `weft` command. `report` derives the versions, reads the sources, builds the holons, and renders the report. `sync issues` writes an issue snapshot with the issues module of IssueAdapter. `mcp` passes the paths and options of the command line to `weft.service.serve`, which serves the tools of McpService in the same process. McpService reads the configuration and the sources itself, so no item crosses from Cli to McpService and the model has no connection between them. */
+		doc /* The `weft` command. `report` derives the versions, reads the sources, builds the holons, and renders the report. `docs` does the same and writes the pages with the documentation module of Reports. `check` and `validate` call `weft.service.checking` and `weft.service.validation`, the functions the tools of McpService call, in the same process. `init` writes a first `weft.toml`, and `library` finds or installs the standard library. `sync issues` writes an issue snapshot with the issues module of IssueAdapter. `mcp` passes the paths and options of the command line to `weft.service.serve`, which serves the tools of McpService in the same process. McpService reads the configuration and the sources itself, so no item crosses from Cli to McpService and the model has no connection between them. */
 		part module : CliModule;
+		part settings : SettingsModule;
+		part standardLibrary : StandardLibraryModule;
+		part reference : ReferenceModule;
 		port commandLine : CommandLine;
 		port configuration : ConfigurationFile;
 		port dataset : ~HolonsOutput;
 		port report : ~ReportOutput;
+		port validation : ~ValidationOutput;
 	}
 
 	part def <'Weft.OntologyExport'> OntologyExport {
@@ -540,6 +579,8 @@ package Weft {
 
 	part configuration : ConfigurationModule;
 	part vocabulary : VocabularyModule;
+	part markdown : MarkdownModule;
+	part junit : JunitModule;
 	part measurement : MeasurementScript;
 	part schemaTable : SchemaTableScript;
 
@@ -586,6 +627,7 @@ package Weft {
 	interface : HolonsContract connect holons.dataset to mcpService.dataset;
 	interface : HolonsContract connect holons.dataset to cli.dataset;
 	interface : ValidationContract connect validation.result to mcpService.validation;
+	interface : ValidationContract connect validation.result to cli.validation;
 	interface : IntentResultContract connect intentRunner.result to mcpService.intentResult;
 	interface : ReportContract connect reports.result to cli.report;
 }
