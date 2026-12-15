@@ -528,7 +528,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers
   - verifiedBy: src/weft/test/test_report.py::test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keeps_the_iri
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_renders_the_models_trace_keys
-  - verifiedBy: src/weft/test/test_report.py::test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them
+  - verifiedBy: src/weft/test/test_report.py::test_the_optional_columns_are_rendered_only_when_a_report_has_values_for_them
   - verifiedBy: src/weft/test/test_report.py::test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided
   - verifiedBy: src/weft/test/test_report.py::test_texts_that_differ_only_in_leading_zeros_have_one_order
   - verifiedBy: src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number

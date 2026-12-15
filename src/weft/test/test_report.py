@@ -22,8 +22,10 @@ from weft.report import (
     COLUMNS,
     COMPONENT_COLUMNS,
     GAP_KINDS,
+    IMPLEMENTATION_GAP_KINDS,
     ISSUE_GAP_KINDS,
     NOT_COMPUTED,
+    OPTIONAL_COLUMNS,
     TEST_GAP_KINDS,
     Report,
     Synchronization,
@@ -675,11 +677,12 @@ def test_a_row_that_loses_a_value_and_a_gap_that_closes_are_reported(fixture_gra
 
 @needs_checkout
 def test_the_repositorys_models_use_every_column_and_every_gap_kind(
-    fixture_analysis, cases_analysis, fprime_reports
+    fixture_analysis, cases_analysis, fprime_reports, corpus_projection
 ):
     reports = [fprime_reports["main"], fprime_reports["fprime-capture"]]
-    rows = [*fixture_analysis.rows, *cases_analysis.rows]
-    components = [*fixture_analysis.components]
+    corpus = analyze(corpus_projection.graph + corpus_projection.report)
+    rows = [*fixture_analysis.rows, *cases_analysis.rows, *corpus.rows]
+    components = [*fixture_analysis.components, *corpus.components]
     for found in reports:
         rows += found.rows
         components += found.components
@@ -694,6 +697,7 @@ def test_the_repositorys_models_use_every_column_and_every_gap_kind(
     assert bases == {"trackedBy", "implementedBy", "validatedBy", "tag"}
     assert any(claim.through for row in rows for claim in row.satisfied_by)
     assert {gap.kind for gap in fixture_analysis.gaps} == {kind.name for kind in GAP_KINDS}
+    assert {kind.name for kind in IMPLEMENTATION_GAP_KINDS} <= {gap.kind for gap in corpus.gaps}
 
 
 def test_every_report_query_selects_the_columns_its_header_states(fixture_graph):
@@ -1381,17 +1385,20 @@ def headings(rendered, first):
     return [heading.strip() for heading in line.strip("|").split("|")]
 
 
-def test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them():
+def test_the_optional_columns_are_rendered_only_when_a_report_has_values_for_them():
     graph = numbered_graph("R1")
     part = NUMBERED["part"]
     graph.add((part, RDF.type, PROJECTION.StereotypedPart))
     graph.add((part, PROJECTION.shortName, Literal("part")))
     bare = render_report(fixture_report(analyze(graph)))
-    assert "Name" not in headings(bare, "Requirement")
+    for heading in ("Name", "Status", "Constrains"):
+        assert heading not in headings(bare, "Requirement")
     assert headings(bare, "Component") == ["Component", "Satisfies"]
-    assert matrix_line(bare, "R1").count("|") == len(COLUMNS) + 1
+    assert matrix_line(bare, "R1").count("|") == len(COLUMNS) + 2 - len(OPTIONAL_COLUMNS)
     assert matrix_line(bare, "part") == "| part | none |"
     graph.add((NUMBERED["requirement/R1"], PROJECTION.declaredName, Literal("first")))
+    graph.add((NUMBERED["requirement/R1"], PROJECTION.implementationStatus, PROJECTION.verified))
+    graph.add((NUMBERED["requirement/R1"], PROJECTION.constrains, part))
     entry = NUMBERED["command/part.RESET"]
     graph.add((entry, RDF.type, DICTIONARY.Command))
     graph.add((entry, DICTIONARY.name, Literal("part.RESET")))
@@ -1400,7 +1407,7 @@ def test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_val
     assert headings(full, "Requirement") == ["Requirement", *COLUMNS.values()]
     assert headings(full, "Component") == ["Component", *COMPONENT_COLUMNS.values()]
     assert matrix_line(full, "R1").startswith("| R1 | first |")
-    assert matrix_line(full, "part") == "| part | none | part.RESET (command) |"
+    assert matrix_line(full, "part") == "| part | none | R1 | part.RESET (command) |"
 
 
 def claimed_graph(*verdicts):
