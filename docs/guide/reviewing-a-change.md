@@ -47,6 +47,8 @@ The base is the commit the change is merged into, and the head is the commit und
 
 The list of recorded refs is read from the working tree. Everything else a ref is derived with, the source holons it pairs with among them, is read from the `weft.toml` the ref's commit holds.
 
+`weft report` and `weft docs` derive every recorded ref, the one they render and the others. A recorded ref whose commit holds no model, such as `main` before a first model merges, therefore stops them with `no file at <commit> ... matches`. Until that merge, the reviewer records the head in place of the base, as the table that marks it `current`, and compares nothing.
+
 ## 2. Well-formedness
 
 ```console
