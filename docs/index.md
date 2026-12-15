@@ -17,6 +17,7 @@ guide/reporting
 guide/tests-and-issues
 guide/agent
 guide/publishing-model-documentation
+guide/reviewing-a-change
 guide/troubleshooting
 ```
 

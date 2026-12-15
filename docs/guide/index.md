@@ -2,7 +2,7 @@
 
 This guide is read on the built documentation site, where each model file is shown in full and the links to generated pages resolve. On GitHub the pages show `literalinclude` directives in place of the files in `docs/guide/example/`.
 
-This guide installs Weft, starts a project in a new git repository, writes a first model with the profile, checks and validates it, reports its traceability, links it to a pytest suite and its results, publishes its documentation, and connects an agent to it. Every command and every model file the guide shows is run by `src/weft/test/test_guide.py`, which compares the output the guide quotes with the output of the command.
+This guide installs Weft, starts a project in a new git repository, writes a first model with the profile, checks and validates it, reports its traceability, links it to a pytest suite and its results, publishes its documentation, connects an agent to it, and reviews a change to it. Every command and every model file the guide shows is run by `src/weft/test/test_guide.py`, which compares the output the guide quotes with the output of the command.
 
 | Page | Content |
 |---|---|
@@ -12,6 +12,7 @@ This guide installs Weft, starts a project in a new git repository, writes a fir
 | [Tests, results, and issues](tests-and-issues.md) | The test inventory the pytest plugin writes, a JUnit XML results source, and `weft sync issues` |
 | [Connecting an agent](agent.md) | The configuration an MCP client needs to start `weft mcp` |
 | [Publishing model documentation](publishing-model-documentation.md) | The pages `weft docs` writes, on GitHub Pages or Read the Docs |
+| [Reviewing a change to a model](reviewing-a-change.md) | The steps of a review of a branch with `weft check`, `weft validate`, `weft report --compare`, and `weft docs`, and what a reviewer reads by eye |
 | [Troubleshooting](troubleshooting.md) | The messages a first model meets, and what each one asks for |
 
 The [`weft.toml` reference](../weft-toml.md) lists every table and key of the configuration file.
