@@ -1297,10 +1297,10 @@ def render_report(
 
     Every value of the report is written as ``weft.markdown.text`` writes it,
     except in the links :func:`matrix_value` writes, whose commit labels are
-    those :func:`commit_labels` gives the report's results. The matrix has no
-    Name column when no requirement has a declared name, and the component
-    sections no Dictionary rows column when no component defines a dictionary
-    entry. When every claim's verdict is ``undecided``, the
+    those :func:`commit_labels` gives the report's results. The matrix leaves
+    out each column of ``OPTIONAL_COLUMNS`` that no row has a value in, and the
+    component sections each column of ``OPTIONAL_COMPONENT_COLUMNS`` that no
+    component has a value in. When every claim's verdict is ``undecided``, the
     matrix states the verdict once, in ``ALL_UNDECIDED`` below its table, and
     not on each claim.
 

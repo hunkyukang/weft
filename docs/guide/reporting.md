@@ -97,3 +97,41 @@ wrote 6 pages of refs/heads/main to site/model
 | `unpackaged.md` | The named elements no package owns, when the model has any |
 
 The pages hold no date of the run and no hash of the commit they document, so a second run on an unchanged model writes the same files. A name, a short name, a trace key, and the text of a `doc` body are written as text on one line, here and by `weft report`: Markdown and HTML in them are shown as their characters and are not rendered. The Markdown holds each such character as a numeric character reference, such as `&#42;` for `*`, which a terminal shows as it is. `site/` is not tracked by git here. [Publishing model documentation](publishing-model-documentation.md) describes how a site includes the pages, committed or generated when the site is built.
+
+## Implementation status and constrained components
+
+The `Implementation` metadata of the profile states how far a requirement is built and which usages it constrains (decision [0024](../decisions/0024-implementation-status-and-constrains.md)). This section adds two requirements in a commit of their own and removes the commit at its end:
+
+```{literalinclude} example/status/status.sysml
+:language: sysml
+:caption: status.sysml
+```
+
+`status` takes one of `'not-started'`, `'in-progress'`, `implemented`, and `verified`. `constrains` takes package-level usages and feature chains that start at one, such as `unit.controller`. Neither is a `satisfy` claim.
+
+```console
+$ git add status.sysml
+$ git commit -m "Add two requirements with their implementation status"
+$ weft report main
+...
+| Requirement | Name | Text | Method | Status | Constrains | Parent | Derived | Satisfied by | Verification cases | Issues | Commits | Tests |
+...
+| REQ-2 | showSetpoint | The thermostat shall show the setpoint. | none | not-started | CMP-2 | none | none | none | none | none | none | none |
+| REQ-3 | reportFault | The thermostat shall report a fault of the sensor. | none | implemented | CMP-1 | none | none | none | none | none | none | none |
+...
+| Component | Satisfies | Constrained by |
+|---|---|---|
+| CMP-1 | none | REQ-3 |
+| CMP-2 | REQ-1 | REQ-2 |
+...
+| Requirements with no satisfying element | 1 | REQ-3 |
+...
+| Components no requirement concerns | 0 | none |
+...
+| Requirements not built | 1 | REQ-2 constrains CMP-2 |
+| Built requirements with no traced test | 1 | REQ-3 |
+...
+$ git reset --hard HEAD~1
+```
+
+The `Status` and `Constrains` columns, the `Constrained by` column of the Components table, and the last two gaps appear only in the report of a ref whose model states a status or a constrained usage. A requirement whose status is `'not-started'` or `'in-progress'` is listed under `Requirements not built`, once for each usage it constrains, and is not listed under `Requirements with no satisfying element`. A requirement whose status is `implemented` or `verified` and that has no satisfy claim stays under `Requirements with no satisfying element`, and with no traced test it is listed under `Built requirements with no traced test`. A component that a requirement constrains is not listed under `Components no requirement concerns`. A requirement with no status is analyzed as before.
