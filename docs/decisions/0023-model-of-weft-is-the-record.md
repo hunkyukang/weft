@@ -39,6 +39,8 @@ A deprecation is truthful only if the model holds everything the specification h
 
 6. **Every module is in the architecture.** Each Python file under `src/weft/` outside `src/weft/test/`, and each file of `scripts/`, has a part definition whose declared short name is the file's path, or is excluded in the test with a reason.
 
+7. **A component that is not built needs no verification case.** A component that owns no module, named in the test as not built, is exempt from the verification case that decision 0018 gives each component a requirement with a test names. The maintainer decided this on 2026-12-14.
+
 ## Decisions for the maintainer
 
 Each row states a choice this record leaves open and the default the pull request takes.

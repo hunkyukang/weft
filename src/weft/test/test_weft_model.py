@@ -80,6 +80,9 @@ TRACE_KEYS = {"validatedBy", "trackedBy", "decidedBy"}
 SATISFYING = ("implemented", "verified")
 """The implementation statuses whose requirements the constrained components satisfy; a
 requirement of any other status is allocated to them."""
+NOT_BUILT = ("weft.identityPatches", "weft.derivedShapes")
+"""The components, by usage short name, that are not built: ``MODULE_OWNERS`` names neither, and
+neither needs a verification case for a requirement with a test."""
 MODULE_ROOTS = ("src/weft", "scripts")
 TEST_DIRECTORY = "src/weft/test"
 EXCLUDED_MODULES = {
@@ -778,7 +781,8 @@ def test_each_module_is_a_part_of_the_architecture_or_is_excluded_with_a_reason(
 
 
 def holds_no_code(source: str) -> bool:
-    """Return whether ``source`` holds only a docstring, imports, and names bound to literals."""
+    """Return whether ``source`` holds only a docstring, imports, and names bound to values
+    ``ast.literal_eval`` accepts."""
     tree = ast.parse(source)
 
     def literal(node: ast.AST) -> bool:
@@ -833,6 +837,9 @@ def test_a_built_requirement_is_satisfied_by_its_components_and_any_other_is_all
     satisfied: defaultdict[str, Counter[str]] = defaultdict(Counter)
     allocated: defaultdict[str, Counter[str]] = defaultdict(Counter)
     for claim in model.elements:
+        if claim["@type"] in ("SatisfyRequirementUsage", "AllocationUsage"):
+            owner = model.get(claim["owningNamespace"]).get("qualifiedName")
+            assert owner == "WeftSatisfaction", f"a claim outside {SATISFACTION_FILE}"
         if claim["@type"] == "SatisfyRequirementUsage":
             requirement = model.get(claim["satisfiedRequirement"])["declaredShortName"]
             element = model.get(claim["satisfyingFeature"])["declaredShortName"]
@@ -867,7 +874,8 @@ def test_each_components_verification_case_verifies_its_tested_requirements_with
     for identifier, item in items.items():
         if item.values("verifiedBy"):
             for name in item.names("constrains"):
-                tested[part_of(name)].add(identifier)
+                if part_of(name) not in NOT_BUILT:
+                    tested[part_of(name)].add(identifier)
     iris = element_iris(exported.elements, configuration)
     verified = {}
     for case in model.elements:
