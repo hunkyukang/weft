@@ -104,7 +104,7 @@ GAP_KINDS = (
 NOT_BUILT = "not-built"
 BUILT_UNTESTED = "built-untested"
 IMPLEMENTATION_GAP_KINDS = (
-    GapKind(NOT_BUILT, "Requirements not built", "constrains"),
+    GapKind(NOT_BUILT, "Requirements not built, by constrained usage", "constrains"),
     GapKind(BUILT_UNTESTED, "Built requirements with no traced test"),
 )
 """The gap kinds the gap analysis lists only for a ref whose model states an implementation

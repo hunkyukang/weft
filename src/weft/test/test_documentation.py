@@ -101,7 +101,7 @@ def test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package(cor
     assert "| Satisfy claims verify reports as violated | 1 |" in index
     assert "| Requirements with no satisfying element | 3 |" in index
     assert "| Components no requirement concerns | 4 |" in index
-    assert "| Requirements not built | 3 |" in index
+    assert "| Requirements not built, by constrained usage | 3 |" in index
     assert "| Built requirements with no traced test | 1 |" in index
     assert not any("unpackaged" in line for line in index)
 
@@ -141,7 +141,10 @@ def test_a_package_page_lists_each_named_element_with_its_kind_and_metadata(corp
     assert plant["Pump::mass"].startswith("| Pump::mass | AttributeUsage | none | none | ")
     assert not any("~" in name for name in plant)
     profile_page = corpus_pages[2]["packages/WeftProfile.md"]
-    assert "Draft. The stereotypes and trace metadata of docs/profile.md." in profile_page
+    assert (
+        "Draft. The stereotypes, trace metadata, and implementation metadata of docs/profile.md."
+        in profile_page
+    )
     assert (
         "A constituent of the system under design (decision 0005)."
         in (rows(profile_page)["Component"])

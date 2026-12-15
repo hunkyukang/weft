@@ -1,5 +1,5 @@
 library package WeftProfile {
-	doc /* Draft. The stereotypes and trace metadata of docs/profile.md. */
+	doc /* Draft. The stereotypes, trace metadata, and implementation metadata of docs/profile.md. */
 
 	private import ScalarValues::String;
 

@@ -37,6 +37,8 @@ The report is Markdown. `weft report main --json` writes the same content as JSO
 | Name | The declared name; the column is left out when no requirement has one |
 | Text | The `doc` text |
 | Method | The verification methods the model states |
+| Status | The `status` of the requirement's `Implementation` metadata; the column is left out when no requirement has one |
+| Constrains | Each usage the `constrains` of the requirement's `Implementation` metadata names; the column is left out when no requirement constrains one |
 | Parent | The requirement that owns it |
 | Derived | The requirements derived from it |
 | Satisfied by (verdict) | Each element a `satisfy` claim names, with the claim's verdict. When every verdict is `undecided`, the column is headed `Satisfied by`, and one sentence below the matrix states the verdict |
@@ -45,7 +47,7 @@ The report is Markdown. `weft report main --json` writes the same content as JSO
 | Commits | Each `implementedBy` target |
 | Tests | Each `validatedBy` target, and each test a test inventory tags with the requirement, with its inventory state and its latest result when the project has those sources |
 
-A trace key whose target no source holon names is written as the key, linked to the IRI it resolves to. A cell that holds `none` is a link the model does not state. The Components table that follows the matrix lists each part usage stereotyped as a component, and each element a `satisfy` claim names, with the requirements it satisfies. A `Dictionary rows` column lists the entries of a dictionary source that each component defines, and is left out when no component defines one.
+A trace key whose target no source holon names is written as the key, linked to the IRI it resolves to. A cell that holds `none` is a link the model does not state. The Components table that follows the matrix lists each part usage stereotyped as a component, and each element a `satisfy` claim names, with the requirements it satisfies. A usage that a requirement's `Implementation` metadata constrains is also listed, and a `Constrained by` column lists the requirements that constrain each component; the column is left out when no requirement constrains one. A `Dictionary rows` column lists the entries of a dictionary source that each component defines, and is left out when no component defines one.
 
 ## The gap analysis
 
@@ -64,16 +66,18 @@ $ weft report main
 
 | Gap | Closed by |
 |---|---|
-| Requirements with no satisfying element | A `satisfy` claim on the requirement, or on a requirement that owns it |
+| Requirements with no satisfying element | A `satisfy` claim on the requirement, or on a requirement that owns it; a status of `'not-started'` or `'in-progress'` moves the requirement to `Requirements not built, by constrained usage` |
 | Requirements with no verification case | A verification case whose objective holds `verify` of the requirement |
 | Requirements with the method test and no traced test | A `validatedBy` key on the requirement |
 | Requirements with no issue | A `trackedBy` key on the requirement |
-| Components no requirement concerns | A `satisfy` claim that names the component |
+| Components no requirement concerns | A `satisfy` claim that names the component, or a requirement whose `Implementation` metadata constrains it |
 | Derivations with no original end | An `#original` end on the derivation connection |
 | Satisfy claims verify reports as violated | A change to the model or to the requirement's constraint, so that the constraint holds |
 | Test keys that resolve to no inventoried test | A test the paired test inventory holds, for each `validatedBy` key; listed only for a ref paired with a test inventory |
 | Issue keys that resolve to no synchronized issue | An issue the paired issue snapshot holds, for each `trackedBy` key; listed only for a ref paired with an issue snapshot |
 | Requirements with another gap whose every issue is closed | Work on the gap, or an open issue; listed only for a ref paired with an issue snapshot |
+| Requirements not built, by constrained usage | A status of `implemented` or `verified`; listed only for a ref whose model states a status or a constrained usage |
+| Built requirements with no traced test | A test in the requirement's Tests column; listed only for a ref whose model states a status or a constrained usage |
 
 The sensor `CMP-1` is listed because no requirement of this model is satisfied by it. The gap analysis reports the gap and does not fail a command.
 
@@ -128,10 +132,10 @@ $ weft report main
 ...
 | Components no requirement concerns | 0 | none |
 ...
-| Requirements not built | 1 | REQ-2 constrains CMP-2 |
+| Requirements not built, by constrained usage | 1 | REQ-2 constrains CMP-2 |
 | Built requirements with no traced test | 1 | REQ-3 |
 ...
 $ git reset --hard HEAD~1
 ```
 
-The `Status` and `Constrains` columns, the `Constrained by` column of the Components table, and the last two gaps appear only in the report of a ref whose model states a status or a constrained usage. A requirement whose status is `'not-started'` or `'in-progress'` is listed under `Requirements not built`, once for each usage it constrains, and is not listed under `Requirements with no satisfying element`. A requirement whose status is `implemented` or `verified` and that has no satisfy claim stays under `Requirements with no satisfying element`, and with no traced test it is listed under `Built requirements with no traced test`. A component that a requirement constrains is not listed under `Components no requirement concerns`. A requirement with no status is analyzed as before.
+The `Status` and `Constrains` columns, the `Constrained by` column of the Components table, and the last two gaps appear only in the report of a ref whose model states a status or a constrained usage. A requirement whose status is `'not-started'` or `'in-progress'` is listed under `Requirements not built, by constrained usage`, once for each usage it constrains, and is not listed under `Requirements with no satisfying element`. A requirement whose status is `implemented` or `verified` and that has no satisfy claim stays under `Requirements with no satisfying element`, and with no traced test it is listed under `Built requirements with no traced test`. A component that a requirement constrains is not listed under `Components no requirement concerns`. A requirement with no status is analyzed as before. The Count of `Requirements not built, by constrained usage` is the number of its entries, so a requirement that constrains two usages counts twice.

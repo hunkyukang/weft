@@ -338,7 +338,7 @@ def test_the_gap_analysis_tells_not_built_from_unsatisfied_from_untested(library
     (controller,) = [item for item in analysis.components if item.component.label == "C-2"]
     assert [requirement.label for requirement in controller.constrained_by] == ["I-1"]
     rendered = render_report(Report("refs/heads/main", "0" * 40, (), *analysis))
-    assert "| Requirements not built | 5 | I-1 constrains C-2<br>" in rendered
+    assert "| Requirements not built, by constrained usage | 5 | I-1 constrains C-2<br>" in rendered
     assert "| Built requirements with no traced test | 2 | I-3<br>I-4 |" in rendered
 
 
