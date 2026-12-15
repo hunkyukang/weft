@@ -5,7 +5,7 @@ requires = [
 ]
 
 [project]
-name = "weft"
+name = "mdd-weft"
 description = "Digital-thread derivation and validation for SysML v2 models kept in git"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -39,7 +39,7 @@ dependencies = [
   "rdflib>=7.4,<8",
 ]
 optional-dependencies.dev = [
-  "weft[docs,lint,mcp,spec,test]",
+  "mdd-weft[docs,lint,mcp,spec,test]",
 ]
 optional-dependencies.docs = [
   "myst-parser",
@@ -70,6 +70,7 @@ scripts.weft = "weft.cli:main"
 entry-points.pytest11.weft-inventory = "weft.pytest_plugin"
 
 [tool.flit]
+module.name = "weft"
 sdist.exclude = [
   ".gitignore",
 ]

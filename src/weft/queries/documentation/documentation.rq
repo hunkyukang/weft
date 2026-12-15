@@ -1,0 +1,17 @@
+# Question: what does the model's documentation say of each element? (Model
+# documentation, the documentation of a package and of each row.)
+# Expected columns: ?element ?text
+#   An element with several documentation comments has one solution per text.
+#
+# Normative graph: sysml:Documentation, tk:documentedElement, tk:body.
+
+PREFIX sysml: <https://www.omg.org/spec/SysML/20250201/>
+PREFIX tk: <https://example.org/weft/toolkit-vocab#>
+
+SELECT DISTINCT ?element ?text
+WHERE {
+  ?documentation a sysml:Documentation ;
+      tk:documentedElement ?element ;
+      tk:body ?text .
+}
+ORDER BY ?element ?text

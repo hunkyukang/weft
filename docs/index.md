@@ -8,12 +8,34 @@
 
 ```{toctree}
 :maxdepth: 1
+:caption: Using Weft
+
+installation
+guide/index
+guide/first-model
+guide/reporting
+guide/tests-and-issues
+guide/agent
+guide/publishing-model-documentation
+guide/troubleshooting
+```
+
+```{toctree}
+:maxdepth: 1
 :caption: Reference
 
+weft-toml
 api
 graph-contract
 profile
 VERSIONS
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Models
+
+models/index
 ```
 
 ```{toctree}

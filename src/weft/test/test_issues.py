@@ -444,16 +444,7 @@ def repository_with(tmp_path, tables, repository=REPOSITORY, base=BASE):
 
 
 def sync_arguments(project):
-    return [
-        "sync",
-        "issues",
-        "--configuration",
-        str(project / CONFIGURATION_FILE),
-        "--root",
-        str(project),
-        "--sources",
-        "*.sysml",
-    ]
+    return ["sync", "issues", "--configuration", str(project / CONFIGURATION_FILE)]
 
 
 ISSUE_TABLES = """
@@ -501,6 +492,22 @@ def test_weft_sync_issues_writes_the_snapshot_the_configuration_names(
     read = read_issues(top / "data" / "issues.csv", read_configuration(project / "weft.toml"))
     assert (read.synchronized_at, read.synchronized_from) == (time, BASE)
     assert len(set(read.graph.subjects(RDF.type, ISSUE.Issue))) == 3
+
+
+def test_weft_sync_issues_finds_the_configuration_above_the_working_directory(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES)
+    (project / "parts").mkdir()
+    monkeypatch.chdir(project / "parts")
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, []))
+    assert main(["sync", "issues"]) == 0, capsys.readouterr().err
+    written = (top / "data" / "issues.csv").read_text(encoding="utf-8")
+    assert written.splitlines()[1] == f"# synchronized-from: {BASE}"
+    assert capsys.readouterr().out.endswith(" to data/issues.csv\n")
+    monkeypatch.chdir(top)
+    assert main(["sync", "issues"]) == 1
+    assert "run weft init to write one, or give --configuration" in capsys.readouterr().err
 
 
 def test_a_snapshot_that_cannot_be_written_whole_keeps_its_earlier_content(
@@ -710,6 +717,6 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
     assert synchronized.datatype == DATE_TIME
     lines = render_report(report(dataset, base, configuration.current_ref())).splitlines()
     time = synchronized.toPython().strftime("%Y-%m-%dT%H:%M:%SZ")
-    assert f"Issue state as synchronized at `{time}` (source holon issues-main)." in lines
+    assert f"Issue state as synchronized at {time} (source holon issues-main)." in lines
     (row,) = [line for line in lines if line.startswith("| SYS-001 |")]
     assert f"{configuration.key_base('issue')}21 (trackedBy, closed: completed)" in row

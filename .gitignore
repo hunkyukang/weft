@@ -4,6 +4,8 @@ build/
 .pixi/
 docs/auto/
 docs/_extra/
+docs/models/
+docs/weft-toml.md
 dist/
 .venv/
 .pytest_cache/

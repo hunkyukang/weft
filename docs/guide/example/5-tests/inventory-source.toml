@@ -1,0 +1,5 @@
+
+[source.tests-main]
+adapter = "test-inventory"
+path = "tests.csv"
+ref = "main"

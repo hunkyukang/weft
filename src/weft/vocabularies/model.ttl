@@ -76,7 +76,7 @@ mdl:configurationCommit
     a owl:DatatypeProperty ;
     rdfs:isDefinedBy mdl: ;
     rdfs:label "configuration commit" ;
-    rdfs:comment "The full hash of the commit whose weft.toml configured the derivation of the version holon's ref." ;
+    rdfs:comment "The full hash of the commit whose weft.toml configured the derivation of the version holon's ref. When mdl:configuredFromWorkingTree is also true, the [model] settings came from the working tree's weft.toml and every other setting from this commit's." ;
     rdfs:domain cga:Holon ;
     rdfs:range xsd:string ;
     vs:term_status "draft" .
@@ -85,7 +85,7 @@ mdl:configuredFromWorkingTree
     a owl:DatatypeProperty ;
     rdfs:isDefinedBy mdl: ;
     rdfs:label "configured from the working tree" ;
-    rdfs:comment "True when the commit of the version holon's ref holds no weft.toml at the project's configuration path, so the working tree's configuration and policy shapes were used." ;
+    rdfs:comment "True when settings of the working tree's weft.toml configured the derivation of the version holon's ref. They are the whole configuration, with the policy shapes it selects, when the ref's commit holds no weft.toml at the project's configuration path, and the [model] table when the commit's weft.toml holds none." ;
     rdfs:domain cga:Holon ;
     rdfs:range xsd:boolean ;
     vs:term_status "draft" .

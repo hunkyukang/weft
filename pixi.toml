@@ -10,7 +10,7 @@ platforms = ["linux-64", "win-64"]
 #   py3xx  one per supported Python, used by the CI test matrix; py312 also
 #          builds the documentation and checks docs/SPEC.md with specl.
 #
-# Every environment installs the MCP Python SDK, which the extra weft[mcp]
+# Every environment installs the MCP Python SDK, which the extra mdd-weft[mcp]
 # declares, so the service's tests and type checks run in each.
 #
 # The bindings (`sysmlv2`) are not on PyPI or conda-forge under that name
@@ -24,7 +24,7 @@ pyshacl = ">=0.25"
 rdflib = ">=7.4,<8"
 
 [pypi-dependencies]
-weft = { path = ".", editable = true }
+mdd-weft = { path = ".", editable = true }
 holonic = "==0.9.0"
 
 [tasks.lint-fix]
@@ -79,10 +79,14 @@ inputs = ["toolkit/pins.toml", "toolkit/patches/*.patch", "scripts/build_toolkit
 description = "Generate the API reference pages"
 cmd = "sphinx-apidoc -f -e -o docs/auto src/weft src/weft/test"
 
+[feature.tasks-docs.tasks.generated-pages]
+description = "Generate the weft.toml reference page and the pages of each model in models/"
+cmd = "python scripts/build_docs_pages.py"
+
 [feature.tasks-docs.tasks.build_html_docs]
 description = "Build the documentation into build/docs"
 cmd = "sphinx-build -a -E -b html docs build/docs"
-depends-on = ["autogen", "spec-publish"]
+depends-on = ["autogen", "generated-pages", "spec-publish"]
 
 [feature.tasks-spec.tasks.spec-translate]
 description = "Translate docs/SPEC.md to build/SPEC.ttl, failing on any parser warning"

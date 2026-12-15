@@ -1,0 +1,6 @@
+
+[source.results-1]
+adapter = "test-results"
+path = "results/run.xml"
+at = "<results-commit>"
+tested-commit = "<tested-commit>"

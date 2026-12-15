@@ -54,6 +54,8 @@ Invariants for any session on this repository. Read the project status issue, [z
 
 22. **Issues follow the issue forms.** An issue fits one of the forms in `.github/ISSUE_TEMPLATE/` (build item, decision for the maintainer, defect), or is the status issue, a spike, or a data request. An issue filed through the API, where the forms do not apply, uses the headings of the form it fits. An issue names the model elements it concerns by short name or qualified name, for the reader; the record of which elements an issue concerns is the model's trace metadata (`trackedBy`, decision 0013), and the issue is not checked against it.
 
+23. **A small defect is fixed when it is found.** A defect or friction found while using, modeling with, or reviewing Weft is fixed ahead of other open work when its fix is small. A fix is small when it is a local change with one correct behavior and it changes no decision text, no requirement text, no existing term of the graph contract, and none of these rules. The fix is a pull request of its own, or a commit of its own in a pull request that collects such fixes, with a test that fails before it, and it merges as rule 19 states. A finding that is not small is filed as an issue that fits a form (rule 22) and states what makes it not small.
+
 ## Findings that are easy to rediscover
 
 - The toolkit's Python package is named `sysmlv2`, and that name on PyPI belongs to an unrelated placeholder project. The bindings are built from source (decision 0002).

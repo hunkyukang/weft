@@ -125,6 +125,8 @@ requirement <'SYS-001'> pumpMass : MassLimit {
 }
 ```
 
+A test key holds what a person copies from the test runner. For pytest that is the node ID, and the project's `[key-kind.test]` table states `identifier = "pytest-node-id"`, so the derivation resolves `test:pump/test_mass.py::test_dry_mass` to the IRI of `pump.test_mass.test_dry_mass`, the identifier under which the test inventory and a JUnit XML report hold the test (decision [0022](decisions/0022-test-results-and-test-identifiers.md)). A key names one test: a parametrized test is named with its parameters (`...::test_dry[kg]`), and a key that names a class or a parametrized function alone resolves to no test of the inventory. A GoogleTest key holds the identifier of GoogleTest's report (`Nominal.Send`) and needs no setting.
+
 A verification case carries the tests that conduct it in the same feature. `oslc_qm:usesTestScript` links the case to each test, and the report graph's `proj:caseSubject` links the case to the feature its subject's value references, whether the value is a binding (`=`), an initial value (`:=`), or a default, so a component's existing tests are the tests of the cases whose subject it is. A test a case uses traces to no requirement.
 
 ```sysml

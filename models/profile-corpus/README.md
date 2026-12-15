@@ -6,10 +6,11 @@ A model of a pump skid that uses every stereotype and every trace property of th
 |---|---|
 | `plant.sysml` | `Plant`: the Component, Interface, and Process stereotypes on the skid's parts, ports, interfaces, and action, among them a part usage (CMP-008) that the Component metadata annotates directly and whose type it does not |
 | `requirements.sysml` | `PlantRequirements`: requirements linked by `satisfy`, `verify`, a derivation connection, a refinement, a `trace` dependency, and `TraceLinks` metadata, two `satisfy` claims on SYS-001, one that sysml-toolkit's `verify` decides satisfied and one it decides violated, a concern usage (SYS-007) that a verification case verifies, a requirement (SYS-005) that frames it, and a verification case definition (VER-003) whose `TraceLinks` metadata names a test, which the derivation emits as `oslc_qm:usesTestScript` (decision 0018) |
-| `weft.toml` | The project's base, its repository, the branch `main`, the key kinds the trace metadata uses, and the two source holons below |
+| `weft.toml` | The project's base, its repository, the branch `main`, the `[model]` table that selects the two SysML files and states the profile (decision 0021), the key kinds the trace metadata uses, among them `test` with the identifier form `pytest-node-id` (decision 0022), and the four source holons below; `weft docs` writes the pages of the branch `main` for the documentation site |
 | `issues.csv` | An issue snapshot as `weft sync issues` writes it, cut by hand to five of this repository's issues and pull requests, among them issue 21, which SYS-001 names by `trackedBy` |
 | `pump/test_mass.py`, `skid/test_transfer.py`, `pytest.ini` | Four pytest tests, three of them marked with the requirements they validate by `@pytest.mark.requirement` |
 | `tests.csv` | The test inventory the pytest plugin writes for those tests |
+| `results/682ff15.xml`, `results/794dd92.xml` | Two JUnit XML reports that pytest wrote with `--junitxml` in this directory, one from the tests at commit `682ff15` and one from those at `794dd92` |
 
 The project's base and the key kinds for tests and decision records are in Weft's draft namespace (R3.2). The issue and commit kinds resolve to this repository's issues and commits on GitHub.
 
@@ -19,7 +20,7 @@ The project's base and the key kinds for tests and decision records are in Weft'
 pytest --collect-only -q --weft-inventory=tests.csv
 ```
 
-The inventory identifies a test as pytest's JUnit XML does (`pump.test_mass.test_dry_mass`). The model's `validatedBy` keys hold pytest node IDs (`pump/test_mass.py::test_dry_mass`), so a key and the inventory's row for the same test are two IRIs until [zwelz3/weft#115](https://github.com/zwelz3/weft/issues/115) aligns the test key. `weft sync issues` on this configuration replaces `issues.csv` with the state of every issue of the repository.
+The inventory and the two reports identify a test as pytest's JUnit XML does (`pump.test_mass.test_dry_mass`). The model's `validatedBy` keys hold pytest node IDs (`pump/test_mass.py::test_dry_mass`), and `[key-kind.test]` states `identifier = "pytest-node-id"`, so the derivation resolves each key to the IRI of the inventory's row and of the reports' test (decision 0022, [zwelz3/weft#115](https://github.com/zwelz3/weft/issues/115)). `weft.toml` names each report as a test report (adapter `test-results`) with the commit its run tested, so the corpus holds two results of each test, each a `tst:Result` node of its own. `src/weft/test/test_report.py` asserts that the three tests the model names are inventoried and that the report gives each the result of the later run. `weft sync issues` on this configuration replaces `issues.csv` with the state of every issue of the repository.
 
 The toolkit checks the model with the profile:
 

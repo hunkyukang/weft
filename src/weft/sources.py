@@ -31,7 +31,7 @@ from weft.configuration import (
     ConfiguredSource,
     source_setting,
 )
-from weft.holons import Source, Version, configured_sources
+from weft.holons import Source, Version, configured_sources, source_holon
 from weft.refs import RefError, commit_named, file_at
 
 PAIRED_READERS: Mapping[str, Callable[[Document, Graph, Configuration], SourceGraph]] = {
@@ -55,7 +55,9 @@ def read_source(
             against and whose configuration gives the key-kind bases; ``None``
             for a test report.
         configuration: The configuration that gives a test report's key-kind
-            bases, the project's configuration from the working tree.
+            bases and the project's base, under which the report's source
+            holon and its results are minted: the project's configuration
+            from the working tree.
 
     Returns:
         The source holon's graph, read at ``source.at`` or, when that is not
@@ -67,7 +69,8 @@ def read_source(
             absent at that commit or is not a regular file.
         weft.adapters.AdapterError: The file does not hold what its adapter
             reads, or the adapter needs a version and none is given.
-        weft.configuration.ConfigurationError: A key kind has no configured base.
+        weft.configuration.ConfigurationError: A key kind has no configured base,
+            or a test report is read and the project has none.
     """
     at = source.at if source.at is not None else None if version is None else version.commit
     if at is None:
@@ -82,7 +85,8 @@ def read_source(
         raise RefError(f"source {source.name!r}: no file {source.path} at {at}")
     document = Document(f"{at}:{source.path}", data)
     if source.adapter == TEST_RESULTS_ADAPTER:
-        graph = read_test_results(document, source.tested_commit or "", configuration)
+        run = source_holon(configuration.project_base(), source.name)
+        graph = read_test_results(document, source.tested_commit or "", configuration, run)
         return Source(source, graph, at)
     if version is None:
         raise AdapterError(f"source {source.name!r} is a {source.adapter} paired with no ref")

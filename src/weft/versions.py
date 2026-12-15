@@ -3,7 +3,9 @@
 Each ref is derived with the configuration and the project's policy shapes as
 they are at the ref's commit. When the commit holds no configuration file at
 the project's configuration path, the working tree's configuration and policy
-shapes are used, and the version records it.
+shapes are used, and the version records it. :func:`derive_refs` also takes
+each ref's sources and profile use from the ``[model]`` table at the ref's
+commit (decision 0021).
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from rdflib import Graph
 from weft.configuration import (
     Configuration,
     ConfigurationError,
+    ModelSettings,
     RecordedRef,
     parse_configuration,
     shapes_setting,
@@ -46,6 +49,7 @@ from weft.refs import (
     top_level,
     utf8,
 )
+from weft.settings import Selection, library_configurations, packaged_sources
 from weft.toolkit import export_texts
 
 
@@ -513,5 +517,154 @@ def derive_versions(
             packaged,
             libraries,
         )
+        for ref, commit in commits
+    ]
+
+
+def settled_model(
+    own: Configuration | None,
+    root: Path,
+    commit: str,
+    selection: Selection,
+    configuration: Configuration,
+    configuration_file: str | Path,
+) -> ModelSettings:
+    """Return the model settings of :func:`model_at`, given ``own``, the configuration at
+    ``commit`` as :func:`configuration_at` returns it.
+
+    Raises:
+        weft.configuration.ConfigurationError: As :func:`model_at` states.
+        weft.refs.RefError: ``configuration_file`` is refused as
+            :func:`configuration_path` states.
+    """
+    if own is None or own.model is None:
+        return selection.over(configuration.model, str(configuration_file))
+    return selection.over(own.model, f"{commit}:{configuration_path(root, configuration_file)}")
+
+
+def model_at(
+    root: Path,
+    commit: str,
+    selection: Selection,
+    configuration: Configuration,
+    configuration_file: str | Path,
+) -> ModelSettings:
+    """Return the model settings a ref is derived with at ``commit`` (decision 0021).
+
+    The settings are those of the ``[model]`` table of the configuration at
+    ``commit``, or of ``configuration`` when ``commit`` holds no configuration
+    file or its file holds no ``[model]`` table, each replaced by the one
+    ``selection`` gives.
+
+    Args:
+        root: The project's root directory, inside a git working tree.
+        commit: The full hash of the commit.
+        selection: The model settings the command line gives.
+        configuration: The project's configuration, read from the working tree.
+        configuration_file: The path of the working tree's ``weft.toml``, as
+            :func:`configuration_path` takes it.
+
+    Raises:
+        weft.configuration.ConfigurationError: Neither the settings nor
+            ``selection`` names a source pattern; the message names the
+            configuration that holds the settings. Or the configuration at
+            ``commit`` is invalid.
+        weft.refs.RefError: ``configuration_file`` is refused as
+            :func:`configuration_path` states, or the configuration cannot be
+            read at ``commit``.
+    """
+    own = configuration_at(root, commit, configuration_file)
+    return settled_model(own, root, commit, selection, configuration, configuration_file)
+
+
+def derive_ref(
+    root: Path,
+    ref: RecordedRef,
+    commit: str,
+    selection: Selection,
+    library: Path,
+    configuration: Configuration,
+    configuration_file: str | Path,
+) -> Version:
+    """Derive ``ref`` at ``commit`` with the model settings of that commit (decision 0021).
+
+    The settings are those :func:`model_at` returns. The version is the one
+    :func:`derive_version` returns for those sources and the packaged library
+    packages those settings use.
+    When ``commit`` holds a configuration file with no ``[model]`` table and a
+    setting is taken from the ``[model]`` table of ``configuration``, the
+    version also records the working tree's configuration file as
+    :func:`working_tree_configuration` identifies it.
+
+    Args:
+        root: The project's root directory, inside a git working tree.
+        ref: The recorded ref ``commit`` resolved from.
+        commit: The full hash of the commit to read the sources at.
+        selection: The model settings the command line gives.
+        library: The standard library directory.
+        configuration: The project's configuration, read from the working
+            tree as ``weft.settings.read_project`` reads it with ``selection``.
+        configuration_file: The path of the working tree's ``weft.toml``, as
+            :func:`configuration_path` takes it.
+
+    Raises:
+        weft.configuration.ConfigurationError: Neither the settings nor
+            ``selection`` names a source pattern; the message names the
+            configuration that holds the settings. Otherwise as
+            :func:`derive_version` states.
+        weft.refs.RefError: As :func:`derive_version` states.
+        weft.toolkit.ToolkitError: As :func:`derive_version` states.
+        weft.normative.DerivationError: As :func:`derive_version` states.
+    """
+    own = configuration_at(root, commit, configuration_file)
+    model = settled_model(own, root, commit, selection, configuration, configuration_file)
+    version = derive_version(
+        root,
+        ref,
+        commit,
+        model.sources,
+        library,
+        configuration,
+        configuration_file,
+        packaged_sources(model),
+        library_configurations(model),
+    )
+    reads_working_tree_table = (
+        own is not None
+        and own.model is None
+        and configuration.model is not None
+        and (selection.sources is None or selection.profile is None)
+    )
+    if not reads_working_tree_table:
+        return version
+    return version._replace(working_tree=working_tree_configuration(root, configuration_file))
+
+
+def derive_refs(
+    root: Path,
+    configuration: Configuration,
+    configuration_file: str | Path,
+    selection: Selection,
+    library: Path,
+) -> list[Version]:
+    """Derive every ref the configuration records as :func:`derive_ref` derives one.
+
+    Every ref is resolved before any is derived, as :func:`derive_versions`
+    resolves them. The arguments and the other errors are those of
+    :func:`derive_ref`.
+
+    Returns:
+        One version per recorded ref, in the configuration's order.
+
+    Raises:
+        weft.refs.RefError: ``configuration_file`` is refused as
+            :func:`configuration_path` states, a ref does not resolve, or a
+            tag resolves to a commit other than the one the configuration
+            records.
+    """
+    path = configuration_path(root, configuration_file)
+    commits = [(ref, resolve(root, ref)) for ref in configuration.refs]
+    return [
+        derive_ref(root, ref, commit, selection, library, configuration, path)
         for ref, commit in commits
     ]
