@@ -1482,9 +1482,9 @@ def as_data(value: Any) -> Any:
     """
     if isinstance(value, tuple) and hasattr(value, "_asdict"):
         omitted = {"parts"} if isinstance(value, Link) else set()
-        for field in OMITTED_WHEN_EMPTY.get(type(value), ()):
-            if getattr(value, field) == ():
-                omitted.add(field)
+        for kind, fields in OMITTED_WHEN_EMPTY.items():
+            if isinstance(value, kind):
+                omitted.update(field for field in fields if getattr(value, field) == ())
         return {key: as_data(item) for key, item in value._asdict().items() if key not in omitted}
     if isinstance(value, tuple):
         return [as_data(item) for item in value]
