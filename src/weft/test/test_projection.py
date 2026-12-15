@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from rdflib import OWL, RDF, Graph, Literal, URIRef
 from rdflib.namespace import Namespace
+from rdflib.term import Node
 
 from weft import profile, projection, report, vocabulary
 from weft.configuration import CONFIGURATION_FILE, Configuration, read_configuration
@@ -988,7 +989,7 @@ def test_the_models_use_every_projection_term(
         graph += derived.graph
         graph += derived.report
     terms = projection.vocabulary()
-    enumerations = {
+    enumerations: dict[Node, URIRef] = {
         PROJECTION.VerificationMethod: PROJECTION.verificationMethod,
         PROJECTION.ImplementationStatus: PROJECTION.implementationStatus,
     }
