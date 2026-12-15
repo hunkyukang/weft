@@ -1413,6 +1413,7 @@ PROFILE_SHAPES = {
         "RequirementVerificationMethodShape",
         "RequirementVerificationCaseShape",
         "RequirementShortNameShape",
+        "ImplementationValueShape",
     )
 }
 METHOD_MESSAGE = "A requirement has no verification method."
