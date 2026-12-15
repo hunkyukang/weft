@@ -7,6 +7,7 @@ package WeftSatisfaction {
 	allocate WeftRequirements::R1::'R1.5' to Weft::derivation;
 	allocate WeftRequirements::R1::'R1.5' to Weft::validation;
 	allocate WeftRequirements::R1::'R1.5' to Weft::intentRunner;
+	satisfy WeftRequirements::R1::'R1.6' by Weft::repository;
 
 	satisfy WeftRequirements::R2::'R2.1' by Weft::derivation;
 	satisfy WeftRequirements::R2::'R2.2' by Weft::derivation;
@@ -65,6 +66,8 @@ package WeftSatisfaction {
 	satisfy WeftRequirements::R8::'R8.1' by Weft::reports;
 	allocate WeftRequirements::R8::'R8.2' to Weft::reports;
 	allocate WeftRequirements::R8::'R8.3' to Weft::reports;
+	satisfy WeftRequirements::R8::'R8.4' by Weft::reports;
+	satisfy WeftRequirements::R8::'R8.4' by Weft::cli;
 
 	allocate WeftRequirements::R9::'R9.1' to Weft::mcpService;
 	satisfy WeftRequirements::R9::'R9.2' by Weft::mcpService;
@@ -72,6 +75,15 @@ package WeftSatisfaction {
 	satisfy WeftRequirements::R9::'R9.4' by Weft::mcpService;
 
 	allocate WeftRequirements::R10::'R10.1' to Weft::cli;
+	satisfy WeftRequirements::R10::'R10.2' by Weft::cli;
+	satisfy WeftRequirements::R10::'R10.2' by Weft::derivation;
+	satisfy WeftRequirements::R10::'R10.3' by Weft::cli;
+	satisfy WeftRequirements::R10::'R10.4' by Weft::cli;
+	satisfy WeftRequirements::R10::'R10.4' by Weft::repository;
+	satisfy WeftRequirements::R10::'R10.5' by Weft::cli;
+	satisfy WeftRequirements::R10::'R10.6' by Weft::cli;
+	satisfy WeftRequirements::R10::'R10.7' by Weft::cli;
+	satisfy WeftRequirements::R10::'R10.8' by Weft::cli;
 
 	allocate WeftRequirements::R11::'R11.1' to Weft::identityPatches;
 	allocate WeftRequirements::R11::'R11.2' to Weft::identityPatches;

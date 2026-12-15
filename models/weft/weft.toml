@@ -10,6 +10,7 @@ base = "https://github.com/zwelz3/weft/commit/"
 
 [key-kind.test]
 base = "https://example.org/weft/weft/test/"
+identifier = "pytest-node-id"
 
 [key-kind.decision]
 base = "https://example.org/weft/decision/"

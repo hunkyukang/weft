@@ -8,13 +8,33 @@ package WeftVerification {
 		objective {
 			verify WeftRequirements::R1::'R1.1';
 			verify WeftRequirements::R1::'R1.4';
+			verify WeftRequirements::R1::'R1.6';
+			verify WeftRequirements::R10::'R10.4';
 		}
 		@TraceLinks {
 			validatedBy = (
 				"test:src/weft/test/test_pins.py::test_toolkit_and_library_pins_agree",
 				"test:src/weft/test/test_pins.py::test_ci_and_the_build_script_read_the_pin_file",
 				"test:src/weft/test/test_bfo_roles.py::test_no_document_has_an_ice_bear_a_role",
-				"test:src/weft/test/test_bfo_roles.py::test_concretization_axioms_route_through_inherence"
+				"test:src/weft/test/test_bfo_roles.py::test_concretization_axioms_route_through_inherence",
+				"test:src/weft/test/test_build_docs_pages.py::test_a_model_is_a_directory_of_models_that_holds_a_configuration",
+				"test:src/weft/test/test_build_docs_pages.py::test_the_index_lists_each_generated_model_and_states_each_note",
+				"test:src/weft/test/test_build_docs_pages.py::test_without_the_bindings_the_index_says_so_and_the_other_pages_build",
+				"test:src/weft/test/test_build_docs_pages.py::test_without_a_standard_library_the_index_names_the_ways_to_get_one",
+				"test:src/weft/test/test_build_docs_pages.py::test_the_pages_of_the_profile_corpus_are_those_of_the_checkouts_head",
+				"test:src/weft/test/test_build_docs_pages.py::test_a_recorded_commit_the_history_lacks_is_named_and_the_other_pages_build",
+				"test:src/weft/test/test_build_docs_pages.py::test_without_git_the_index_says_so",
+				"test:src/weft/test/test_build_docs_pages.py::test_the_clone_is_at_the_checkouts_head_with_each_recorded_branch_at_it",
+				"test:src/weft/test/test_standard_library.py::test_the_option_comes_before_the_variable_and_the_variable_before_the_installed_directory",
+				"test:src/weft/test/test_standard_library.py::test_a_missing_library_names_the_three_ways_to_give_one",
+				"test:src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform",
+				"test:src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit",
+				"test:src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory",
+				"test:src/weft/test/test_standard_library.py::test_only_install_and_weft_issues_reach_a_remote_and_only_their_commands_call_them",
+				"test:src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file",
+				"test:src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use",
+				"test:src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it",
+				"test:src/weft/test/test_cli.py::test_check_and_validate_make_no_network_request"
 			);
 		}
 	}
@@ -25,7 +45,14 @@ package WeftVerification {
 			verify WeftRequirements::R1::'R1.2';
 		}
 		@TraceLinks {
-			validatedBy = "test:src/weft/test/test_build_toolkit.py::test_a_stale_patch_is_named_with_gits_message";
+			validatedBy = (
+				"test:src/weft/test/test_build_toolkit.py::test_a_stale_patch_is_named_with_gits_message",
+				"test:src/weft/test/test_build_toolkit.py::test_the_build_fetches_the_pinned_commit_and_checks_the_library_pin",
+				"test:src/weft/test/test_build_toolkit.py::test_the_build_applies_the_patches_in_name_order_before_maturin",
+				"test:src/weft/test/test_build_toolkit.py::test_ci_and_the_pixi_task_build_the_bindings_with_the_script",
+				"test:src/weft/test/test_package.py::test_the_installed_bindings_are_built_with_the_patch_series",
+				"test:src/weft/test/test_package.py::test_the_installed_bindings_are_the_release_the_versions_table_names"
+			);
 		}
 	}
 
@@ -54,6 +81,7 @@ package WeftVerification {
 			verify WeftRequirements::R4::'R4.2';
 			verify WeftRequirements::R4::'R4.5';
 			verify WeftRequirements::R6::'R6.4';
+			verify WeftRequirements::R10::'R10.2';
 		}
 		@TraceLinks {
 			validatedBy = (
@@ -82,6 +110,8 @@ package WeftVerification {
 				"test:src/weft/test/test_ontology.py::test_a_library_package_with_no_base_fails_naming_the_setting",
 				"test:src/weft/test/test_profile.py::test_a_test_identifier_links_the_requirement_to_the_tests_iri",
 				"test:src/weft/test/test_profile.py::test_a_test_key_on_a_verification_case_links_the_case_by_uses_test_script",
+				"test:src/weft/test/test_pytest_plugin.py::test_a_test_the_model_names_the_inventory_and_the_junit_report_hold_is_one_iri",
+				"test:src/weft/test/test_configuration.py::test_a_key_kind_states_that_its_keys_hold_pytest_node_ids",
 				"test:src/weft/test/test_profile.py::test_the_corpus_emits_every_trace_property_as_an_object_property",
 				"test:src/weft/test/test_profile.py::test_a_key_of_an_unconfigured_kind_names_the_setting",
 				"test:src/weft/test/test_profile.py::test_trace_links_about_several_elements_link_each_of_them",
@@ -103,7 +133,17 @@ package WeftVerification {
 				"test:src/weft/test/test_holons.py::test_a_branch_without_a_local_branch_resolves_to_origins",
 				"test:src/weft/test/test_configuration.py::test_a_project_records_its_repository_branches_and_baseline_tags",
 				"test:src/weft/test/test_configuration.py::test_a_malformed_ref_or_repository_is_refused",
-				"test:src/weft/test/test_configuration.py::test_a_ref_name_is_accepted_exactly_when_git_creates_it"
+				"test:src/weft/test/test_configuration.py::test_a_ref_name_is_accepted_exactly_when_git_creates_it",
+				"test:src/weft/test/test_configuration.py::test_the_model_table_states_the_sources_and_the_profile",
+				"test:src/weft/test/test_configuration.py::test_a_malformed_model_table_is_refused",
+				"test:src/weft/test/test_settings.py::test_an_option_overrides_the_model_table",
+				"test:src/weft/test/test_settings.py::test_each_ref_is_derived_with_the_model_table_of_its_own_commit",
+				"test:src/weft/test/test_settings.py::test_an_option_applies_to_every_ref",
+				"test:src/weft/test/test_settings.py::test_a_commit_without_a_model_table_takes_the_working_trees",
+				"test:src/weft/test/test_settings.py::test_a_ref_that_takes_the_working_trees_model_table_records_that_file",
+				"test:src/weft/test/test_cli.py::test_an_option_overrides_the_model_table",
+				"test:src/weft/test/test_service.py::test_a_project_without_options_reads_its_sources_from_the_model_table",
+				"test:src/weft/test/test_service.py::test_validate_reads_a_ref_with_the_model_table_of_its_commit"
 			);
 		}
 	}
@@ -170,6 +210,8 @@ package WeftVerification {
 				"test:src/weft/test/test_profile.py::test_the_trace_kind_in_a_dependency_body_derives_as_the_prefix_form",
 				"test:src/weft/test/test_profile.py::test_a_test_identifier_links_the_requirement_to_the_tests_iri",
 				"test:src/weft/test/test_profile.py::test_a_test_key_on_a_verification_case_links_the_case_by_uses_test_script",
+				"test:src/weft/test/test_pytest_plugin.py::test_a_test_the_model_names_the_inventory_and_the_junit_report_hold_is_one_iri",
+				"test:src/weft/test/test_configuration.py::test_a_key_kind_states_that_its_keys_hold_pytest_node_ids",
 				"test:src/weft/test/test_profile.py::test_the_corpus_emits_every_trace_property_as_an_object_property",
 				"test:src/weft/test/test_profile.py::test_a_key_of_an_unconfigured_kind_names_the_setting",
 				"test:src/weft/test/test_profile.py::test_trace_links_about_several_elements_link_each_of_them",
@@ -235,6 +277,8 @@ package WeftVerification {
 				"test:src/weft/test/test_holons.py::test_the_test_inventory_source_holon_tags_five_tests_with_svc_comqueue_013",
 				"test:src/weft/test/test_pytest_plugin.py::test_collect_only_writes_one_row_per_test_with_its_requirement_markers",
 				"test:src/weft/test/test_pytest_plugin.py::test_the_inventory_and_the_junit_report_of_a_run_mint_one_iri_per_test",
+				"test:src/weft/test/test_pytest_plugin.py::test_a_test_is_identified_as_pytests_junit_xml_identifies_it",
+				"test:src/weft/test/test_pytest_plugin.py::test_two_tests_with_one_junit_identifier_are_refused",
 				"test:src/weft/test/test_pytest_plugin.py::test_the_corpus_inventory_is_the_one_the_plugin_writes_for_the_corpus_tests",
 				"test:src/weft/test/test_issues.py::test_the_corpus_inventory_tags_each_test_with_a_requirement_of_the_model",
 				"test:src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives",
@@ -256,6 +300,9 @@ package WeftVerification {
 				"test:src/weft/test/test_projection.py::test_the_thread_queries_take_weft_namespaces_from_one_definition",
 				"test:src/weft/test/test_adapters.py::test_each_tagged_test_has_its_outcome_and_commit",
 				"test:src/weft/test/test_adapters.py::test_a_junit_report_gives_each_test_its_outcome",
+				"test:src/weft/test/test_adapters.py::test_two_reports_of_one_test_at_two_commits_give_two_results_of_the_test_a_key_names",
+				"test:src/weft/test/test_adapters.py::test_a_result_has_the_start_time_its_report_gives_with_a_utc_offset",
+				"test:src/weft/test/test_report.py::test_the_corpus_keys_inventory_and_reports_meet_on_each_test_the_model_names",
 				"test:src/weft/test/test_adapters.py::test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range",
 				"test:src/weft/test/test_holons.py::test_the_test_result_source_holon_holds_each_tests_outcome_and_commit",
 				"test:src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives",
@@ -382,6 +429,7 @@ package WeftVerification {
 		objective {
 			verify WeftRequirements::R8::'R8.1';
 			verify WeftRequirements::R8::'R8.2';
+			verify WeftRequirements::R8::'R8.4';
 		}
 		@TraceLinks {
 			validatedBy = (
@@ -390,6 +438,10 @@ package WeftVerification {
 				"test:src/weft/test/test_report.py::test_svc_comqueue_013_is_new_between_the_base_and_the_captured_ref",
 				"test:src/weft/test/test_report.py::test_svc_comqueue_013_is_removed_between_the_captured_and_the_base_ref",
 				"test:src/weft/test/test_report.py::test_the_fixtures_rows_carry_each_column",
+				"test:src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap",
+				"test:src/weft/test/test_report.py::test_a_result_is_a_latest_result_unless_another_of_the_test_started_later",
+				"test:src/weft/test/test_report.py::test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result",
+				"test:src/weft/test/test_report.py::test_a_results_commit_is_labeled_by_its_short_hash_lengthened_until_two_labels_differ",
 				"test:src/weft/test/test_report.py::test_a_subrequirement_of_a_satisfied_requirement_is_satisfied_through_it",
 				"test:src/weft/test/test_report.py::test_the_method_is_read_wherever_the_profile_accepts_it",
 				"test:src/weft/test/test_report.py::test_a_usage_of_a_verification_case_is_listed_with_the_case",
@@ -406,11 +458,53 @@ package WeftVerification {
 				"test:src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number",
 				"test:src/weft/test/test_report.py::test_a_key_is_the_literal_text_of_its_markdown_link",
 				"test:src/weft/test/test_report.py::test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri",
+				"test:src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results",
+				"test:src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request",
+				"test:src/weft/test/test_report.py::test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_side",
 				"test:src/weft/test/test_report.py::test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry",
 				"test:src/weft/test/test_report.py::test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps",
 				"test:src/weft/test/test_report.py::test_the_verification_case_of_comqueues_tests_verifies_and_tests_no_requirement",
 				"test:src/weft/test/test_report.py::test_subrequirements_and_framed_concerns_are_satisfied_at_any_depth",
-				"test:src/weft/test/test_report.py::test_components_include_unstereotyped_satisfying_elements_and_unnamed_components"
+				"test:src/weft/test/test_report.py::test_components_include_unstereotyped_satisfying_elements_and_unnamed_components",
+				"test:src/weft/test/test_documentation.py::test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package",
+				"test:src/weft/test/test_documentation.py::test_a_configuration_read_from_the_working_tree_is_stated_without_an_object_id",
+				"test:src/weft/test/test_documentation.py::test_a_package_page_lists_each_named_element_with_its_kind_and_metadata",
+				"test:src/weft/test/test_documentation.py::test_an_interface_is_listed_with_its_ends",
+				"test:src/weft/test/test_documentation.py::test_a_requirement_is_listed_with_its_text_and_its_links",
+				"test:src/weft/test/test_documentation.py::test_the_corpus_uses_every_relation_and_both_kinds_of_end",
+				"test:src/weft/test/test_documentation.py::test_the_views_page_holds_the_plantuml_text_of_each_view_with_content",
+				"test:src/weft/test/test_documentation.py::test_the_pages_are_the_same_on_a_second_run",
+				"test:src/weft/test/test_documentation.py::test_writing_removes_only_the_pages_an_earlier_run_wrote",
+				"test:src/weft/test/test_documentation.py::test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing",
+				"test:src/weft/test/test_documentation.py::test_a_listed_path_that_a_link_takes_outside_or_that_is_a_directory_is_left",
+				"test:src/weft/test/test_documentation.py::test_a_manifest_that_is_not_utf_8_is_named",
+				"test:src/weft/test/test_documentation.py::test_no_text_of_a_model_is_markup_on_a_page_or_in_a_report",
+				"test:src/weft/test/test_documentation.py::test_a_ref_name_is_text_in_the_title_of_each_page",
+				"test:src/weft/test/test_documentation.py::test_the_plantuml_text_cannot_close_its_code_block",
+				"test:src/weft/test/test_documentation.py::test_no_page_is_written_through_a_symbolic_link",
+				"test:src/weft/test/test_report.py::test_no_text_of_a_report_or_a_comparison_is_markup",
+				"test:src/weft/test/test_report.py::test_a_results_commit_is_text_in_its_label_and_linked_only_when_it_is_an_http_iri",
+				"test:src/weft/test/test_markdown.py::test_a_value_is_read_as_its_text_on_every_kind_of_line",
+				"test:src/weft/test/test_markdown.py::test_a_table_has_one_row_per_record_whatever_a_cell_holds",
+				"test:src/weft/test/test_markdown.py::test_myst_reads_no_directive_no_role_and_no_html_in_a_value",
+				"test:src/weft/test/test_markdown.py::test_text_writes_one_line_and_a_reference_for_each_markup_character",
+				"test:src/weft/test/test_markdown.py::test_a_code_span_holds_a_git_object_id_and_no_other_text",
+				"test:src/weft/test/test_markdown.py::test_a_link_destination_holds_nothing_that_ends_it_and_only_http_is_linked",
+				"test:src/weft/test/test_markdown.py::test_a_fence_is_longer_than_every_run_of_backticks_in_its_content",
+				"test:src/weft/test/test_markdown.py::test_a_page_refuses_a_line_no_writer_function_made",
+				"test:src/weft/test/test_markdown.py::test_a_writer_makes_markdown_only_by_the_functions_that_escape_a_value",
+				"test:src/weft/test/test_markdown.py::test_every_function_that_returns_a_page_returns_what_page_assembled",
+				"test:src/weft/test/test_markdown.py::test_the_pages_of_a_ref_are_what_those_functions_return",
+				"test:src/weft/test/test_documentation.py::test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base",
+				"test:src/weft/test/test_documentation.py::test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escaped",
+				"test:src/weft/test/test_documentation.py::test_page_file_names_are_distinct_without_case",
+				"test:src/weft/test/test_documentation.py::test_every_documentation_query_selects_the_columns_its_header_states",
+				"test:src/weft/test/test_documentation.py::test_the_fprime_model_has_a_page_per_package_and_its_components_links",
+				"test:src/weft/test/test_documentation.py::test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing",
+				"test:src/weft/test/test_documentation.py::test_weft_docs_reads_the_commit_and_not_the_working_tree",
+				"test:src/weft/test/test_documentation.py::test_weft_docs_states_every_problem_that_stops_it_at_once",
+				"test:src/weft/test/test_documentation.py::test_the_model_is_read_by_the_documentation_queries_and_no_other",
+				"test:src/weft/test/test_guide.py::test_the_documentation_of_the_guides_project_lists_its_elements_and_links"
 			);
 		}
 	}
@@ -445,6 +539,8 @@ package WeftVerification {
 				"test:src/weft/test/test_service.py::test_validate_gives_the_untargeted_severity_a_ref_declares",
 				"test:src/weft/test/test_service.py::test_the_working_tree_takes_the_untargeted_severity_of_the_current_ref",
 				"test:src/weft/test/test_service.py::test_a_severity_declared_for_the_working_trees_holon_precedes_the_current_refs",
+				"test:src/weft/test/test_service.py::test_validate_refuses_the_working_tree_when_the_current_ref_declares_two_untargeted_severities",
+				"test:src/weft/test/test_service.py::test_one_severity_for_the_working_trees_holon_precedes_two_for_the_current_refs",
 				"test:src/weft/test/test_service.py::test_validate_names_no_holon_for_the_working_tree_and_lists_untracked_sources",
 				"test:src/weft/test/test_service.py::test_validate_derives_a_recorded_ref_and_only_that_ref",
 				"test:src/weft/test/test_service.py::test_validate_refuses_a_ref_the_configuration_does_not_record",
@@ -475,16 +571,126 @@ package WeftVerification {
 	verification <'VER-014'> cliTests {
 		subject tested : Cli = Weft::cli;
 		objective {
+			verify WeftRequirements::R8::'R8.4';
 			verify WeftRequirements::R10::'R10.1';
+			verify WeftRequirements::R10::'R10.2';
+			verify WeftRequirements::R10::'R10.3';
+			verify WeftRequirements::R10::'R10.4';
+			verify WeftRequirements::R10::'R10.5';
+			verify WeftRequirements::R10::'R10.6';
+			verify WeftRequirements::R10::'R10.7';
+			verify WeftRequirements::R10::'R10.8';
 		}
 		@TraceLinks {
 			validatedBy = (
+				"test:src/weft/test/test_documentation.py::test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package",
+				"test:src/weft/test/test_documentation.py::test_a_configuration_read_from_the_working_tree_is_stated_without_an_object_id",
+				"test:src/weft/test/test_documentation.py::test_a_package_page_lists_each_named_element_with_its_kind_and_metadata",
+				"test:src/weft/test/test_documentation.py::test_an_interface_is_listed_with_its_ends",
+				"test:src/weft/test/test_documentation.py::test_a_requirement_is_listed_with_its_text_and_its_links",
+				"test:src/weft/test/test_documentation.py::test_the_corpus_uses_every_relation_and_both_kinds_of_end",
+				"test:src/weft/test/test_documentation.py::test_the_views_page_holds_the_plantuml_text_of_each_view_with_content",
+				"test:src/weft/test/test_documentation.py::test_the_pages_are_the_same_on_a_second_run",
+				"test:src/weft/test/test_documentation.py::test_writing_removes_only_the_pages_an_earlier_run_wrote",
+				"test:src/weft/test/test_documentation.py::test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing",
+				"test:src/weft/test/test_documentation.py::test_a_listed_path_that_a_link_takes_outside_or_that_is_a_directory_is_left",
+				"test:src/weft/test/test_documentation.py::test_a_manifest_that_is_not_utf_8_is_named",
+				"test:src/weft/test/test_documentation.py::test_no_text_of_a_model_is_markup_on_a_page_or_in_a_report",
+				"test:src/weft/test/test_documentation.py::test_a_ref_name_is_text_in_the_title_of_each_page",
+				"test:src/weft/test/test_documentation.py::test_the_plantuml_text_cannot_close_its_code_block",
+				"test:src/weft/test/test_documentation.py::test_no_page_is_written_through_a_symbolic_link",
+				"test:src/weft/test/test_report.py::test_no_text_of_a_report_or_a_comparison_is_markup",
+				"test:src/weft/test/test_report.py::test_a_results_commit_is_text_in_its_label_and_linked_only_when_it_is_an_http_iri",
+				"test:src/weft/test/test_markdown.py::test_a_value_is_read_as_its_text_on_every_kind_of_line",
+				"test:src/weft/test/test_markdown.py::test_a_table_has_one_row_per_record_whatever_a_cell_holds",
+				"test:src/weft/test/test_markdown.py::test_myst_reads_no_directive_no_role_and_no_html_in_a_value",
+				"test:src/weft/test/test_markdown.py::test_text_writes_one_line_and_a_reference_for_each_markup_character",
+				"test:src/weft/test/test_markdown.py::test_a_code_span_holds_a_git_object_id_and_no_other_text",
+				"test:src/weft/test/test_markdown.py::test_a_link_destination_holds_nothing_that_ends_it_and_only_http_is_linked",
+				"test:src/weft/test/test_markdown.py::test_a_fence_is_longer_than_every_run_of_backticks_in_its_content",
+				"test:src/weft/test/test_markdown.py::test_a_page_refuses_a_line_no_writer_function_made",
+				"test:src/weft/test/test_markdown.py::test_a_writer_makes_markdown_only_by_the_functions_that_escape_a_value",
+				"test:src/weft/test/test_markdown.py::test_every_function_that_returns_a_page_returns_what_page_assembled",
+				"test:src/weft/test/test_markdown.py::test_the_pages_of_a_ref_are_what_those_functions_return",
+				"test:src/weft/test/test_documentation.py::test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base",
+				"test:src/weft/test/test_documentation.py::test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escaped",
+				"test:src/weft/test/test_documentation.py::test_page_file_names_are_distinct_without_case",
+				"test:src/weft/test/test_documentation.py::test_every_documentation_query_selects_the_columns_its_header_states",
+				"test:src/weft/test/test_documentation.py::test_the_fprime_model_has_a_page_per_package_and_its_components_links",
+				"test:src/weft/test/test_documentation.py::test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing",
+				"test:src/weft/test/test_documentation.py::test_weft_docs_reads_the_commit_and_not_the_working_tree",
+				"test:src/weft/test/test_documentation.py::test_weft_docs_states_every_problem_that_stops_it_at_once",
+				"test:src/weft/test/test_documentation.py::test_the_model_is_read_by_the_documentation_queries_and_no_other",
+				"test:src/weft/test/test_guide.py::test_the_documentation_of_the_guides_project_lists_its_elements_and_links",
 				"test:src/weft/test/test_report.py::test_weft_report_renders_a_ref_and_its_comparison",
 				"test:src/weft/test/test_report.py::test_weft_report_fails_on_a_source_file_it_cannot_read",
 				"test:src/weft/test/test_report.py::test_weft_report_writes_a_toolkit_error_of_several_lines_as_one_line",
 				"test:src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref",
 				"test:src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request",
-				"test:src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration"
+				"test:src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request",
+				"test:src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration",
+				"test:src/weft/test/test_cli.py::test_check_writes_one_line_per_finding_and_fails",
+				"test:src/weft/test/test_cli.py::test_check_writes_the_tools_output_as_json",
+				"test:src/weft/test/test_cli.py::test_check_exits_with_2_when_it_cannot_run",
+				"test:src/weft/test/test_cli.py::test_validate_fails_on_a_violation_and_groups_the_results_by_severity",
+				"test:src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json",
+				"test:src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit",
+				"test:src/weft/test/test_cli.py::test_validate_counts_the_rules_of_the_shapes_it_does_not_run",
+				"test:src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk",
+				"test:src/weft/test/test_cli.py::test_a_command_without_the_bindings_writes_one_line_and_no_traceback",
+				"test:src/weft/test/test_cli.py::test_an_exception_main_does_not_name_writes_one_line_and_no_traceback",
+				"test:src/weft/test/test_cli.py::test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied",
+				"test:src/weft/test/test_cli.py::test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record",
+				"test:src/weft/test/test_cli.py::test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record",
+				"test:src/weft/test/test_cli.py::test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation",
+				"test:src/weft/test/test_cli.py::test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone",
+				"test:src/weft/test/test_configuration.py::test_the_model_table_states_the_sources_and_the_profile",
+				"test:src/weft/test/test_configuration.py::test_a_malformed_model_table_is_refused",
+				"test:src/weft/test/test_settings.py::test_an_option_overrides_the_model_table",
+				"test:src/weft/test/test_settings.py::test_each_ref_is_derived_with_the_model_table_of_its_own_commit",
+				"test:src/weft/test/test_settings.py::test_an_option_applies_to_every_ref",
+				"test:src/weft/test/test_settings.py::test_a_commit_without_a_model_table_takes_the_working_trees",
+				"test:src/weft/test/test_settings.py::test_a_ref_that_takes_the_working_trees_model_table_records_that_file",
+				"test:src/weft/test/test_cli.py::test_an_option_overrides_the_model_table",
+				"test:src/weft/test/test_service.py::test_a_project_without_options_reads_its_sources_from_the_model_table",
+				"test:src/weft/test/test_service.py::test_validate_reads_a_ref_with_the_model_table_of_its_commit",
+				"test:src/weft/test/test_settings.py::test_the_configuration_is_found_in_the_directory_or_the_nearest_one_above_it",
+				"test:src/weft/test/test_settings.py::test_the_search_stops_at_the_top_level_of_the_git_working_tree",
+				"test:src/weft/test/test_cli.py::test_report_finds_the_configuration_from_a_directory_below_it",
+				"test:src/weft/test/test_cli.py::test_a_command_without_a_configuration_names_weft_init",
+				"test:src/weft/test/test_cli.py::test_the_root_is_the_directory_of_the_configuration",
+				"test:src/weft/test/test_issues.py::test_weft_sync_issues_finds_the_configuration_above_the_working_directory",
+				"test:src/weft/test/test_standard_library.py::test_the_option_comes_before_the_variable_and_the_variable_before_the_installed_directory",
+				"test:src/weft/test/test_standard_library.py::test_a_missing_library_names_the_three_ways_to_give_one",
+				"test:src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform",
+				"test:src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit",
+				"test:src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory",
+				"test:src/weft/test/test_standard_library.py::test_only_install_and_weft_issues_reach_a_remote_and_only_their_commands_call_them",
+				"test:src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file",
+				"test:src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use",
+				"test:src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it",
+				"test:src/weft/test/test_cli.py::test_check_and_validate_make_no_network_request",
+				"test:src/weft/test/test_cli.py::test_init_then_report_needs_no_other_option",
+				"test:src/weft/test/test_cli.py::test_init_writes_the_project_the_model_and_the_current_branch",
+				"test:src/weft/test/test_cli.py::test_init_does_not_write_over_a_configuration",
+				"test:src/weft/test/test_cli.py::test_init_invents_no_base",
+				"test:src/weft/test/test_cli.py::test_init_refuses_a_base_that_is_not_an_absolute_iri_ending_in_a_separator",
+				"test:src/weft/test/test_settings.py::test_the_first_configuration_holds_the_project_the_model_and_the_current_branch",
+				"test:src/weft/test/test_configuration.py::test_every_problem_of_a_configuration_is_reported_in_one_error",
+				"test:src/weft/test/test_configuration.py::test_the_problems_of_every_document_are_reported_in_one_error",
+				"test:src/weft/test/test_cli.py::test_report_states_every_problem_that_stops_it_at_once",
+				"test:src/weft/test/test_cli.py::test_report_states_every_problem_of_the_configuration_at_once",
+				"test:src/weft/test/test_cli.py::test_init_reports_every_value_it_refuses",
+				"test:src/weft/test/test_reference.py::test_a_file_that_uses_every_key_of_the_schema_is_accepted",
+				"test:src/weft/test/test_reference.py::test_the_reader_refuses_a_table_and_a_key_the_schema_does_not_name",
+				"test:src/weft/test/test_reference.py::test_every_key_the_reader_names_is_a_key_of_the_schema",
+				"test:src/weft/test/test_reference.py::test_the_page_states_every_table_and_key_with_its_type_requirement_and_default",
+				"test:src/weft/test/test_reference.py::test_a_key_added_to_the_schema_is_accepted_and_is_on_the_page",
+				"test:src/weft/test/test_guide.py::test_every_command_and_model_of_the_guide_runs_and_writes_what_the_guide_quotes",
+				"test:src/weft/test/test_guide.py::test_the_guides_pages_are_the_pages_the_site_lists",
+				"test:src/weft/test/test_guide.py::test_every_example_file_is_shown_by_the_guide",
+				"test:src/weft/test/test_guide.py::test_the_agent_configuration_starts_the_service_on_the_guides_project",
+				"test:src/weft/test/test_guide.py::test_each_keyword_the_guide_names_is_refused_as_a_name"
 			);
 		}
 	}

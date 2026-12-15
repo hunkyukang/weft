@@ -28,12 +28,19 @@ package WeftRequirements {
 			comment acceptance2 /* Given a patch that does not apply, when the script runs, then it exits non-zero and names the patch. */
 			@SpecItem {
 				priority = PriorityKind::MUST;
-				implementation = ImplementationKind::implemented;
+				implementation = ImplementationKind::verified;
 				constrains = "ToolkitBuild";
 			}
 			@VerificationMethod { kind = (VerificationMethodKind::test, VerificationMethodKind::inspect); }
 			@TraceLinks {
-				validatedBy = "test:src/weft/test/test_build_toolkit.py::test_a_stale_patch_is_named_with_gits_message";
+				validatedBy = (
+					"test:src/weft/test/test_build_toolkit.py::test_a_stale_patch_is_named_with_gits_message",
+					"test:src/weft/test/test_build_toolkit.py::test_the_build_fetches_the_pinned_commit_and_checks_the_library_pin",
+					"test:src/weft/test/test_build_toolkit.py::test_the_build_applies_the_patches_in_name_order_before_maturin",
+					"test:src/weft/test/test_build_toolkit.py::test_ci_and_the_pixi_task_build_the_bindings_with_the_script",
+					"test:src/weft/test/test_package.py::test_the_installed_bindings_are_built_with_the_patch_series",
+					"test:src/weft/test/test_package.py::test_the_installed_bindings_are_the_release_the_versions_table_names"
+				);
 				decidedBy = "decision:0011";
 			}
 		}
@@ -88,6 +95,30 @@ package WeftRequirements {
 			@VerificationMethod { kind = VerificationMethodKind::test; }
 			@TraceLinks {
 				trackedBy = "issue:47";
+			}
+		}
+
+		requirement <'R1.6'> {
+			doc /* The documentation build MUST include the pages `weft docs` writes for each directory of `models/` that holds a `weft.toml`, at the commit the documentation is built from, with no network request. When the bindings, a standard library, git, or a recorded commit is absent, the build MUST state what is absent on the models' index page and MUST build every other page; and CI MUST fail when a model's pages are not generated (zwelz3/weft#156; AGENTS.md rule 9). */
+			comment acceptance1 /* Given a checkout with the bindings and a standard library, when the pages are generated, then the profile corpus has an index at the checkout's `HEAD` and one page per package. */
+			comment acceptance2 /* Given an environment without the bindings, when the pages are generated, then the models' index page states that the bindings are not installed, the `weft.toml` reference is written, the script exits with status 0, and with `WEFT_DOCS_REQUIRE_MODELS` set it exits with status 1. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Repository";
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_build_docs_pages.py::test_a_model_is_a_directory_of_models_that_holds_a_configuration",
+					"test:src/weft/test/test_build_docs_pages.py::test_the_index_lists_each_generated_model_and_states_each_note",
+					"test:src/weft/test/test_build_docs_pages.py::test_without_the_bindings_the_index_says_so_and_the_other_pages_build",
+					"test:src/weft/test/test_build_docs_pages.py::test_without_a_standard_library_the_index_names_the_ways_to_get_one",
+					"test:src/weft/test/test_build_docs_pages.py::test_the_pages_of_the_profile_corpus_are_those_of_the_checkouts_head",
+					"test:src/weft/test/test_build_docs_pages.py::test_a_recorded_commit_the_history_lacks_is_named_and_the_other_pages_build",
+					"test:src/weft/test/test_build_docs_pages.py::test_without_git_the_index_says_so",
+					"test:src/weft/test/test_build_docs_pages.py::test_the_clone_is_at_the_checkouts_head_with_each_recorded_branch_at_it"
+				);
 			}
 		}
 	}
@@ -363,6 +394,8 @@ package WeftRequirements {
 				validatedBy = (
 					"test:src/weft/test/test_profile.py::test_a_test_identifier_links_the_requirement_to_the_tests_iri",
 					"test:src/weft/test/test_profile.py::test_a_test_key_on_a_verification_case_links_the_case_by_uses_test_script",
+					"test:src/weft/test/test_pytest_plugin.py::test_a_test_the_model_names_the_inventory_and_the_junit_report_hold_is_one_iri",
+					"test:src/weft/test/test_configuration.py::test_a_key_kind_states_that_its_keys_hold_pytest_node_ids",
 					"test:src/weft/test/test_profile.py::test_the_corpus_emits_every_trace_property_as_an_object_property",
 					"test:src/weft/test/test_profile.py::test_a_key_of_an_unconfigured_kind_names_the_setting",
 					"test:src/weft/test/test_profile.py::test_trace_links_about_several_elements_link_each_of_them",
@@ -499,6 +532,8 @@ package WeftRequirements {
 					"test:src/weft/test/test_holons.py::test_the_test_inventory_source_holon_tags_five_tests_with_svc_comqueue_013",
 					"test:src/weft/test/test_pytest_plugin.py::test_collect_only_writes_one_row_per_test_with_its_requirement_markers",
 					"test:src/weft/test/test_pytest_plugin.py::test_the_inventory_and_the_junit_report_of_a_run_mint_one_iri_per_test",
+					"test:src/weft/test/test_pytest_plugin.py::test_a_test_is_identified_as_pytests_junit_xml_identifies_it",
+					"test:src/weft/test/test_pytest_plugin.py::test_two_tests_with_one_junit_identifier_are_refused",
 					"test:src/weft/test/test_pytest_plugin.py::test_the_corpus_inventory_is_the_one_the_plugin_writes_for_the_corpus_tests",
 					"test:src/weft/test/test_issues.py::test_the_corpus_inventory_tags_each_test_with_a_requirement_of_the_model",
 					"test:src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives",
@@ -524,6 +559,9 @@ package WeftRequirements {
 				validatedBy = (
 					"test:src/weft/test/test_adapters.py::test_each_tagged_test_has_its_outcome_and_commit",
 					"test:src/weft/test/test_adapters.py::test_a_junit_report_gives_each_test_its_outcome",
+					"test:src/weft/test/test_adapters.py::test_two_reports_of_one_test_at_two_commits_give_two_results_of_the_test_a_key_names",
+					"test:src/weft/test/test_adapters.py::test_a_result_has_the_start_time_its_report_gives_with_a_utc_offset",
+					"test:src/weft/test/test_report.py::test_the_corpus_keys_inventory_and_reports_meet_on_each_test_the_model_names",
 					"test:src/weft/test/test_adapters.py::test_the_fprime_data_uses_every_adapter_term_and_each_property_with_its_range",
 					"test:src/weft/test/test_holons.py::test_the_test_result_source_holon_holds_each_tests_outcome_and_commit",
 					"test:src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives",
@@ -926,6 +964,10 @@ package WeftRequirements {
 					"test:src/weft/test/test_report.py::test_svc_comqueue_013_is_new_between_the_base_and_the_captured_ref",
 					"test:src/weft/test/test_report.py::test_svc_comqueue_013_is_removed_between_the_captured_and_the_base_ref",
 					"test:src/weft/test/test_report.py::test_the_fixtures_rows_carry_each_column",
+					"test:src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap",
+					"test:src/weft/test/test_report.py::test_a_result_is_a_latest_result_unless_another_of_the_test_started_later",
+					"test:src/weft/test/test_report.py::test_weft_report_shows_each_linked_tests_inventory_state_and_latest_result",
+					"test:src/weft/test/test_report.py::test_a_results_commit_is_labeled_by_its_short_hash_lengthened_until_two_labels_differ",
 					"test:src/weft/test/test_report.py::test_a_subrequirement_of_a_satisfied_requirement_is_satisfied_through_it",
 					"test:src/weft/test/test_report.py::test_the_method_is_read_wherever_the_profile_accepts_it",
 					"test:src/weft/test/test_report.py::test_a_usage_of_a_verification_case_is_listed_with_the_case",
@@ -941,7 +983,10 @@ package WeftRequirements {
 					"test:src/weft/test/test_report.py::test_texts_that_differ_only_in_leading_zeros_have_one_order",
 					"test:src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number",
 					"test:src/weft/test/test_report.py::test_a_key_is_the_literal_text_of_its_markdown_link",
-					"test:src/weft/test/test_report.py::test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri"
+					"test:src/weft/test/test_report.py::test_a_key_is_of_the_kind_with_the_longest_base_that_resolves_to_the_iri",
+					"test:src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results",
+					"test:src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request",
+					"test:src/weft/test/test_report.py::test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_side"
 				);
 			}
 		}
@@ -966,6 +1011,8 @@ package WeftRequirements {
 				validatedBy = (
 					"test:src/weft/test/test_report.py::test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry",
 					"test:src/weft/test/test_report.py::test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps",
+					"test:src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap",
+					"test:src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results",
 					"test:src/weft/test/test_report.py::test_the_verification_case_of_comqueues_tests_verifies_and_tests_no_requirement",
 					"test:src/weft/test/test_report.py::test_subrequirements_and_framed_concerns_are_satisfied_at_any_depth",
 					"test:src/weft/test/test_report.py::test_components_include_unstereotyped_satisfying_elements_and_unnamed_components",
@@ -984,6 +1031,71 @@ package WeftRequirements {
 				constrains = "Reports";
 			}
 			@VerificationMethod { kind = VerificationMethodKind::test; }
+		}
+
+		requirement <'R8.4'> {
+			doc /* `weft docs REF --output DIR` MUST write the documentation of a recorded ref as Markdown pages: an index; the traceability matrix and the gap analysis as `weft report REF` renders them; one page per package that lists each element the package declares by name, and one page for the named elements no package owns, with its metaclass, short name, annotating metadata definitions, documentation, and links (a requirement's satisfying elements, verification cases, issues, commits, tests, and decision records; an element's satisfied requirements; an interface's ends); and the PlantUML text of each of sysml-toolkit's tree, interconnection, state, action, sequence, and case views that the model has content for. It MUST read the package pages by SELECT queries over the ref's normative graph, projection, and report graph, MUST read the ref at its commit, MUST NOT render an image or make a network request, MUST write every value it reads from the model, the configuration, or git (a name, a short name, a qualified name, a trace key, documentation text, a ref name) as text on one line, with each run of whitespace, line breaks among it, as one space, and with a numeric character reference for each ASCII character `weft.markdown.ACTIVE` lists (the ampersand, the angle brackets, the backtick, the tilde, the vertical bar, the backslash, the braces, the asterisk, the square brackets, the number sign, and the dollar sign), for an underscore that does not stand between two letters or digits, for the value's first character when it is ASCII punctuation, and for the `.` or `)` that follows the value's leading digits, MUST write no such value inside a Markdown code span other than a git object id that is hexadecimal digits alone, MUST write a link's destination between `<` and `>` with every character outside those of an IRI percent-encoded and MUST link a value only when it is an `http` or `https` IRI, and MUST write the PlantUML text in a fenced code block whose fence is longer than every run of backticks in the text, so that a CommonMark or MyST parser reads no markup, no HTML element, and no directive in a value, no text closes the block, and each table row is one record. It MUST state no date of the run, no hash of the commit it documents, and no object id of the working tree's configuration file, so that a second run on an unchanged model with the same configuration writes the same bytes at any commit. It MUST list the pages it writes in the file `.weft-docs` of the output directory, MUST remove a page that file lists from an earlier run and the run does not write, MUST remove no other file and no file outside the output directory, and MUST write no file when the path of a page or of `.weft-docs`, or a directory on the way to it below the output directory, is a symbolic link (zwelz3/weft#156). */
+			comment acceptance1 /* Given the profile corpus, when its pages are rendered, then there is one page per package, the requirement `SYS-001` is listed with its text, its satisfying elements, its verification case, its issue, its commit, its tests, and its decision record, and the interface usage `Skid::supply` with its two ends and the features they connect. */
+			comment acceptance2 /* Given the stand-in model, when its pages are rendered, then the page of `ComCcsds` lists `ComCcsds.comQueue` with the requirements it satisfies, and the traceability page is the text `weft report` renders without the sentence that states the commit. */
+			comment acceptance3 /* Given a project in a git repository, when `weft docs` runs, its pages are committed, and it runs again, then the second run changes no file, and an uncommitted edit to a source changes no page. */
+			comment acceptance4 /* Given a model with no package whose documentation holds `<script>`, when its pages are rendered, then its named elements are listed on one page and no page holds `<script>`. */
+			comment acceptance5 /* Given a model whose package documentation is `~~~{raw} html`, whose short name and element name hold a line break and `<script>`, whose documentation text holds a code span, a backslash before `<script>`, and a final backslash, and whose trace key holds a line break, when `weft docs` and `weft report` run, then each element is one table row, and markdown-it-py and MyST read no HTML other than the `<br>` between the values of a cell, no code block, and no directive on any page or in the report. */
+			comment acceptance6 /* Given every string of up to two characters over an alphabet that holds LF, CR, and the ASCII punctuation Markdown reads as markup, every string of three over a shorter one, and 1,500 longer ones, when each is written in a paragraph, a heading, a sentence, a link, and a table cell, then markdown-it-py with tables, and MyST with its default configuration and with every syntax extension but `smartquotes`, `replacements`, and `linkify`, read each as its text with whitespace as one space, and each table has one row per record. */
+			comment acceptance7 /* Given a recorded ref whose name holds `<script>` and a line break, when its pages are rendered, then the title of the index, of the traceability page, and of the views page holds the name as text on one line. */
+			comment acceptance8 /* Given PlantUML text that holds a line of three backticks and a line of four, when the views page is rendered, then the block's fence is five backticks and the block ends where the text ends. */
+			comment acceptance9 /* Given an output directory in which `index.md`, `packages`, or `.weft-docs` is a symbolic link, when the pages are written, then the run is refused with a message that names the link, and no file is written or removed. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Reports",
+					"Cli"
+				);
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_documentation.py::test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package",
+					"test:src/weft/test/test_documentation.py::test_a_configuration_read_from_the_working_tree_is_stated_without_an_object_id",
+					"test:src/weft/test/test_documentation.py::test_a_package_page_lists_each_named_element_with_its_kind_and_metadata",
+					"test:src/weft/test/test_documentation.py::test_an_interface_is_listed_with_its_ends",
+					"test:src/weft/test/test_documentation.py::test_a_requirement_is_listed_with_its_text_and_its_links",
+					"test:src/weft/test/test_documentation.py::test_the_corpus_uses_every_relation_and_both_kinds_of_end",
+					"test:src/weft/test/test_documentation.py::test_the_views_page_holds_the_plantuml_text_of_each_view_with_content",
+					"test:src/weft/test/test_documentation.py::test_the_pages_are_the_same_on_a_second_run",
+					"test:src/weft/test/test_documentation.py::test_writing_removes_only_the_pages_an_earlier_run_wrote",
+					"test:src/weft/test/test_documentation.py::test_a_manifest_line_that_is_not_a_page_below_the_directory_removes_nothing",
+					"test:src/weft/test/test_documentation.py::test_a_listed_path_that_a_link_takes_outside_or_that_is_a_directory_is_left",
+					"test:src/weft/test/test_documentation.py::test_a_manifest_that_is_not_utf_8_is_named",
+					"test:src/weft/test/test_documentation.py::test_no_text_of_a_model_is_markup_on_a_page_or_in_a_report",
+					"test:src/weft/test/test_documentation.py::test_a_ref_name_is_text_in_the_title_of_each_page",
+					"test:src/weft/test/test_documentation.py::test_the_plantuml_text_cannot_close_its_code_block",
+					"test:src/weft/test/test_documentation.py::test_no_page_is_written_through_a_symbolic_link",
+					"test:src/weft/test/test_report.py::test_no_text_of_a_report_or_a_comparison_is_markup",
+					"test:src/weft/test/test_report.py::test_a_results_commit_is_text_in_its_label_and_linked_only_when_it_is_an_http_iri",
+					"test:src/weft/test/test_markdown.py::test_a_value_is_read_as_its_text_on_every_kind_of_line",
+					"test:src/weft/test/test_markdown.py::test_a_table_has_one_row_per_record_whatever_a_cell_holds",
+					"test:src/weft/test/test_markdown.py::test_myst_reads_no_directive_no_role_and_no_html_in_a_value",
+					"test:src/weft/test/test_markdown.py::test_text_writes_one_line_and_a_reference_for_each_markup_character",
+					"test:src/weft/test/test_markdown.py::test_a_code_span_holds_a_git_object_id_and_no_other_text",
+					"test:src/weft/test/test_markdown.py::test_a_link_destination_holds_nothing_that_ends_it_and_only_http_is_linked",
+					"test:src/weft/test/test_markdown.py::test_a_fence_is_longer_than_every_run_of_backticks_in_its_content",
+					"test:src/weft/test/test_markdown.py::test_a_page_refuses_a_line_no_writer_function_made",
+					"test:src/weft/test/test_markdown.py::test_a_writer_makes_markdown_only_by_the_functions_that_escape_a_value",
+					"test:src/weft/test/test_markdown.py::test_every_function_that_returns_a_page_returns_what_page_assembled",
+					"test:src/weft/test/test_markdown.py::test_the_pages_of_a_ref_are_what_those_functions_return",
+					"test:src/weft/test/test_documentation.py::test_a_trace_key_is_labeled_by_the_kind_with_the_longest_base",
+					"test:src/weft/test/test_documentation.py::test_named_elements_outside_a_package_have_a_page_and_html_in_text_is_escaped",
+					"test:src/weft/test/test_documentation.py::test_page_file_names_are_distinct_without_case",
+					"test:src/weft/test/test_documentation.py::test_every_documentation_query_selects_the_columns_its_header_states",
+					"test:src/weft/test/test_documentation.py::test_the_fprime_model_has_a_page_per_package_and_its_components_links",
+					"test:src/weft/test/test_documentation.py::test_weft_docs_writes_the_pages_of_a_ref_and_a_second_run_changes_nothing",
+					"test:src/weft/test/test_documentation.py::test_weft_docs_reads_the_commit_and_not_the_working_tree",
+					"test:src/weft/test/test_documentation.py::test_weft_docs_states_every_problem_that_stops_it_at_once",
+					"test:src/weft/test/test_documentation.py::test_the_model_is_read_by_the_documentation_queries_and_no_other",
+					"test:src/weft/test/test_guide.py::test_the_documentation_of_the_guides_project_lists_its_elements_and_links"
+				);
+			}
 		}
 	}
 
@@ -1039,6 +1151,8 @@ package WeftRequirements {
 					"test:src/weft/test/test_service.py::test_validate_gives_the_untargeted_severity_a_ref_declares",
 					"test:src/weft/test/test_service.py::test_the_working_tree_takes_the_untargeted_severity_of_the_current_ref",
 					"test:src/weft/test/test_service.py::test_a_severity_declared_for_the_working_trees_holon_precedes_the_current_refs",
+					"test:src/weft/test/test_service.py::test_validate_refuses_the_working_tree_when_the_current_ref_declares_two_untargeted_severities",
+					"test:src/weft/test/test_service.py::test_one_severity_for_the_working_trees_holon_precedes_two_for_the_current_refs",
 					"test:src/weft/test/test_service.py::test_validate_names_no_holon_for_the_working_tree_and_lists_untracked_sources",
 					"test:src/weft/test/test_service.py::test_validate_derives_a_recorded_ref_and_only_that_ref",
 					"test:src/weft/test/test_service.py::test_validate_refuses_a_ref_the_configuration_does_not_record",
@@ -1121,7 +1235,196 @@ package WeftRequirements {
 					"test:src/weft/test/test_report.py::test_weft_report_writes_a_toolkit_error_of_several_lines_as_one_line",
 					"test:src/weft/test/test_report.py::test_weft_report_reads_a_source_holon_paired_with_a_ref",
 					"test:src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request",
-					"test:src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration"
+					"test:src/weft/test/test_report.py::test_one_report_states_issue_state_and_test_results_without_a_network_request",
+					"test:src/weft/test/test_report.py::test_an_uncommitted_source_table_reaches_only_a_ref_whose_commit_has_no_configuration",
+					"test:src/weft/test/test_cli.py::test_check_writes_one_line_per_finding_and_fails",
+					"test:src/weft/test/test_cli.py::test_check_writes_the_tools_output_as_json",
+					"test:src/weft/test/test_cli.py::test_check_exits_with_2_when_it_cannot_run",
+					"test:src/weft/test/test_cli.py::test_validate_fails_on_a_violation_and_groups_the_results_by_severity",
+					"test:src/weft/test/test_cli.py::test_validate_writes_the_tools_output_as_json",
+					"test:src/weft/test/test_cli.py::test_validate_reads_a_recorded_ref_at_its_commit",
+					"test:src/weft/test/test_cli.py::test_validate_counts_the_rules_of_the_shapes_it_does_not_run",
+					"test:src/weft/test/test_cli.py::test_check_and_validate_run_without_the_mcp_sdk",
+					"test:src/weft/test/test_cli.py::test_a_command_without_the_bindings_writes_one_line_and_no_traceback",
+					"test:src/weft/test/test_cli.py::test_an_exception_main_does_not_name_writes_one_line_and_no_traceback",
+					"test:src/weft/test/test_cli.py::test_validate_writes_one_line_for_a_policy_shape_that_cannot_be_applied",
+					"test:src/weft/test/test_cli.py::test_a_shape_whose_literals_rdflib_logs_writes_one_line_per_record",
+					"test:src/weft/test/test_cli.py::test_a_shape_pyshacl_refuses_with_its_own_log_handler_writes_one_line_per_record",
+					"test:src/weft/test/test_cli.py::test_a_constraint_pyshacl_skips_is_one_warning_line_beside_a_passing_validation",
+					"test:src/weft/test/test_cli.py::test_each_documented_report_of_the_f_prime_stand_in_runs_in_a_clone"
+				);
+			}
+		}
+
+		requirement <'R10.2'> {
+			doc /* A project's `weft.toml` MUST be able to state, in a `[model]` table, the patterns that select the model's sources and whether the model uses the packaged profile; a command-line option MUST override the table; and each recorded ref MUST be derived with the table of the configuration at its own commit, or with the working tree's table when that commit's configuration holds none (decision 0021). */
+			comment acceptance1 /* Given a project whose `weft.toml` holds a `[model]` table, when a command runs with no `--sources` and no `--profile`, then it derives the sources the table selects, with the profile when the table states it. */
+			comment acceptance2 /* Given the same project, when the command is given `--sources` or `--no-profile`, then the option replaces the table's value for every ref. */
+			comment acceptance3 /* Given two recorded refs whose commits hold different `[model]` tables, when both are derived with no option, then each is derived from the sources its own commit's table selects. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Cli",
+					"Derivation"
+				);
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_configuration.py::test_the_model_table_states_the_sources_and_the_profile",
+					"test:src/weft/test/test_configuration.py::test_a_malformed_model_table_is_refused",
+					"test:src/weft/test/test_settings.py::test_an_option_overrides_the_model_table",
+					"test:src/weft/test/test_settings.py::test_each_ref_is_derived_with_the_model_table_of_its_own_commit",
+					"test:src/weft/test/test_settings.py::test_an_option_applies_to_every_ref",
+					"test:src/weft/test/test_settings.py::test_a_commit_without_a_model_table_takes_the_working_trees",
+					"test:src/weft/test/test_settings.py::test_a_ref_that_takes_the_working_trees_model_table_records_that_file",
+					"test:src/weft/test/test_cli.py::test_an_option_overrides_the_model_table",
+					"test:src/weft/test/test_service.py::test_a_project_without_options_reads_its_sources_from_the_model_table",
+					"test:src/weft/test/test_service.py::test_validate_reads_a_ref_with_the_model_table_of_its_commit"
+				);
+				decidedBy = "decision:0021";
+			}
+		}
+
+		requirement <'R10.3'> {
+			doc /* Without `--configuration`, a command MUST use the `weft.toml` in the working directory or in the nearest directory above it inside the git working tree, MUST take that file's directory as the project's root unless `--root` is given, and MUST fail with a message that names `weft init` when it finds none (decision 0021). */
+			comment acceptance1 /* Given a project with a `weft.toml` and a working directory below it, when `weft report` runs with no `--configuration`, then it renders the report of that project. */
+			comment acceptance2 /* Given a `weft.toml` above the top level of the git working tree and none inside it, when a command runs, then it fails and names `weft init` and `--configuration`. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Cli";
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_settings.py::test_the_configuration_is_found_in_the_directory_or_the_nearest_one_above_it",
+					"test:src/weft/test/test_settings.py::test_the_search_stops_at_the_top_level_of_the_git_working_tree",
+					"test:src/weft/test/test_cli.py::test_report_finds_the_configuration_from_a_directory_below_it",
+					"test:src/weft/test/test_cli.py::test_a_command_without_a_configuration_names_weft_init",
+					"test:src/weft/test/test_cli.py::test_the_root_is_the_directory_of_the_configuration",
+					"test:src/weft/test/test_issues.py::test_weft_sync_issues_finds_the_configuration_above_the_working_directory"
+				);
+				decidedBy = "decision:0021";
+			}
+		}
+
+		requirement <'R10.4'> {
+			doc /* A command MUST resolve the standard library from `--library`, then from `WEFT_SYSML_LIBRARY`, then from a per-user directory keyed by the pinned library commit, and MUST name all three when none gives a directory. `weft library install` MUST fill that directory from the commit the package pins, which MUST agree with `toolkit/pins.toml`. `weft library install` and `weft sync issues` MUST be the only commands that make network requests, and validation, checks, reports, the service, and derivation MUST make none (decision 0021; AGENTS.md rule 9 and rule 12). */
+			comment acceptance1 /* Given a library directory named by the option, by the variable, and present in the per-user directory, when the library is resolved, then the option's directory is used, then the variable's, then the per-user directory. */
+			comment acceptance2 /* Given no library, when a command that derives runs, then its error names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`. */
+			comment acceptance3 /* Given a checkout, when the pin tests run, then they fail if the packaged pin file differs from `toolkit/pins.toml`. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = (
+					"Cli",
+					"Repository"
+				);
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_standard_library.py::test_the_option_comes_before_the_variable_and_the_variable_before_the_installed_directory",
+					"test:src/weft/test/test_standard_library.py::test_a_missing_library_names_the_three_ways_to_give_one",
+					"test:src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform",
+					"test:src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit",
+					"test:src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory",
+					"test:src/weft/test/test_standard_library.py::test_only_install_and_weft_issues_reach_a_remote_and_only_their_commands_call_them",
+					"test:src/weft/test/test_pins.py::test_the_packaged_pins_are_the_pin_file",
+					"test:src/weft/test/test_cli.py::test_library_path_prints_the_directory_a_command_would_use",
+					"test:src/weft/test/test_cli.py::test_library_install_fills_the_per_user_directory_and_prints_it",
+					"test:src/weft/test/test_cli.py::test_check_and_validate_make_no_network_request"
+				);
+				decidedBy = "decision:0021";
+			}
+		}
+
+		requirement <'R10.5'> {
+			doc /* `weft init` MUST write a `weft.toml` that holds the base and the repository it is given, the model's source patterns and profile use, and the current branch as the recorded ref marked current. It MUST NOT write over an existing file, MUST NOT invent a base, and MUST refuse a base that is not an absolute IRI ending in `/` or `#` (decision 0021; AGENTS.md rule 4). */
+			comment acceptance1 /* Given a new git repository with one SysML file that uses the profile, when `weft init` runs with a base, a repository, and `--profile`, the files are committed, and `weft report` runs on the branch with no other option, then it renders the report. */
+			comment acceptance2 /* Given a directory that holds a `weft.toml`, when `weft init` runs, then it fails and the file is unchanged. */
+			comment acceptance3 /* Given no `--base`, or a base without a trailing `/` or `#`, when `weft init` runs, then it fails and writes no file. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Cli";
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_cli.py::test_init_then_report_needs_no_other_option",
+					"test:src/weft/test/test_cli.py::test_init_writes_the_project_the_model_and_the_current_branch",
+					"test:src/weft/test/test_cli.py::test_init_does_not_write_over_a_configuration",
+					"test:src/weft/test/test_cli.py::test_init_invents_no_base",
+					"test:src/weft/test/test_cli.py::test_init_refuses_a_base_that_is_not_an_absolute_iri_ending_in_a_separator",
+					"test:src/weft/test/test_settings.py::test_the_first_configuration_holds_the_project_the_model_and_the_current_branch"
+				);
+				decidedBy = "decision:0021";
+			}
+		}
+
+		requirement <'R10.6'> {
+			doc /* A command MUST report every problem of the configuration, and every failed precondition it checks before it derives, in one run (decision 0021). */
+			comment acceptance1 /* Given a `weft.toml` with an invalid base, an invalid repository, and a malformed source table, when it is read, then one error names all three. */
+			comment acceptance2 /* Given no standard library and a configuration with no repository and no source pattern, when `weft report` runs on a ref that is not recorded, then its output names all four problems. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Cli";
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_configuration.py::test_every_problem_of_a_configuration_is_reported_in_one_error",
+					"test:src/weft/test/test_configuration.py::test_the_problems_of_every_document_are_reported_in_one_error",
+					"test:src/weft/test/test_cli.py::test_report_states_every_problem_that_stops_it_at_once",
+					"test:src/weft/test/test_cli.py::test_report_states_every_problem_of_the_configuration_at_once",
+					"test:src/weft/test/test_cli.py::test_init_reports_every_value_it_refuses"
+				);
+				decidedBy = "decision:0021";
+			}
+		}
+
+		requirement <'R10.7'> {
+			doc /* One declarative description of `weft.toml` MUST state every table and key with its type, whether it is required, its default, and its meaning; the reader MUST refuse a table or a key the description does not name; and the reference page of `weft.toml` MUST be generated from the description, with the precedence of command-line options over the `[model]` table (zwelz3/weft#156). */
+			comment acceptance1 /* Given a `weft.toml` that uses every key of the description, when it is read, then it is accepted, and a table or a key outside the description is refused by name. */
+			comment acceptance2 /* Given a key added to the description, when the page is generated and a file that uses the key is read, then the page has the key's row and the reader accepts the key. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Cli";
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_reference.py::test_a_file_that_uses_every_key_of_the_schema_is_accepted",
+					"test:src/weft/test/test_reference.py::test_the_reader_refuses_a_table_and_a_key_the_schema_does_not_name",
+					"test:src/weft/test/test_reference.py::test_every_key_the_reader_names_is_a_key_of_the_schema",
+					"test:src/weft/test/test_reference.py::test_the_page_states_every_table_and_key_with_its_type_requirement_and_default",
+					"test:src/weft/test/test_reference.py::test_a_key_added_to_the_schema_is_accepted_and_is_on_the_page"
+				);
+			}
+		}
+
+		requirement <'R10.8'> {
+			doc /* The documentation MUST hold a getting-started guide that starts a project, builds a first model with the profile, checks and validates it, reports on it, generates its documentation, and connects an agent to the MCP service; and a test MUST run every command and write every model fragment the guide shows, in a new git repository, and compare the output the guide quotes with the output of the command (zwelz3/weft#156). */
+			comment acceptance1 /* Given the guide's pages in the order the site lists them, when each command is run and each model fragment written in a new git repository, then every command writes the lines the guide quotes, and exits with status 0 or with the status the guide states for it. */
+			comment acceptance2 /* Given the guide's troubleshooting page, when the page is followed in page order, with the commands it gives before its first section run again before each section to return the project to the tag the page creates, then each command writes the message and exits with the status the section quotes. */
+			@SpecItem {
+				priority = PriorityKind::MUST;
+				implementation = ImplementationKind::verified;
+				constrains = "Cli";
+			}
+			@VerificationMethod { kind = VerificationMethodKind::test; }
+			@TraceLinks {
+				validatedBy = (
+					"test:src/weft/test/test_guide.py::test_every_command_and_model_of_the_guide_runs_and_writes_what_the_guide_quotes",
+					"test:src/weft/test/test_guide.py::test_the_guides_pages_are_the_pages_the_site_lists",
+					"test:src/weft/test/test_guide.py::test_every_example_file_is_shown_by_the_guide",
+					"test:src/weft/test/test_guide.py::test_the_agent_configuration_starts_the_service_on_the_guides_project",
+					"test:src/weft/test/test_guide.py::test_each_keyword_the_guide_names_is_refused_as_a_name"
 				);
 			}
 		}

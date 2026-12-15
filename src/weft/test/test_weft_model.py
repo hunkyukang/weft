@@ -21,9 +21,10 @@ from rdflib.namespace import SH
 from weft import profile
 from weft.cli import COMMANDS
 from weft.configuration import CONFIGURATION_FILE, read_configuration
-from weft.normative import derive, element_iris, resolve_key, string_values, value_expression
+from weft.markdown import cell, link, table_row
+from weft.normative import derive, element_iris, resolve_trace_key, string_values, value_expression
 from weft.projection import project
-from weft.report import GAP_KINDS, MARKUP, Report, analyze, markdown_cell, render_report
+from weft.report import GAP_KINDS, Report, analyze, render_report, trace_key
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._model import WEFT, model_sources
 from weft.vocabulary import OSLC_QM, OSLC_RM, PROFILE_PROPERTY
@@ -362,7 +363,9 @@ def requirement_iri(configuration, identifier):
 
 
 def key_iris(configuration, kind, identifiers):
-    return {resolve_key(f"{kind}:{identifier}", configuration, kind) for identifier in identifiers}
+    return {
+        resolve_trace_key(f"{kind}:{identifier}", configuration, kind) for identifier in identifiers
+    }
 
 
 def part_of(component):
@@ -627,7 +630,7 @@ def test_each_section_of_the_requirements_is_a_package_named_by_its_heading(mode
 def test_the_requirements_are_the_items_of_the_spec_with_their_text_and_annotations(model, spec):
     items = spec.requirements()
     requirements = model.short_named("RequirementUsage")
-    assert len(items) == 52
+    assert len(items) == 61
     assert set(requirements) == set(items)
     for identifier, item in items.items():
         requirement = requirements[identifier]
@@ -886,19 +889,20 @@ def test_each_components_verification_case_verifies_its_tested_requirements_with
     )
 
 
-def test_the_report_renders_a_row_for_each_of_the_52_requirements(analysis, configuration, spec):
-    assert len(analysis.rows) == 52
+def test_the_report_renders_a_row_for_each_of_the_61_requirements(analysis, configuration, spec):
+    assert len(analysis.rows) == 61
     rendered = render_report(
         Report("refs/heads/main", "", (), *analysis), configuration.key_bases
     ).split("\n")
     for identifier, item in spec.requirements().items():
         text = " ".join(item.text.split())
-        start = f"| {markdown_cell([identifier])} | {markdown_cell([text])} |"
+        start = table_row([identifier, cell([text])])
         (row,) = [line for line in rendered if line.startswith(start)]
         for test in item.values("verifiedBy"):
             (iri,) = key_iris(configuration, "test", [test])
-            key = MARKUP.sub(r"\\\g<0>", f"test:{test}")
-            assert f"[{key}]({iri})" in row, f"the test {test} of {identifier} is not a link"
+            assert link(trace_key(str(iri), configuration.key_bases), str(iri)) in row, (
+                f"the test {test} of {identifier} is not a link"
+            )
 
 
 def test_the_gaps_follow_each_requirements_implementation_status_tests_and_issues(analysis, spec):
