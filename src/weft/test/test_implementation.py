@@ -124,6 +124,29 @@ package Malformed {
 }
 """
 
+CHAINED = """
+package Chained {
+    private import WeftProfile::*;
+    part def Pump { port outlet; }
+    part pump : Pump;
+    requirement <'H-1'> chainOnly {
+        @Implementation { status = ImplementationKind::'in-progress'; constrains = pump.outlet; }
+    }
+}
+"""
+
+OWN_KIND = """
+package Concepts {
+    DECLARATION
+}
+package Stated {
+    private import WeftProfile::*;
+    private import Concepts::*;
+    metadata def SpecItem { attribute implementation[0..1]; }
+    requirement <'R-1'> stated { @SpecItem { implementation = REFERENCE; } }
+}
+"""
+
 MISAPPLIED = """
 package Misapplied {
     private import WeftProfile::*;
@@ -211,6 +234,32 @@ def test_the_report_graph_states_each_status_and_each_constrained_usage(library,
     }
     assert report_graph.value(outlet, PROJECTION.qualifiedName) == Literal("Built::Pump::outlet")
     assert report_graph.value(vent, PROJECTION.qualifiedName) == Literal("Built::Housing::vent")
+
+
+def test_a_chain_gives_the_feature_it_ends_at_and_not_its_first_step(library, tmp_path):
+    elements, graph, configuration = derived(tmp_path, library, CHAINED)
+    iris = element_iris(elements, configuration)
+    report_graph = project(graph, [], iris, BASE).report
+    outlet = labeled(elements, iris, "Chained::Pump::outlet")
+    assert set(report_graph.subject_objects(PROJECTION.constrains)) == {
+        (requirement("H-1"), outlet)
+    }
+
+
+def test_a_models_own_implementation_kind_is_ambiguous_under_the_profiles_wildcard_import(
+    library,
+):
+    def findings(declaration, reference):
+        text = OWN_KIND.replace("DECLARATION", declaration).replace("REFERENCE", reference)
+        return check([profile.source(), ("own.sysml", text)], library)
+
+    own = "enum def ImplementationKind { enum verified; }"
+    assert findings(own, "ImplementationKind::verified") == [
+        "own.sysml:9:63: ambiguous reference `ImplementationKind::verified` resolves to "
+        "multiple memberships"
+    ]
+    assert findings(own, "Concepts::ImplementationKind::verified") == []
+    assert findings("", "ImplementationKind::verified") == []
 
 
 def test_the_terms_state_no_satisfy_claim(library, tmp_path):
