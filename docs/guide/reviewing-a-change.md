@@ -2,7 +2,7 @@
 
 A change to a model reaches a reviewer as a branch, often the head of a pull request. A text diff of its SysML files shows which lines changed. Weft adds what the change does to the thread: which requirements are new, removed, or changed, which claims and links they gained or lost, and which gaps opened or closed. This page reviews a branch of the guide's project in ten steps, in the order a reviewer takes them.
 
-The branch `sensor-range` adds a requirement on the sensor in a new file and tightens the tolerance of `REQ-1`. Its author makes it from `main` with these commands:
+The branch `sensor-range` adds a requirement on the sensor in a new file and tightens the tolerance of `REQ-1`. Its author writes the two files shown below into the project, where `requirements.sysml` replaces the existing file, and makes the branch from `main` with these commands:
 
 ```console
 $ git switch -c sensor-range
@@ -45,9 +45,9 @@ The base is the commit the change is merged into, and the head is the commit und
 :caption: weft.toml (append)
 ```
 
-The list of recorded refs is read from the working tree. Everything else a ref is derived with, the source holons it pairs with among them, is read from the `weft.toml` the ref's commit holds.
+The list of recorded refs is read from the working tree. Every other setting a ref is derived with is read from the `weft.toml` that the ref's commit holds. The source holons the ref pairs with are among those settings.
 
-`weft report` and `weft docs` derive every recorded ref, the one they render and the others. A recorded ref whose commit holds no model, such as `main` before a first model merges, therefore stops them with `no file at <commit> ... matches`. Until that merge, the reviewer records the head in place of the base, as the table that marks it `current`, and compares nothing.
+`weft report` and `weft docs` derive every recorded ref, the one they render and the others. A recorded ref whose commit holds no model, such as `main` before a first model merges, therefore stops them with `no file at <commit> ... matches`. Until that merge, the reviewer records the head in place of the base. The head's table is then the one marked `current`. The review compares nothing.
 
 ## 2. Well-formedness
 
@@ -92,7 +92,7 @@ $ weft report sensor-range
 The matrix has one row for each requirement, and the reviewer reads each row the change touches from left to right:
 
 - Text: the requirement says what the change means it to say, as one testable statement.
-- Satisfied by: each element is one that can carry the requirement, and `undecided` means sysml-toolkit did not evaluate the claim.
+- Satisfied by: each element is one that can carry the requirement, and `undecided` is the verdict of a claim that sysml-toolkit's `verify` does not decide. When every claim is undecided, the report states the verdict once below the matrix and not in the column.
 - Verification cases and Tests: each case and each test is one that exercises this requirement.
 - Issues and Commits: each key names the work item and the commits of this requirement.
 
@@ -105,7 +105,8 @@ The matrix has one row for each requirement, and the reviewer reads each row the
 | Components no requirement concerns | Is the component needed, or is a requirement on it missing? |
 | Derivations with no original end | Which requirement is the derived one derived from? |
 | Satisfy claims verify reports as violated | Is the design wrong, or the requirement's constraint? |
-| Test keys and issue keys that resolve to nothing | Does the key name a test or an issue that was renamed or removed? |
+| Issue keys that resolve to no synchronized issue | Does the key name an issue that was renamed or removed? Listed only for a ref paired with an issue snapshot. |
+| Test keys that resolve to no inventoried test | Does the key name a test that was renamed or removed? Listed only for a ref paired with a test inventory. |
 | Requirements with another gap whose every issue is closed | Was the issue closed with its work undone? |
 
 ## 5. What the change does to the thread
@@ -129,9 +130,9 @@ From commit `<base-commit>` to commit `<head-commit>`.
 
 `--compare REF` appends the comparison to the report of the head. Requirements and components are `new`, `removed`, or `changed`, and a changed one lists each column whose values differ, with `+` for a value the head adds and `-` for one it drops. Gaps are `new` or `closed`. A changed Text is the line to read most closely, because it changes what every claim and test of the requirement answers to. `weft report sensor-range --compare main --json` holds the same comparison under `comparison`, with the rows of both refs.
 
-The Tests change of `REQ-1` comes from evidence and not from the model. The head's committed `weft.toml` pairs the test inventory with `main` only, so the head's report reads no inventory. The comparison then lists the inventoried tests as dropped and the bare key as added. A Tests change in a comparison is checked against the text diff before it counts as a finding.
+The Tests change of `REQ-1` comes from evidence and not from the model. The head's committed `weft.toml` pairs the test inventory with `main` only, so the head's report reads no inventory. The comparison then lists the inventoried tests as dropped and the bare key as added. A Tests change in a comparison is checked against the text diff before it counts as a finding. The behavior is a known defect (zwelz3/weft#188).
 
-The comparison covers requirements, components, and gaps. A change to ports, interfaces, connections, or documentation shows only in the text diff, `git diff main sensor-range`, which the reviewer reads as well.
+The comparison covers requirements, components, and gaps. A change to ports, interfaces, or connections, or to the documentation of an element that is not a requirement, shows only in the text diff, `git diff main sensor-range`, which the reviewer reads as well (zwelz3/weft#188).
 
 ## 6. Pages of the head
 
@@ -140,13 +141,13 @@ $ weft docs sensor-range --output review/head
 wrote 7 pages of refs/heads/sensor-range to review/head
 ```
 
-`review/head/index.md` lists the packages and the count of each gap, and each page of `review/head/packages/` lists the elements of one package with their metadata, documentation, and links. `views.md` holds the PlantUML text of the head's views. A reviewer reads the package pages the change touches, here `SensorRequirements.md`. The same command with `main` and another directory gives the base's pages for a side-by-side reading.
+`review/head/index.md` lists the packages and the count of each gap, and each page of `review/head/packages/` lists the elements of one package with their metadata, documentation, and links. `views.md` holds the PlantUML text of the head's views. A reviewer reads the package pages the change touches, here `SensorRequirements.md` and `ThermostatRequirements.md`. The same command with `main` and another directory gives the base's pages for a side-by-side reading.
 
 ## 7. Test results and issues
 
-A test of a requirement is shown with its latest result for each tested commit, such as `passed at <short-hash>`, from the JUnit XML reports the project names ([Tests, results, and issues](tests-and-issues.md)). A result names the commit its run tested, which is often older than the head. A result at an older commit does not show that the test passes at the head. `no result` states that no report holds a result for a test the model or the inventory names: the test has not run in a reported run, or it was renamed. `none` in the Tests column states that the model traces no test to the requirement.
+A test of a requirement is shown with its latest result, such as `passed at <short-hash>`, from the JUnit XML reports the project names ([Tests, results, and issues](tests-and-issues.md)). A result names the commit its run tested, which is often older than the head. A result at an older commit does not show that the test passes at the head. `no result` states that no report holds a result for a test the model or the inventory names: the test has not run in a reported run, or it was renamed. `none` in the Tests column states that the model traces no test to the requirement.
 
-A project that keeps an issue snapshot runs `weft sync issues` before the review and reads the state of each issue in the Issues column. The snapshot pairs with a ref as the inventory does, so the head reads it only when its committed `weft.toml` pairs it with the head.
+A project that keeps an issue snapshot reads the state of each issue in the Issues column. A report reads the snapshot that the ref's commit holds. A snapshot that `weft sync issues` writes in the reviewer's working tree therefore changes no report of the head until it is committed on that ref. The snapshot pairs with a ref as the inventory does, so the head reads it only when its committed `weft.toml` pairs it with the head.
 
 ## 8. Questions to the model through an agent
 

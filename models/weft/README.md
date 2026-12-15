@@ -176,7 +176,7 @@ weft validate --configuration models/weft/weft.toml
 
 `check` writes nothing and exits with status 0. `validate` writes `passed (health weakened, conforms false)` and 10 Warnings, each from `RequirementVerificationCaseShape`, for R1.5, R4.3, R7.2, R8.3, R11.1 to R11.4, R12.1, and R12.2. It reports no Violation.
 
-`main` does not hold `models/weft/` until the pull request merges. `weft report` and `weft docs` derive every recorded ref, so with `[branch.main]` recorded they stop with `no file at <commit> under .../models/weft matches ['*.sysml']`. The reviewer replaces the table `[branch.main]` of `models/weft/weft.toml` in the working tree, without committing it, by:
+`main` does not hold `models/weft/` until the pull request merges. `weft report` and `weft docs` derive every recorded ref, so with `[branch.main]` recorded they stop with `no file at <commit> under .../models/weft matches ['*.sysml']`. The failure arrives after about a minute and a half. The reviewer replaces the table `[branch.main]` of `models/weft/weft.toml` in the working tree, without committing it, by:
 
 ```toml
 [branch."claude/busy-gauss-gt7wiq-weft-model"]
@@ -189,6 +189,6 @@ weft docs claude/busy-gauss-gt7wiq-weft-model --configuration models/weft/weft.t
 git checkout -- models/weft/weft.toml
 ```
 
-The report's matrix has 61 rows. Its gap analysis lists 16 requirements with no satisfying element, 10 with no verification case, 10 with the method test and no traced test, 25 with no issue, and 3 components no requirement concerns. The report reads no source holon. `weft docs` writes 27 pages.
+The report's matrix has 61 rows. Its gap analysis lists 16 requirements with no satisfying element, 10 with no verification case, 10 with the method test and no traced test, 25 with no issue, and 3 components no requirement concerns. The report reads no source holon. `weft docs` writes 27 pages into `review/`, which stays untracked until the reviewer removes it. `weft validate` takes about half a minute on this model, `weft report` about a minute and a half, and `weft docs` about two minutes.
 
 The pull request has no base to compare the model with, because `main` holds no model. `weft report --compare main` applies from the first change to the model after the merge. A review of this pull request also covers the list under "What the tests check" of what the tests leave to review.
