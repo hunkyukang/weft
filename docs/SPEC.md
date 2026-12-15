@@ -273,6 +273,33 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_profile.py::test_a_requirement_without_a_short_name_is_warned_of
   - verifiedBy: src/weft/test/test_profile.py::test_a_nested_requirement_without_a_short_name_is_part_of_its_owners_statement
 
+- R4.7 The profile MUST define the implementation status of a requirement, with the values `'not-started'`, `'in-progress'`, `implemented`, and `verified`, stated in textual notation by `Implementation` metadata on a requirement or concern usage, and the report graph MUST state each status as an object property whose value is one individual for each value (decision 0024).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Profile, Projection
+  - acceptance: Given a requirement whose `Implementation` metadata gives a status, when the toolkit checks the model, then it reports no error, and when the same metadata annotates a requirement definition or a part definition, then the check reports an error on each.
+  - acceptance: Given a requirement whose `Implementation` metadata gives a status, when the report graph is derived, then it links the requirement to that status's individual by `proj:implementationStatus`, and holds no literal for the status.
+  - acceptance: Given an `Implementation` metadata usage whose status is a string, or that gives two statuses, when the profile's shapes validate the model, then the report names the metadata usage at Violation severity, and given a requirement with no `Implementation` metadata or one that gives only one of its two features, then no implementation shape reports it.
+  - acceptance: Given the corpus models, when the coverage test runs, then it fails if any status is unused.
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_toolkit_accepts_the_terms_and_rejects_them_on_another_metaclass
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_report_graph_states_each_status_and_each_constrained_usage
+  - verifiedBy: src/weft/test/test_implementation.py::test_a_specialization_is_read_and_a_definitions_value_is_not
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_shape_reports_malformed_values_and_requires_neither_feature
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_corpus_uses_every_status_and_constrains_a_usage_and_a_feature_chain
+
+- R4.8 The profile MUST let a requirement state the usages it constrains, apart from any `satisfy` claim, as references in textual notation, and the report graph MUST state each as an object property from the requirement to the usage; Weft MUST NOT derive a `satisfy` claim from it. The report MUST tell a requirement that is not built from one that is built and has no satisfying element and from one that is built and has no traced test, and the report of a model that states no status and no constrained usage MUST be the same as before this item (decision 0024).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Profile, Projection, Reports
+  - acceptance: Given a requirement whose `Implementation` metadata constrains a package-level usage and a feature chain, when the report graph is derived, then it links the requirement by `proj:constrains` to the usage and to the feature the chain ends at, and the projection holds no `proj:SatisfyClaim` for either.
+  - acceptance: Given requirements that are not built, built with no satisfy claim, and built with no test, when the report is analyzed, then the first is listed under `not-built` once for each usage it constrains and not under `unsatisfied`, the second under `unsatisfied`, the third under `built-untested`, and a stereotyped component that only a requirement's `constrains` names is not listed under `unconcerned-component`.
+  - acceptance: Given a report whose requirements have no status and constrain no usage, when it is rendered as Markdown and as JSON, then the Markdown has no Status column and no implementation gap kind, and the JSON rows have no `status` or `constrains` field.
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_report_graph_states_each_status_and_each_constrained_usage
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_terms_state_no_satisfy_claim
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_gap_analysis_tells_not_built_from_unsatisfied_from_untested
+  - verifiedBy: src/weft/test/test_implementation.py::test_a_report_without_the_terms_writes_neither_column_nor_field
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_corpus_uses_every_status_and_constrains_a_usage_and_a_feature_chain
+
 ## R5 Adapters
 
 - R5.1 A dictionary adapter MUST turn the F Prime dictionary into a source holon whose channels, events, and commands are linked to the component that defines them.
