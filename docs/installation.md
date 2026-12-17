@@ -67,7 +67,7 @@ pixi run -e dev toolkit
 pixi run -e dev weft --help
 ```
 
-`toolkit` builds the bindings and installs them into the `dev` environment, which holds an editable install of Weft. [CONTRIBUTING.md](https://github.com/zwelz3/weft/blob/main/CONTRIBUTING.md) describes the checks a contributor runs in that environment.
+`toolkit` builds the bindings and installs them into the `dev` environment, which holds an editable install of Weft. The repository commits no `pixi.lock`, so `pixi run` resolves the environment on its first run, and `pixi run --frozen` fails because it requires a lock file. [CONTRIBUTING.md](https://github.com/zwelz3/weft/blob/main/CONTRIBUTING.md) describes the checks a contributor runs in that environment.
 
 ### With a virtual environment
 
@@ -86,7 +86,7 @@ pip install ".[mcp]"
 
 `weft report` and `weft mcp` find the SysML v2 standard library through the option `--library` or, without it, the environment variable `WEFT_SYSML_LIBRARY`. Either names the `sysml.library` directory of [SysML-v2-Release](https://github.com/Systems-Modeling/SysML-v2-Release) at the commit [VERSIONS.md](VERSIONS.md) records. In a checkout, `python scripts/build_toolkit.py --library DIR` checks out only that directory at the pinned commit and prints its path, `DIR/sysml.library`.
 
-An installation from a release has no such script. The git commands the script runs give the same directory, `sysml-v2-release/sysml.library`, with the SysML-v2-Release commit of the `sysml-toolkit` row of [VERSIONS.md](VERSIONS.md) in place of `<commit>`:
+An installation from a release has no such script. `weft library install` checks out the directory at the commit the package pins into a per-user directory, over the network, and every command then finds it without `--library` or `WEFT_SYSML_LIBRARY`. The git commands the script runs give the same directory for `--library` or `WEFT_SYSML_LIBRARY` to name, `sysml-v2-release/sysml.library`, with the SysML-v2-Release commit of the `sysml-toolkit` row of [VERSIONS.md](VERSIONS.md) in place of `<commit>`:
 
 ```sh
 git init sysml-v2-release
