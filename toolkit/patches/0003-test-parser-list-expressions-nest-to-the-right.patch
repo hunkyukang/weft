@@ -1,7 +1,7 @@
 From b18e1f63159d749ea2ec607d944a747f6a546b19 Mon Sep 17 00:00:00 2001
 From: zwelz3 <welz.zach@gmail.com>
 Date: Fri, 4 Dec 2026 22:05:45 +0000
-Subject: [PATCH 3/4] test(parser): a list nests two-operand `,` expressions to
+Subject: [PATCH 3/8] test(parser): a list nests two-operand `,` expressions to
  the right
 
 KerML 8.2.5.8.2 defines a list as a right-recursive chain of

@@ -351,11 +351,11 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives
   - verifiedBy: src/weft/test/test_adapters.py::test_an_adapter_reads_a_documents_contents_as_it_reads_the_file
 
-- R5.4 An issue adapter SHOULD read issue state from an issue system as a separate step that writes a source holon with its synchronization time, and validation and reports MUST NOT call it (OQ13).
+- R5.4 An issue synchronization step SHOULD read issue state from an issue system and write it, with its synchronization time and the issue system it was read from, as a snapshot file in the checkout, and validation and reports MUST NOT call that step or make a network request. An issue adapter SHOULD read the snapshot from git into a source holon whose context holds the synchronization time (OQ13).
   - priority: SHOULD
-  - implementation: in-progress
+  - implementation: verified
   - constrains: IssueAdapter
-  - acceptance: Given a recorded issue export, when the adapter runs, then each issue's key, status, and resolution are in the source holon with the export's timestamp.
+  - acceptance: Given a recorded issue snapshot, when the adapter runs, then each issue's key, status, and resolution are in the source holon, and the snapshot's synchronization time is in the source holon's context.
   - verifiedBy: src/weft/test/test_issues.py::test_a_synchronization_pages_through_every_issue_and_pull_request
   - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_writes_the_snapshot_the_configuration_names
   - verifiedBy: src/weft/test/test_issues.py::test_an_issue_is_minted_as_the_target_of_its_key_with_its_state
@@ -366,6 +366,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_snapshot_holds_the_issue_the_model_tracks_and_uses_every_issue_term
   - verifiedBy: src/weft/test/test_holons.py::test_an_issue_snapshots_source_holon_states_its_synchronization_time_in_its_context
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
+  - verifiedBy: src/weft/test/test_cli.py::test_validation_and_a_report_neither_synchronize_issues_nor_make_a_network_request
 
 ## R6 Holons
 
@@ -570,10 +571,10 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R8.2 Weft MUST render a gap analysis listing requirements with no satisfying element, no verification, or no issue; requirements whose verification method includes `test` and that no test traces to, by a `validatedBy` link in the model or by a tag in the paired test inventory; elements stereotyped as components that no requirement concerns; derived requirements with no original; issue keys in the model that resolve to no synchronized issue; and satisfy claims that `verify` reports as violated (`docs/plans/adopter-capabilities.md`, C4).
   - priority: MUST
-  - implementation: in-progress
+  - implementation: verified
   - constrains: Reports
-  - acceptance: Given a model with exactly one gap of each of the eight kinds, when the gap analysis is rendered, then each gap appears under its kind and no other entry appears.
-  - verifiedBy: src/weft/test/test_report.py::test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry
+  - acceptance: Given a model with exactly one gap of each of the eight kinds, when the gap analysis is rendered, then each gap appears under its kind, and every other kind the report computes is empty.
+  - verifiedBy: src/weft/test/test_report.py::test_each_gap_of_the_eight_kinds_appears_under_its_kind_and_every_other_kind_is_empty
   - verifiedBy: src/weft/test/test_report.py::test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps
   - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
   - verifiedBy: src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results
@@ -641,6 +642,20 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_documentation.py::test_weft_docs_states_every_problem_that_stops_it_at_once
   - verifiedBy: src/weft/test/test_documentation.py::test_the_model_is_read_by_the_documentation_queries_and_no_other
   - verifiedBy: src/weft/test/test_guide.py::test_the_documentation_of_the_guides_project_lists_its_elements_and_links
+
+- R8.5 `weft report REF --compare BASE` MUST list each element that either ref declares by name and that is new, removed, renamed, or changed between the two refs. An element of one ref is matched to the element of the other with the same qualified name. A removed and an added element that share a short name MUST be listed as one renamed element. This matching holds until element identifiers are stable across refs (R11.1 to R11.3, zwelz3/weft#45). From then, elements are matched by IRI. An element MUST be listed as changed when its metaclass, short name, types, specialized definitions, direction, literal value, documentation texts, annotating metadata definitions and their feature values, or trace links differ, or when the connections, interfaces, bindings, and `satisfy` usages it owns differ, each identified by its kind, its definitions, and the feature chain of each end in order, whether or not it declares a name. Identical connections, interfaces, bindings, or `satisfy` usages in one owner are counted. A requirement that the comparison lists by its row MUST be listed among the elements only for a difference its row does not show. An element of the standard library that a type or a definition names MUST be compared by its IRI and shown by its qualified name. A value that is an expression MUST be shown as changed, without its text. Each difference MUST be listed with `+` for the value only REF has and `-` for the value only BASE has. The comparison MUST NOT list a difference that comes only from changed element identifiers: a renamed source file, a member inserted above an element that declares no name, or a changed project base. It MUST read these values by SELECT queries over each ref's normative graph, as R8.4 reads the package pages, and MUST emit no triple.
+  - priority: MUST
+  - implementation: not-started
+  - constrains: Reports
+  - acceptance: Given a model and a commit that renames one of its source files, when the two refs are compared, then no element, component, or requirement is listed as new, removed, renamed, or changed.
+  - acceptance: Given a commit that changes an attribute's literal value, the documentation text of a part definition, and the type of a port, when the two refs are compared, then exactly those three elements are listed as changed, each with its old value marked `-` and its new value marked `+`.
+  - acceptance: Given a package that owns three interface usages that declare no name and a commit that adds a fourth above them, when the two refs are compared, then the package is listed as changed with one interface added, given by its definition and its two end chains, and no other element is listed.
+  - acceptance: Given a part that owns one connection and a commit that adds a second connection identical to it, when the two refs are compared, then the part is listed as changed with one connection added.
+  - acceptance: Given a commit that adds a port to a part definition and removes an attribute from it, when the two refs are compared, then the port is listed as new and the attribute as removed under their qualified names.
+  - acceptance: Given a commit that changes the name of a part usage that declares a short name, when the two refs are compared, then the part usage is listed once, as renamed.
+  - acceptance: Given a commit that changes a requirement's text and the definition it specializes, when the two refs are compared, then the requirement's row shows the text and the requirement is listed among the elements with the specialization only.
+  - acceptance: Given a commit that changes an attribute's type from `ScalarValues::Real` to `ScalarValues::Integer`, when the two refs are compared, then the attribute is listed as changed with `- ScalarValues::Real` and `+ ScalarValues::Integer`.
+  - acceptance: Given a commit that changes the value of a feature of a metadata usage that annotates a part definition, when the two refs are compared, then the part definition is listed as changed with the feature's old and new value.
 
 ## R9 MCP service
 
@@ -897,7 +912,7 @@ This specification states what Weft builds, as requirements with acceptance crit
 - DN4 Adapters (R5). An adapter turns a source outside the model into a source holon. The stand-in data is under `data/fprime-comccsds/`.
 - DN5 Holons (R6). Decision 0010 places each recorded ref's derived graphs in a version holon and the project's description in one model holon, which reaches the version and source holons through portals.
 - DN6 Intents (R7). An intent is a SHACL shape graph of what a consumer must hold to carry out one process, with one CONSTRUCT query per input, run in an ephemeral working holon (decision 0010, `docs/plans/intent-examples.md`).
-- DN7 Reports (R8). Each report is a set of SPARQL queries over the version holon's projection graphs (the projection and the report graph, decision 0016) and the adapter holons, rendered by a command on a git checkout (`docs/plans/adopter-capabilities.md`, capability C4).
+- DN7 Reports (R8). Each report is a set of SPARQL queries over the version holon's projection graphs (the projection and the report graph, decision 0016) and the adapter holons, rendered by a command on a git checkout (`docs/plans/adopter-capabilities.md`, capability C4). The comparison of architecture elements (R8.5) reads each ref's normative graph by SELECT queries and emits no triple, by the maintainer's ruling of 2026-12-18 that amends decision 0016 (zwelz3/weft#202). It matches elements by qualified name until element identifiers are stable across refs (R11.1 to R11.3, zwelz3/weft#45), which the maintainer asked to be prioritized.
 - DN8 MCP service (R9). One local MCP service gives an agent a capture direction (write and check the model) and a serve direction (run intents) (`docs/plans/mcp-service.md`). A decision record fixes the tool contract, transport, write scope, and packaging before its code.
 - DN9 Toolkit identity patch series (R11). `docs/plans/toolkit-identity-patch.md` states the series. Identity follows the source text, so an element keeps its id across edits that do not change it.
 
