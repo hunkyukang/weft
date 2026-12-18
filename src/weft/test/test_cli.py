@@ -1284,6 +1284,18 @@ def test_escaped_writes_each_bidirectional_control_and_keeps_the_joiners():
     )
 
 
+def test_escaped_writes_the_line_and_paragraph_separators():
+    assert cli.escaped("a\u2028b\u2029c\x85d") == "a\\u2028b\\u2029c\\x85d"
+
+
+def test_an_untracked_path_with_a_line_separator_is_named_escaped(configured, capsys):
+    (configured / "a\u2028b.sysml").write_text("package Untracked;\n", encoding="utf-8")
+    assert main(["check"]) == 0
+    assert capsys.readouterr().err == (
+        "weft: a\\u2028b.sysml is not tracked by git and was not read\n"
+    )
+
+
 def test_a_warning_line_escapes_a_right_to_left_override(dependency, capsys):
     logger, _ = dependency
     with records_as_lines("validate"):

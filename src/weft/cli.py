@@ -390,17 +390,20 @@ BIDIRECTIONAL_CONTROLS = frozenset(
 )
 """The bidirectional controls :func:`escaped` writes as ``\\uNNNN``."""
 
+SEPARATORS = frozenset("\u2028\u2029")
+"""The line and paragraph separators, which :func:`escaped` writes as ``\\uNNNN``."""
+
 
 def escaped(text: str) -> str:
     r"""Return ``text`` with each control character but tab written as ``\xNN``, its code
-    in two lowercase hexadecimal digits, and each of :data:`BIDIRECTIONAL_CONTROLS`
-    written as ``\uNNNN``, its code in four lowercase hexadecimal digits.
+    in two lowercase hexadecimal digits, and each of :data:`BIDIRECTIONAL_CONTROLS` and
+    :data:`SEPARATORS` written as ``\uNNNN``, its code in four lowercase hexadecimal digits.
     """
     return "".join(
         f"\\x{ord(character):02x}"
         if character != "\t" and unicodedata.category(character) == "Cc"
         else f"\\u{ord(character):04x}"
-        if character in BIDIRECTIONAL_CONTROLS
+        if character in BIDIRECTIONAL_CONTROLS or character in SEPARATORS
         else character
         for character in text
     )
