@@ -5,6 +5,7 @@ import re
 
 import pytest
 from rdflib import Graph, Literal, URIRef
+from rdflib.plugins.stores.memory import Memory
 
 from weft import profile
 from weft.cli import main
@@ -217,6 +218,23 @@ def test_the_pages_are_the_same_on_a_second_run(corpus_pages, corpus_views, tmp_
     assert write_pages(pages(reported, version, corpus_views), tmp_path / "out") == written
     assert {path: path.read_bytes() for path in written} == first
     assert all(b"\r" not in data for data in first.values())
+
+
+def test_the_pages_copy_each_triple_of_the_three_graphs_once(
+    corpus_pages, corpus_views, monkeypatch
+):
+    reported, version, _ = corpus_pages
+    added = []
+    add = Memory.add
+
+    def counting(store, triple, *arguments, **options):
+        added.append(triple)
+        return add(store, triple, *arguments, **options)
+
+    monkeypatch.setattr(Memory, "add", counting)
+    pages(reported, version, corpus_views)
+    graphs = (version.normative, version.projection.graph, version.projection.report)
+    assert len(added) <= sum(len(graph) for graph in graphs)
 
 
 def test_writing_removes_only_the_pages_an_earlier_run_wrote(corpus_pages, tmp_path):
