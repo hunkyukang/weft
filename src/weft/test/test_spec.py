@@ -73,7 +73,7 @@ def cited_numbers(pattern, text):
     numbers: set[int] = set()
     for match in pattern.finditer(text):
         first, joiner, last = (*match.groups(), None, None)[:3]
-        if joiner and joiner.lower() == "to":
+        if first and last and joiner and joiner.lower() == "to":
             numbers.update(range(int(first), int(last) + 1))
         else:
             numbers.update(int(number) for number in (first, last) if number)
