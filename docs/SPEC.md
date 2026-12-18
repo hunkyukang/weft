@@ -351,11 +351,11 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_holons.py::test_a_source_read_from_git_holds_the_graph_its_file_gives
   - verifiedBy: src/weft/test/test_adapters.py::test_an_adapter_reads_a_documents_contents_as_it_reads_the_file
 
-- R5.4 An issue adapter SHOULD read issue state from an issue system as a separate step that writes a source holon with its synchronization time, and validation and reports MUST NOT call it (OQ13).
+- R5.4 An issue synchronization step SHOULD read issue state from an issue system and write it, with its synchronization time and the issue system it was read from, as a snapshot file in the checkout, and validation and reports MUST NOT call that step or make a network request. An issue adapter SHOULD read the snapshot from git into a source holon whose context holds the synchronization time (OQ13).
   - priority: SHOULD
-  - implementation: in-progress
+  - implementation: verified
   - constrains: IssueAdapter
-  - acceptance: Given a recorded issue export, when the adapter runs, then each issue's key, status, and resolution are in the source holon with the export's timestamp.
+  - acceptance: Given a recorded issue snapshot, when the adapter runs, then each issue's key, status, and resolution are in the source holon, and the snapshot's synchronization time is in the source holon's context.
   - verifiedBy: src/weft/test/test_issues.py::test_a_synchronization_pages_through_every_issue_and_pull_request
   - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_writes_the_snapshot_the_configuration_names
   - verifiedBy: src/weft/test/test_issues.py::test_an_issue_is_minted_as_the_target_of_its_key_with_its_state
@@ -366,6 +366,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_snapshot_holds_the_issue_the_model_tracks_and_uses_every_issue_term
   - verifiedBy: src/weft/test/test_holons.py::test_an_issue_snapshots_source_holon_states_its_synchronization_time_in_its_context
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
+  - verifiedBy: src/weft/test/test_cli.py::test_validation_and_a_report_neither_synchronize_issues_nor_make_a_network_request
 
 ## R6 Holons
 
