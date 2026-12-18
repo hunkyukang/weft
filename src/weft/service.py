@@ -729,14 +729,14 @@ def project_configuration(project: Project) -> Configuration:
 def collided(tree: WorkingTree, project: Project) -> list[Collision]:
     """Return the requirements of ``tree`` whose short names collide, as
     ``weft.toolkit.requirement_collisions`` returns them under the project's
-    configuration, or under none when the configuration is invalid.
+    configuration, or under none when the configuration is invalid or cannot be read.
 
     Raises:
         sysmlv2.Error: The standard library cannot be loaded.
     """
     try:
         configuration: Configuration | None = project_configuration(project)
-    except ConfigurationError:
+    except (ConfigurationError, OSError):
         configuration = None
     session = sysmlv2.Session.from_sources(tree.texts())
     session.load_library(str(project.library))

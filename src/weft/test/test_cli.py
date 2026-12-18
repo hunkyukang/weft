@@ -1468,6 +1468,12 @@ def test_check_reports_a_short_name_a_library_package_under_the_project_base_sha
     ]
 
 
+def test_check_runs_without_a_configuration_file_it_can_read(configured, capsys):
+    arguments = ["--configuration", "missing.toml", "--root", ".", "--sources", "*.sysml"]
+    assert main(["check", *arguments, "--profile"]) == 0
+    assert capsys.readouterr().err == ""
+
+
 @pytest.fixture
 def modelless_main(configured):
     """The project with ``main`` at a commit that holds the configuration and no model, and
