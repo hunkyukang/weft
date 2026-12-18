@@ -56,7 +56,7 @@ from weft.settings import Selection, library_configurations, packaged_sources
 from weft.sources import read_sources
 from weft.toolkit import ToolkitError, export_texts
 from weft.versions import (
-    derive_ref,
+    derive_ref_at,
     derive_refs,
     derive_working_tree,
     untracked_sources,
@@ -1326,9 +1326,8 @@ def validation(project: Project, ref: str | None = None) -> Validation:
     else:
         found = recorded_ref(configuration, ref)
         commit = resolve(project.root, found)
-        version = derive_ref(
+        derivation = derive_ref_at(
             project.root,
-            found,
             commit,
             project.selection,
             project.library,
@@ -1336,8 +1335,8 @@ def validation(project: Project, ref: str | None = None) -> Validation:
             project.configuration_file,
         )
         holon = version_holon(base, found)
-        label, normative, project_policy = found.full_name, version.normative, version.policy
-        configured_at = version.configured_at
+        label, normative, project_policy = found.full_name, derivation.normative, derivation.policy
+        configured_at = derivation.configured_at
         untracked = []
     shapes = profile.shapes()
     dataset = build_version_holon(base, holon, label, normative, project_policy, shapes)

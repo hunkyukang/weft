@@ -17,7 +17,7 @@ from unittest import mock
 
 import pytest
 
-from weft import cli, standard_library
+from weft import cli, standard_library, versions
 from weft.cli import main, parser, records_as_lines
 from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
@@ -594,6 +594,22 @@ def test_validate_reads_a_recorded_ref_at_its_commit(configured, capsys):
     assert (written["commit"], written["configured_at"]) == (head, head)
     assert written["holon"] == f"{BASE}holon/branch/main"
     assert main(["validate"]) == 1
+
+
+def test_validate_of_a_recorded_ref_does_not_project_it(configured, monkeypatch, capsys):
+    commit(configured)
+    projected = []
+    project = versions.project
+
+    def recorded(*arguments, **keywords):
+        projected.append(arguments)
+        return project(*arguments, **keywords)
+
+    monkeypatch.setattr(versions, "project", recorded)
+    assert main(["validate", "main"]) == 0
+    assert projected == []
+    assert main(["report", "main"]) == 0
+    assert len(projected) == 1
 
 
 def test_check_and_validate_make_no_network_request(configured, monkeypatch, capsys):
