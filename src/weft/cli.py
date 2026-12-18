@@ -30,6 +30,7 @@ runs, each warning a dependency logs is written as one line on standard error,
 from __future__ import annotations
 
 import argparse
+import gc
 import importlib.util
 import json
 import logging
@@ -81,6 +82,9 @@ FOUND = 1
 
 FAILURE = {"check": 2, "validate": 2}
 """The exit status of each subcommand that cannot run, where it is not 1."""
+
+COLLECTOR_THRESHOLDS = (100_000, 50, 100)
+"""The thresholds ``gc.set_threshold`` is given while a subcommand runs."""
 
 EXIT_STATUSES = (
     "Exit status: 0 when the model passes, 1 when it does not, and 2 when the command cannot run."
@@ -1126,6 +1130,19 @@ def written(output: str) -> bool:
     return True
 
 
+@contextmanager
+def collector_thresholds() -> Iterator[None]:
+    """Set the cyclic garbage collector's thresholds to :data:`COLLECTOR_THRESHOLDS` for the
+    block, and restore the thresholds it had before when the block exits.
+    """
+    before = gc.get_threshold()
+    gc.set_threshold(*COLLECTOR_THRESHOLDS)
+    try:
+        yield
+    finally:
+        gc.set_threshold(*before)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``weft`` command.
 
@@ -1138,7 +1155,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         subcommand other than ``mcp`` runs, each log record of its thread at
         WARNING or above is one line (:func:`records_as_lines`), so standard
         error holds those lines, the lines the subcommand writes itself, and
-        no traceback.
+        no traceback. While the subcommand runs and its output is written, the
+        cyclic garbage collector's thresholds are :data:`COLLECTOR_THRESHOLDS`;
+        the thresholds before the call are restored when it returns.
 
     Raises:
         Exception: With ``--traceback``, the exception that stops the
@@ -1146,20 +1165,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     arguments = parser().parse_args(argv)
     failure = FAILURE.get(arguments.command, 1)
-    if arguments.traceback:
-        ran = COMMANDS[arguments.command](arguments)
-    else:
-        try:
-            with records_as_lines(arguments.command):
-                ran = COMMANDS[arguments.command](arguments)
-        except Exception as error:
-            for problem in problems_of(error):
-                print(escaped(f"weft: {one_line(problem)}"), file=sys.stderr)
+    with collector_thresholds():
+        if arguments.traceback:
+            ran = COMMANDS[arguments.command](arguments)
+        else:
+            try:
+                with records_as_lines(arguments.command):
+                    ran = COMMANDS[arguments.command](arguments)
+            except Exception as error:
+                for problem in problems_of(error):
+                    print(escaped(f"weft: {one_line(problem)}"), file=sys.stderr)
+                return failure
+        outcome = Outcome(ran) if isinstance(ran, str) else ran
+        if outcome.output and not written(outcome.output):
             return failure
-    outcome = Outcome(ran) if isinstance(ran, str) else ran
-    if outcome.output and not written(outcome.output):
-        return failure
-    return outcome.status
+        return outcome.status
 
 
 if __name__ == "__main__":

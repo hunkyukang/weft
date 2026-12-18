@@ -1,6 +1,7 @@
 """The ``weft`` command on a project that states its own settings (decision 0021;
 docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
+import gc
 import io
 import json
 import logging
@@ -610,6 +611,38 @@ def test_validate_of_a_recorded_ref_does_not_project_it(configured, monkeypatch,
     assert projected == []
     assert main(["report", "main"]) == 0
     assert len(projected) == 1
+
+
+@pytest.mark.parametrize("command", ["check", "mcp"])
+def test_a_subcommand_runs_with_the_collector_thresholds_and_restores_them(command, monkeypatch):
+    before = gc.get_threshold()
+    seen = []
+
+    def recording(arguments):
+        seen.append(gc.get_threshold())
+        return ""
+
+    monkeypatch.setitem(cli.COMMANDS, command, recording)
+    assert main([command]) == 0
+    assert seen == [(100_000, 50, 100)]
+    assert gc.get_threshold() == before
+
+
+def test_importing_weft_leaves_the_collector_thresholds():
+    source = Path(cli.__file__).parents[1]
+    script = (
+        "import gc; before = gc.get_threshold(); import weft, weft.cli, weft.service; "
+        "print(gc.get_threshold() == before)"
+    )
+    environment = {**os.environ, "PYTHONPATH": str(source)}
+    ran = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=True,
+    )
+    assert ran.stdout.strip() == "True"
 
 
 def test_check_and_validate_make_no_network_request(configured, monkeypatch, capsys):
