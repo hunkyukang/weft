@@ -9,9 +9,9 @@ snapshot from that source holon's context (R5.4). It reads the interior of
 each test report's source holon, which pairs with no ref, for the latest
 result of each test a row lists (decision 0022). It reads no normative graph.
 A report reads graphs and emits no triple. ``COLUMNS``, ``COMPONENT_COLUMNS``,
-``GAP_KINDS``, ``ISSUE_GAP_KINDS``, and ``TEST_GAP_KINDS`` name each column,
-each component column, and each gap kind, and the header of each query file
-states what the query selects.
+``GAP_KINDS``, ``IMPLEMENTATION_GAP_KINDS``, ``ISSUE_GAP_KINDS``, and
+``TEST_GAP_KINDS`` name each column, each component column, and each gap kind,
+and the header of each query file states what the query selects.
 
 The gaps about requirements and components are computed from the rows and
 the component sections, so a gap and the row or section it is about agree.
@@ -101,6 +101,21 @@ GAP_KINDS = (
 )
 """The gap kinds the gap analysis computes for every ref, in the order it lists them."""
 
+NOT_BUILT = "not-built"
+BUILT_UNTESTED = "built-untested"
+IMPLEMENTATION_GAP_KINDS = (
+    GapKind(NOT_BUILT, "Requirements not built, by constrained usage", "constrains"),
+    GapKind(BUILT_UNTESTED, "Built requirements with no traced test"),
+)
+"""The gap kinds the gap analysis lists only for a ref whose model states an implementation
+status or a constrained element of a requirement (decision 0024), in the order it lists them
+after :data:`GAP_KINDS`."""
+
+BUILT_STATUSES = frozenset({"implemented", "verified"})
+"""The implementation statuses of a requirement that is built."""
+NOT_BUILT_STATUSES = frozenset({"not-started", "in-progress"})
+"""The implementation statuses of a requirement that is not built."""
+
 UNSYNCHRONIZED_ISSUE = "unsynchronized-issue"
 CLOSED_ISSUES = "closed-issues"
 ISSUE_GAP_KINDS = (
@@ -125,7 +140,7 @@ TEST_GAP_KINDS = (
 """The gap kinds the gap analysis computes only for a ref paired with a test inventory,
 in the order it lists them after :data:`ISSUE_GAP_KINDS`."""
 
-EVERY_GAP_KIND = (*GAP_KINDS, *ISSUE_GAP_KINDS, *TEST_GAP_KINDS)
+EVERY_GAP_KIND = (*GAP_KINDS, *IMPLEMENTATION_GAP_KINDS, *ISSUE_GAP_KINDS, *TEST_GAP_KINDS)
 
 INVENTORIED = "inventoried"
 NOT_INVENTORIED = "not inventoried"
@@ -243,12 +258,19 @@ class Row(NamedTuple):
     """The commits that implement it."""
     tests: tuple[Link, ...]
     """The tests that validate it or are tagged with it."""
+    status: tuple[str, ...] = ()
+    """The implementation statuses the model states for it (``implementation-statuses.rq``):
+    ``not-started``, ``in-progress``, ``implemented``, or ``verified``."""
+    constrains: tuple[Labeled, ...] = ()
+    """The elements it constrains (``constrained-elements.rq``)."""
 
 
 COLUMNS: Mapping[str, str] = {
     "name": "Name",
     "text": "Text",
     "methods": "Method",
+    "status": "Status",
+    "constrains": "Constrains",
     "parents": "Parent",
     "derived": "Derived",
     "satisfied_by": "Satisfied by (verdict)",
@@ -258,6 +280,9 @@ COLUMNS: Mapping[str, str] = {
     "tests": "Tests",
 }
 """The heading of each column of a row after the requirement, in rendering order."""
+
+OPTIONAL_COLUMNS = ("name", "status", "constrains")
+"""The columns the Markdown matrix leaves out when no row has a value in them."""
 
 UNDECIDED = "undecided"
 """The ``proj:verdict`` of a satisfy claim sysml-toolkit's ``verify`` does not decide."""
@@ -278,13 +303,26 @@ class Component(NamedTuple):
     """The requirements its satisfy claims name."""
     dictionary: tuple[Entry, ...]
     """The entries of the paired dictionaries that it defines by ``dict:definedBy``."""
+    constrained_by: tuple[Labeled, ...] = ()
+    """The requirements that constrain it (``constrained-elements.rq``)."""
 
 
 COMPONENT_COLUMNS: Mapping[str, str] = {
     "requirements": "Satisfies",
+    "constrained_by": "Constrained by",
     "dictionary": "Dictionary rows",
 }
 """The heading of each column of a component after the component, in rendering order."""
+
+OPTIONAL_COMPONENT_COLUMNS = ("constrained_by", "dictionary")
+"""The component columns the Markdown rendering leaves out when no component has a value in
+them."""
+
+OMITTED_WHEN_EMPTY: Mapping[type, tuple[str, ...]] = {
+    Row: ("status", "constrains"),
+    Component: ("constrained_by",),
+}
+"""The fields :func:`as_data` does not write when they hold no value, by the type that has them."""
 
 
 class Gap(NamedTuple):
@@ -296,8 +334,9 @@ class Gap(NamedTuple):
     """The requirement or component the entry is about, or the element whose trace
     metadata holds an unsynchronized issue key or a test key no inventory holds."""
     element: Labeled | None = None
-    """The satisfying element of a violated claim, the issue of an unsynchronized issue
-    key, the test of a test key no inventory holds, and ``None`` for every other kind."""
+    """The satisfying element of a violated claim, an element a requirement that is not
+    built constrains, the issue of an unsynchronized issue key, the test of a test key no
+    inventory holds, and ``None`` for every other entry."""
 
 
 class Analysis(NamedTuple):
@@ -639,6 +678,13 @@ def analyze(
             columns[iri]["text"].add(" ".join(str(solution["text"]).split()))
     for iri, methods in pairs(graph, "verification-methods.rq", "requirement", "method").items():
         columns[iri]["methods"].update(str(method) for method in methods)
+    for iri, statuses in pairs(
+        graph, "implementation-statuses.rq", "requirement", "status"
+    ).items():
+        columns[iri]["status"].update(str(status) for status in statuses)
+    constrained = pairs(graph, "constrained-elements.rq", "requirement", "element")
+    for iri, elements in constrained.items():
+        columns[iri]["constrains"].update(label(graph, element) for element in elements)
     owners = pairs(graph, "requirement-owners.rq", "requirement", "owner")
     for iri, found_owners in owners.items():
         columns[iri]["parents"].update(label(graph, owner) for owner in found_owners)
@@ -709,6 +755,11 @@ def analyze(
     for requirement, claimed in claims.items():
         for element, _ in claimed:
             satisfies[str(element)].add(label(graph, URIRef(requirement)))
+    constrainers: dict[str, set[Labeled]] = defaultdict(set)
+    for requirement, elements in constrained.items():
+        if requirement in requirements:
+            for element in elements:
+                constrainers[str(element)].add(requirements[requirement])
     entries: dict[str, set[Entry]] = defaultdict(set)
     for solution in select(graph, "dictionary-entries.rq"):
         entry = Entry(Labeled(str(solution["entry"]), str(solution["name"])), str(solution["kind"]))
@@ -720,24 +771,35 @@ def analyze(
                     label(graph, URIRef(iri)),
                     ordered(satisfies.get(iri, ())),
                     ordered(entries.get(iri, ())),
+                    ordered(constrainers.get(iri, ())),
                 )
-                for iri in stereotyped | set(satisfies)
+                for iri in stereotyped | set(satisfies) | set(constrainers)
             ),
             key=lambda component: sort_key(component.component),
         )
     )
     by_kind: dict[str, set[Gap]] = defaultdict(set)
     for row in rows:
+        built = bool(BUILT_STATUSES.intersection(row.status))
+        not_built = bool(NOT_BUILT_STATUSES.intersection(row.status)) and not built
         for kind, missing in (
-            ("unsatisfied", not row.satisfied_by),
+            ("unsatisfied", not row.satisfied_by and not not_built),
             ("unverified", not row.verification_cases),
             ("untested", "test" in row.methods and not row.tests),
             ("untracked", not row.issues),
+            (BUILT_UNTESTED, built and not row.tests),
         ):
             if missing:
                 by_kind[kind].add(Gap(kind, row.requirement))
+        if not_built:
+            by_kind[NOT_BUILT].update(
+                Gap(NOT_BUILT, row.requirement, element) for element in row.constrains
+            )
+            if not row.constrains:
+                by_kind[NOT_BUILT].add(Gap(NOT_BUILT, row.requirement))
     for component in components:
-        if component.component.iri in stereotyped and not component.requirements:
+        concerned = component.requirements or component.constrained_by
+        if component.component.iri in stereotyped and not concerned:
             by_kind["unconcerned-component"].add(Gap("unconcerned-component", component.component))
     for solution in select(graph, "derivations-without-original.rq"):
         iri = str(solution["requirement"])
@@ -1213,10 +1275,16 @@ def matrix_value(
     return cell_value(value)
 
 
+def states_implementation(rows: Iterable[Row]) -> bool:
+    """Return whether a row of ``rows`` has an implementation status or a constrained element."""
+    return any(row.status or row.constrains for row in rows)
+
+
 def gap_kinds(report: Report) -> tuple[GapKind, ...]:
     """Return the gap kinds the gap analysis of ``report`` lists, in order."""
     return (
         *GAP_KINDS,
+        *(IMPLEMENTATION_GAP_KINDS if states_implementation(report.rows) else ()),
         *(ISSUE_GAP_KINDS if report.synchronized else ()),
         *(TEST_GAP_KINDS if report.inventories else ()),
     )
@@ -1229,10 +1297,10 @@ def render_report(
 
     Every value of the report is written as ``weft.markdown.text`` writes it,
     except in the links :func:`matrix_value` writes, whose commit labels are
-    those :func:`commit_labels` gives the report's results. The matrix has no
-    Name column when no requirement has a declared name, and the component
-    sections no Dictionary rows column when no component defines a dictionary
-    entry. When every claim's verdict is ``undecided``, the
+    those :func:`commit_labels` gives the report's results. The matrix leaves
+    out each column of ``OPTIONAL_COLUMNS`` that no row has a value in, and the
+    component sections each column of ``OPTIONAL_COMPONENT_COLUMNS`` that no
+    component has a value in. When every claim's verdict is ``undecided``, the
     matrix states the verdict once, in ``ALL_UNDECIDED`` below its table, and
     not on each claim.
 
@@ -1259,7 +1327,8 @@ def render_report(
     columns = [
         column
         for column in COLUMNS
-        if column != "name" or any(row.name is not None for row in report.rows)
+        if column not in OPTIONAL_COLUMNS
+        or any(getattr(row, column) not in (None, ()) for row in report.rows)
     ]
     claims = [claim for row in report.rows for claim in row.satisfied_by]
     verdicts = not claims or any(claim.verdict != UNDECIDED for claim in claims)
@@ -1285,7 +1354,8 @@ def render_report(
     component_columns = [
         column
         for column in COMPONENT_COLUMNS
-        if column != "dictionary" or any(component.dictionary for component in report.components)
+        if column not in OPTIONAL_COMPONENT_COLUMNS
+        or any(getattr(component, column) for component in report.components)
     ]
     headings = (COMPONENT_COLUMNS[column] for column in component_columns)
     lines += [BLANK, markup("## Components"), BLANK, *table(["Component", *headings])]
@@ -1407,11 +1477,15 @@ def as_data(value: Any) -> Any:
     """Return a report, a comparison, or any value they hold as JSON-serializable data.
 
     A named tuple becomes an object keyed by its field names, except a
-    :class:`Link`'s ``parts``, and any other tuple a list.
+    :class:`Link`'s ``parts`` and each field of :data:`OMITTED_WHEN_EMPTY` that holds no
+    value, and any other tuple a list.
     """
     if isinstance(value, tuple) and hasattr(value, "_asdict"):
-        omitted = "parts" if isinstance(value, Link) else None
-        return {key: as_data(item) for key, item in value._asdict().items() if key != omitted}
+        omitted = {"parts"} if isinstance(value, Link) else set()
+        for kind, fields in OMITTED_WHEN_EMPTY.items():
+            if isinstance(value, kind):
+                omitted.update(field for field in fields if getattr(value, field) == ())
+        return {key: as_data(item) for key, item in value._asdict().items() if key not in omitted}
     if isinstance(value, tuple):
         return [as_data(item) for item in value]
     return value

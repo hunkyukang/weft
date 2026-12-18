@@ -1,0 +1,23 @@
+# Question: what implementation status does the model state for each
+# requirement? (Traceability matrix, status; gap analysis, requirements not
+# built and built requirements with no traced test.)
+# Expected columns: ?requirement ?status
+#   ?status is one of "not-started", "in-progress", "implemented", and
+#   "verified".
+#
+# Report graph: proj:implementationStatus and the proj:ImplementationStatus
+# individuals.
+
+PREFIX proj: <https://example.org/weft/projection-vocab#>
+
+SELECT DISTINCT ?requirement ?status
+WHERE {
+  VALUES (?individual ?status) {
+    (proj:notStarted "not-started")
+    (proj:inProgress "in-progress")
+    (proj:implemented "implemented")
+    (proj:verified "verified")
+  }
+  ?requirement proj:implementationStatus ?individual .
+}
+ORDER BY ?requirement ?status

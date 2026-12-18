@@ -1,0 +1,45 @@
+PREFIX sysml: <https://www.omg.org/spec/SysML/20250201/>
+PREFIX tk: <https://example.org/weft/toolkit-vocab#>
+PREFIX proj: <https://example.org/weft/projection-vocab#>
+
+# The list path also reaches the argument of a feature chain through the
+# chain's input, so an expression that is the argument of a chain is not a
+# value.
+CONSTRUCT {
+  ?requirement proj:implementationStatus ?status .
+  ?requirement proj:constrains ?element .
+}
+WHERE {
+  VALUES ?requirementKind { sysml:RequirementUsage sysml:ConcernUsage }
+  ?implementation tk:qualifiedName "WeftProfile::Implementation" ;
+      (^tk:superclassifier/tk:subclassifier)* ?definition .
+  ?metadata a sysml:MetadataUsage ;
+      tk:metadataDefinition ?definition ;
+      tk:annotatedElement ?requirement ;
+      tk:ownedFeature ?feature .
+  ?requirement a ?requirementKind .
+  ?feature tk:name ?name ;
+      ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)* ?expression .
+  FILTER NOT EXISTS {
+    ?chain a sysml:FeatureChainExpression ;
+        tk:input/^tk:featureWithValue/tk:value ?expression .
+  }
+  {
+    VALUES (?literalName ?status) {
+      ("not-started" proj:notStarted)
+      ("in-progress" proj:inProgress)
+      ("implemented" proj:implemented)
+      ("verified" proj:verified)
+    }
+    VALUES ?name { "status" }
+    ?expression a sysml:FeatureReferenceExpression ;
+        tk:referent ?literal .
+    ?literal tk:declaredName ?literalName ;
+        tk:owningNamespace/tk:qualifiedName "WeftProfile::ImplementationKind" .
+  } UNION {
+    VALUES ?name { "constrains" }
+    { ?expression a sysml:FeatureReferenceExpression ; tk:referent ?element . }
+    UNION
+    { ?expression a sysml:FeatureChainExpression ; tk:targetFeature/tk:featureTarget ?element . }
+  }
+}

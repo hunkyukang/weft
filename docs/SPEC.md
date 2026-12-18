@@ -273,6 +273,36 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_profile.py::test_a_requirement_without_a_short_name_is_warned_of
   - verifiedBy: src/weft/test/test_profile.py::test_a_nested_requirement_without_a_short_name_is_part_of_its_owners_statement
 
+- R4.7 The profile MUST define the implementation status of a requirement, with the values `'not-started'`, `'in-progress'`, `implemented`, and `verified`, stated in textual notation by `Implementation` metadata on a requirement or concern usage, and the report graph MUST state each status as an object property whose value is one individual for each value (decision 0024).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Profile, Projection
+  - acceptance: Given a requirement whose `Implementation` metadata gives a status, when the toolkit checks the model, then it reports no error, and when the same metadata annotates a requirement definition or a part definition, then the check reports an error on each.
+  - acceptance: Given a requirement whose `Implementation` metadata gives a status, when the report graph is derived, then it links the requirement to that status's individual by `proj:implementationStatus`, and holds no literal for the status.
+  - acceptance: Given an `Implementation` metadata usage whose status is a string, or that gives two statuses, or a requirement with two `Implementation` usages that each give a status, when the profile's shapes validate the model, then the report names at Violation severity each such metadata usage that gives a status, and no `Implementation` usage of that requirement that gives none, and given a requirement with no `Implementation` metadata or one that gives only one of its two features, then no implementation shape reports it.
+  - acceptance: Given the corpus models, when the coverage test runs, then it fails if any status is unused.
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_toolkit_accepts_the_terms_and_rejects_them_on_another_metaclass
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_report_graph_states_each_status_and_each_constrained_usage
+  - verifiedBy: src/weft/test/test_implementation.py::test_a_specialization_is_read_and_a_definitions_value_is_not
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_shape_reports_malformed_values_and_requires_neither_feature
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_corpus_uses_every_status_and_constrains_a_usage_and_a_feature_chain
+
+- R4.8 The profile MUST let a requirement state the usages it constrains, apart from any `satisfy` claim, as references in textual notation, and the report graph MUST state each as an object property from the requirement to the usage; Weft MUST NOT derive a `satisfy` claim from it. The report MUST tell a requirement that is not built from one that is built and has no satisfying element and from one that is built and has no traced test, and the report of a model that states no status and no constrained usage, and that declares no member named `ImplementationKind` or `Implementation`, MUST be the same as before this item. A model that declares a member of either name and imports `WeftProfile::*` does not resolve until it removes or qualifies its own declaration. This item narrows R8.2: a requirement that is not built and has no satisfying element is listed under `not-built` ("Requirements not built, by constrained usage") and not under `unsatisfied` ("Requirements with no satisfying element") (decision 0024).
+  - priority: MUST
+  - implementation: verified
+  - constrains: Profile, Projection, Reports
+  - acceptance: Given a requirement whose `Implementation` metadata constrains a package-level usage and a feature chain, when the report graph is derived, then it links the requirement by `proj:constrains` to the usage and to the feature the chain ends at, and the projection holds no `proj:SatisfyClaim` for either; given a requirement that constrains only a feature chain, then it is not linked to the chain's first step.
+  - acceptance: Given requirements that are not built, built with no satisfy claim, and built with no test, when the report is analyzed, then the first is listed under `not-built` once for each usage it constrains and not under `unsatisfied`, the second under `unsatisfied`, the third under `built-untested`, and a stereotyped component that only a requirement's `constrains` names is not listed under `unconcerned-component`.
+  - acceptance: Given a report whose requirements have no status and constrain no usage, when it is rendered as Markdown and as JSON, then the Markdown has no Status column and no implementation gap kind, and the JSON rows have no `status` or `constrains` field.
+  - acceptance: Given a model that declares its own `ImplementationKind` and imports it and `WeftProfile::*` by wildcard, when the toolkit checks a reference to one of its literals, then the check reports an ambiguous reference, and when the declaration is removed or the reference is qualified, then it reports no error.
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_report_graph_states_each_status_and_each_constrained_usage
+  - verifiedBy: src/weft/test/test_implementation.py::test_a_chain_gives_the_feature_it_ends_at_and_not_its_first_step
+  - verifiedBy: src/weft/test/test_implementation.py::test_a_models_own_implementation_kind_is_ambiguous_under_the_profiles_wildcard_import
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_terms_state_no_satisfy_claim
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_gap_analysis_tells_not_built_from_unsatisfied_from_untested
+  - verifiedBy: src/weft/test/test_implementation.py::test_a_report_without_the_terms_writes_neither_column_nor_field
+  - verifiedBy: src/weft/test/test_implementation.py::test_the_corpus_uses_every_status_and_constrains_a_usage_and_a_feature_chain
+
 ## R5 Adapters
 
 - R5.1 A dictionary adapter MUST turn the F Prime dictionary into a source holon whose channels, events, and commands are linked to the component that defines them.
@@ -528,7 +558,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_report.py::test_rows_values_and_gaps_are_in_natural_order_of_their_identifiers
   - verifiedBy: src/weft/test/test_report.py::test_a_link_with_no_label_renders_as_its_key_linked_to_its_iri_and_json_keeps_the_iri
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_renders_the_models_trace_keys
-  - verifiedBy: src/weft/test/test_report.py::test_the_name_and_dictionary_columns_are_rendered_only_when_a_report_has_values_for_them
+  - verifiedBy: src/weft/test/test_report.py::test_the_optional_columns_are_rendered_only_when_a_report_has_values_for_them
   - verifiedBy: src/weft/test/test_report.py::test_the_matrix_states_the_verdict_once_when_every_claim_is_undecided
   - verifiedBy: src/weft/test/test_report.py::test_texts_that_differ_only_in_leading_zeros_have_one_order
   - verifiedBy: src/weft/test/test_report.py::test_a_run_of_digits_of_any_length_is_ordered_as_a_number

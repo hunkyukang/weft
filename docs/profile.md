@@ -2,7 +2,7 @@
 
 Status: draft. Every IRI on this page is in Weft's draft namespace until [zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15) chooses its domain (R3.2).
 
-The profile is the SysML v2 library package `WeftProfile`, shipped in the `weft` package as `src/weft/library/WeftProfile.sysml`. It defines the stereotypes that mark an element as a kind the digital thread tracks, the trace kind for dependencies, and the trace metadata that links an element to issues, changes, tests, and decision records. `src/weft/shapes/weft-profile.ttl` holds the SHACL shapes for its rules. The corpus model in `models/profile-corpus/` uses every stereotype and every trace property.
+The profile is the SysML v2 library package `WeftProfile`, shipped in the `weft` package as `src/weft/library/WeftProfile.sysml`. It defines the stereotypes that mark an element as a kind the digital thread tracks, the trace kind for dependencies, the trace metadata that links an element to issues, changes, tests, and decision records, and the implementation metadata that states how far a requirement is built and which usages it constrains. `src/weft/shapes/weft-profile.ttl` holds the SHACL shapes for its rules. The corpus model in `models/profile-corpus/` uses every stereotype, every trace property, and every implementation status.
 
 ## Using the profile
 
@@ -138,6 +138,23 @@ verification comQueueUnitTests {
 
 A specialization of `TraceLinks` cannot add a trace feature of its own ([zwelz3/weft#64](https://github.com/zwelz3/weft/issues/64)). A feature the profile does not define fails the derivation when a specialization gives it a value or a metadata usage owns it. A specialization's declaration of such a feature without a value emits nothing.
 
+## Implementation status
+
+`Implementation` is applied to a requirement or concern usage, and the toolkit's check rejects it elsewhere (decision [0024](decisions/0024-implementation-status-and-constrains.md)). `status` takes one literal of `ImplementationKind`: `'not-started'`, `'in-progress'`, `implemented`, or `verified`. `constrains` takes the usages the requirement constrains: package-level usages, and feature chains that start at one. A reference to a feature that a definition owns, such as `Skid::chassis`, is refused by the toolkit's check. Neither feature is required, and neither states a `satisfy` claim.
+
+The names `ImplementationKind` and `Implementation` reach every package that imports `WeftProfile::*`. A model that declares its own member of either name, and imports both the package that declares it and `WeftProfile::*` by wildcard, fails the toolkit's check with `ambiguous reference` at each unqualified use of the name. The model removes its own declaration and uses the profile's, or qualifies each use, as in `Concepts::ImplementationKind::verified`.
+
+```sysml
+requirement <'SYS-003'> transferRate {
+    @Implementation {
+        status = ImplementationKind::'in-progress';
+        constrains = (pump1, pump2.outlet);
+    }
+}
+```
+
+The derivation emits no profile property for the metadata. The report graph's query `src/weft/construct/report/implementation.rq` reads it into `proj:implementationStatus`, whose value is one of `proj:notStarted`, `proj:inProgress`, `proj:implemented`, and `proj:verified`, and into `proj:constrains`, whose value is the usage a reference names or the feature a chain ends at as its last type declares it (`Plant::Pump::outlet` for `pump2.outlet`), as `docs/graph-contract.md` lists them. The query reads the values the metadata usage gives and not a value a specialization of `Implementation` binds, and `wsh:ImplementationDefinitionValueShape` warns of a specialization that binds one. `weft report` lists the status and the constrained usages of each requirement, and the gap analysis lists a requirement whose status is `'not-started'` or `'in-progress'` under `Requirements not built, by constrained usage` in place of `Requirements with no satisfying element`, and a requirement whose status is `implemented` or `verified` with no traced test under `Built requirements with no traced test` ([Committing and reporting](guide/reporting.md)).
+
 ## Shapes
 
 The shapes in `src/weft/shapes/weft-profile.ttl` validate the normative graph. They select their focus nodes with SPARQL targets, so a validator runs them with SHACL Advanced Features enabled (pyshacl's `advanced=True`). The shapes match a metadata definition that specializes `Component`, `Interface`, `Process`, `Trace`, or `TraceLinks` as the definition it specializes, and the derivation reads a specialization of `TraceLinks` as `TraceLinks`, together with the keys the specialization binds.
@@ -151,6 +168,8 @@ A metadata usage takes each feature's value from the usage when the usage binds 
 | `wsh:ComponentBearerShape` | `Component` metadata usages | A `bearer` value, given on the usage or else bound in the most specific specialization of `Component` it instantiates that binds one, that references a value typed by `BearerKind` or lists such references; `()` and `null` give no value, and a string, a reference to a value of another type, or any other expression fails | Violation | Decision 0005 |
 | `wsh:StereotypedElementShortNameShape` | Elements carrying `Component`, `Interface`, or `Process` | A declared short name | Violation | Decisions 0005 to 0007, OQ2 |
 | `wsh:LinkedRequirementShortNameShape` | Requirement and concern usages that a `satisfy` claim, a verification objective, a `#derivation` connection, a `#refinement` or `#trace` dependency, or `TraceLinks` links to; an `allocate` or a plain `dependency` does not | A declared short name | Violation | Decisions 0008 and 0013 |
+| `wsh:ImplementationValueShape` | `Implementation` metadata usages, including those of a specialization | Each `status` value a reference to an `ImplementationKind` literal, and at most one across the `Implementation` usages of one requirement; each `constrains` value a feature reference or a feature chain whose element is a usage the derived graph holds and not an enumeration literal; `()` and `null` give no value, and neither feature is required. A usage of the standard library is not in the derived graph, so a `constrains` value that names one fails | Violation | Decision 0024 |
+| `wsh:ImplementationDefinitionValueShape` | Metadata definitions that specialize `Implementation` | No `status` or `constrains` value bound in the definition, because the report does not read one | Warning | Decision 0024 |
 | `wsh:RequirementDocumentationShape` | Requirement and concern usages with a declared short name | Documentation text | Warning | Decision 0008 |
 | `wsh:RequirementShortNameShape` | Thread requirements | A declared short name | Warning | Maintainer, 2026-12-04; decision 0008 |
 | `wsh:RequirementVerificationMethodShape` | Thread requirements | `VerificationCases::VerificationMethod` metadata on the requirement, on its definition, or on a verification case whose objective verifies it, on that objective, or on a usage of the case | Warning | [zwelz3/weft#49](https://github.com/zwelz3/weft/issues/49), profile brief |

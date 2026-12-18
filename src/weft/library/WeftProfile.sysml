@@ -1,5 +1,5 @@
 library package WeftProfile {
-	doc /* Draft. The stereotypes and trace metadata of docs/profile.md. */
+	doc /* Draft. The stereotypes, trace metadata, and implementation metadata of docs/profile.md. */
 
 	private import ScalarValues::String;
 
@@ -38,5 +38,20 @@ library package WeftProfile {
 		attribute implementedBy : String[0..*];
 		attribute validatedBy : String[0..*];
 		attribute decidedBy : String[0..*];
+	}
+
+	enum def ImplementationKind {
+		doc /* How far a requirement is built (decision 0024). */
+		enum 'not-started';
+		enum 'in-progress';
+		enum implemented;
+		enum verified;
+	}
+
+	metadata def Implementation {
+		doc /* A requirement's implementation status and the usages it constrains, apart from any satisfy claim (decision 0024). */
+		:> annotatedElement : SysML::RequirementUsage;
+		attribute status : ImplementationKind[0..1];
+		ref constrains : SysML::Usage[0..*];
 	}
 }

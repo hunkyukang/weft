@@ -1,0 +1,14 @@
+# Question: which elements does each requirement constrain? (Traceability
+# matrix, constrains; component sections, constrained by; gap analysis,
+# requirements not built and components no requirement concerns.)
+# Expected columns: ?requirement ?element
+#
+# Report graph: proj:constrains.
+
+PREFIX proj: <https://example.org/weft/projection-vocab#>
+
+SELECT DISTINCT ?requirement ?element
+WHERE {
+  ?requirement proj:constrains ?element .
+}
+ORDER BY ?requirement ?element
