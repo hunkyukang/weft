@@ -45,9 +45,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &toolkit-wheel-steps
       - uses: actions/checkout@v4
 
       - name: Restore the cached wheel
@@ -86,6 +86,11 @@ jobs:
         with:
           name: sysmlv2-wheel-${{ runner.os }}
           path: wheelhouse/*.whl
+
+  toolkit-wheel-macos:
+    name: Toolkit wheel (macos-latest)
+    runs-on: macos-latest
+    steps: *toolkit-wheel-steps
 
   test:
     name: Test (Python ${{ matrix.python }}, ${{ matrix.os }})
@@ -314,7 +319,7 @@ jobs:
     # followed by `weft.__version__` and the tagged commit is on `main`. It
     # runs after every other check and holds no write permission.
     name: Release assets
-    needs: [toolkit-wheel, test, pip-install, spec, docs, build]
+    needs: [toolkit-wheel, toolkit-wheel-macos, test, pip-install, spec, docs, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
