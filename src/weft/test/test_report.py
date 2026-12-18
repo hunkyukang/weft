@@ -119,6 +119,16 @@ CAPTURE_GAP_COUNTS = {
     "derived-without-original": 0,
     "violated-claim": 0,
 }
+UNMATCHED = (
+    "added",
+    "removed",
+    "changed",
+    "added_components",
+    "removed_components",
+    "changed_components",
+    "opened",
+    "closed",
+)
 SVC_COMQUEUE_013_GAPS = {
     ("unverified", SVC_COMQUEUE_013),
     ("untested", SVC_COMQUEUE_013),
@@ -897,6 +907,57 @@ def test_weft_report_renders_a_ref_and_its_comparison(library, tmp_path, capsys)
         (expected,) = FIXTURE_GAPS[kind.name]
         entries = sorted({expected, "GAP-9"}) if kind.name in ADDED_GAPS else [expected]
         assert f"| {kind.title} | {len(entries)} | {'<br>'.join(entries)} |" in lines
+
+
+def test_a_renamed_source_file_gives_no_entry_in_a_comparison(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    commit = git(directory, "rev-parse", "HEAD")
+    git(directory, "tag", "v1")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(f'\n[tag.v1]\ncommit = "{commit}"\n')
+    git(directory, "mv", "gaps.sysml", "renamed.sysml")
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Rename the source file")
+    assert main(report_arguments(directory, library, "--compare", "v1")) == 0
+    lines = capsys.readouterr().out.splitlines()
+    compared = lines[lines.index("# Comparison of refs/tags/v1 with refs/heads/main") :]
+    assert [
+        line for line in compared if re.match(r"\| (new|removed|changed|closed) \|", line)
+    ] == []
+    assert main(report_arguments(directory, library, "--compare", "v1", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    assert {key: comparison[key] for key in UNMATCHED} == dict.fromkeys(UNMATCHED, [])
+
+
+def test_a_component_is_matched_by_a_short_name_its_ref_holds_once_and_else_by_iri():
+    def component(iri, name):
+        return report.Component(report.Labeled(iri, name), (), ())
+
+    named, moved = component("urn:x:a/named", "CMP-9"), component("urn:x:b/named", "CMP-9")
+    unnamed, renamed = component("urn:x:a/unnamed", "U"), component("urn:x:b/unnamed", "U")
+    twice = component("urn:x:b/twice", "CMP-8")
+    base = Report(
+        "refs/tags/v1",
+        "a" * 40,
+        (),
+        (),
+        (named, unnamed),
+        (),
+        short_names=(("urn:x:a/named", "CMP-9"), ("urn:x:a/twice", "CMP-8")),
+    )
+    other = Report(
+        "refs/heads/main",
+        "b" * 40,
+        (),
+        (),
+        (moved, renamed, twice),
+        (),
+        short_names=(("urn:x:b/named", "CMP-9"),),
+    )
+    comparison = compare(base, other)
+    assert comparison.added_components == (renamed, twice)
+    assert comparison.removed_components == (unnamed,)
+    assert comparison.changed_components == ()
 
 
 def test_weft_report_writes_json(library, tmp_path, capsys):

@@ -16,10 +16,12 @@ and the header of each query file states what the query selects.
 The gaps about requirements and components are computed from the rows and
 the component sections, so a gap and the row or section it is about agree.
 
-The comparison matches rows and components by IRI and gaps by their kind and
-the IRIs they name. A requirement with a short name is minted from it, so its
-IRI is the same on every ref; an element whose toolkit identifier changes
-between two refs is reported as one removed and one added.
+The comparison matches rows and components by short name and gaps by their
+kind and the short names of what they name, so an element whose toolkit
+identifier changes between two refs, as every element of a renamed source
+file does, is matched. An element with no short name, or with one that another
+element of its ref also holds, is matched by IRI, and when its toolkit
+identifier changes it is reported as one removed and one added.
 """
 
 from __future__ import annotations
@@ -387,6 +389,9 @@ class Report(NamedTuple):
     """The names of the test inventory source holons paired with the ref, sorted."""
     results: tuple[str, ...] = ()
     """The names of the test report source holons of the model, sorted."""
+    short_names: tuple[tuple[str, str], ...] = ()
+    """Each node of the ref's graphs with a ``proj:shortName`` that no other node of those
+    graphs holds, as its IRI and that short name, sorted. :func:`as_data` does not write it."""
 
 
 class Change(NamedTuple):
@@ -1036,6 +1041,12 @@ def report(
     errors are those of :func:`ref_graph`.
     """
     graph, commit, sources = ref_graph(dataset, base, ref)
+    named: dict[str, set[str]] = defaultdict(set)
+    for node, short_name in graph.subject_objects(PROJECTION.shortName):
+        named[str(short_name)].add(str(node))
+    short_names = tuple(
+        sorted((next(iter(nodes)), name) for name, nodes in named.items() if len(nodes) == 1)
+    )
     synchronized = synchronizations(dataset, base, ref)
     inventoried = inventories(dataset, base, ref)
     results, reports = result_graph(dataset, base)
@@ -1048,6 +1059,7 @@ def report(
         *configuration_origin(dataset, base, ref),
         inventoried,
         reports,
+        short_names,
     )
 
 
@@ -1082,62 +1094,83 @@ def changes(
     )
 
 
+Identity = tuple[str, str]
+"""What identifies a node across refs: ``("short name", name)`` or ``("iri", iri)``."""
+
+
 def differences(
-    before: Mapping[str, Any],
-    after: Mapping[str, Any],
+    before: Mapping[Identity, Any],
+    after: Mapping[Identity, Any],
     subject: Callable[[Any], Labeled],
     rendered: Callable[[Any], dict[str, tuple[str, ...]]],
 ) -> tuple[tuple[Any, ...], tuple[Any, ...], tuple[Changed, ...]]:
     """Return the items only ``after`` has, those only ``before`` has, and how shared ones differ.
 
-    Items are matched by their IRI, the key of each mapping.
+    Items are matched by the key of each mapping.
     """
     changed = []
-    for iri, item in after.items():
-        if iri in before:
-            found = changes(rendered(before[iri]), rendered(item))
+    for key, item in after.items():
+        if key in before:
+            found = changes(rendered(before[key]), rendered(item))
             if found:
                 changed.append(Changed(subject(item), found))
     return (
-        tuple(item for iri, item in after.items() if iri not in before),
-        tuple(item for iri, item in before.items() if iri not in after),
+        tuple(item for key, item in after.items() if key not in before),
+        tuple(item for key, item in before.items() if key not in after),
         tuple(changed),
     )
 
 
-def gap_key(gap: Gap) -> tuple[str, str, str | None]:
-    """Return what identifies a gap across refs: its kind and the IRIs it names."""
-    return gap.kind, gap.subject.iri, None if gap.element is None else gap.element.iri
+def identities(report: Report) -> Callable[[str], Identity]:
+    """Return the function that gives the :data:`Identity` of a node of ``report`` by its IRI:
+    its short name when ``report.short_names`` has one for it, else its IRI.
+    """
+    names = dict(report.short_names)
+    return lambda iri: ("short name", names[iri]) if iri in names else ("iri", iri)
+
+
+def row_identities(report: Report) -> dict[Identity, Row]:
+    """Return the rows of ``report`` by the :data:`Identity` of their requirements."""
+    identity = identities(report)
+    return {identity(row.requirement.iri): row for row in report.rows}
+
+
+def gap_key(gap: Gap, identity: Callable[[str], Identity]) -> tuple[str, Identity, Identity | None]:
+    """Return what identifies a gap across refs: its kind and the identities of what it names."""
+    element = None if gap.element is None else identity(gap.element.iri)
+    return gap.kind, identity(gap.subject.iri), element
 
 
 def compare(base: Report, other: Report) -> Comparison:
     """Return what differs between the reports of two refs.
 
-    Rows are matched by the requirement's IRI, components by the component's
-    IRI, and gaps by their kind and the IRIs they name. A column differs when
-    its rendered values differ.
+    Rows are matched by the :data:`Identity` of the requirement, components by
+    that of the component, and gaps by their kind and the identities of what
+    they name (:func:`identities`). A column differs when its rendered values
+    differ.
     """
     rows = differences(
-        {row.requirement.iri: row for row in base.rows},
-        {row.requirement.iri: row for row in other.rows},
+        row_identities(base),
+        row_identities(other),
         lambda row: row.requirement,
         cells,
     )
+    base_identity, other_identity = identities(base), identities(other)
     components = differences(
-        {component.component.iri: component for component in base.components},
-        {component.component.iri: component for component in other.components},
+        {base_identity(component.component.iri): component for component in base.components},
+        {other_identity(component.component.iri): component for component in other.components},
         lambda component: component.component,
         component_cells,
     )
-    base_gaps = {gap_key(gap) for gap in base.gaps}
-    other_gaps = {gap_key(gap) for gap in other.gaps}
+    base_gaps = {gap_key(gap, base_identity) for gap in base.gaps}
+    other_gaps = {gap_key(gap, other_identity) for gap in other.gaps}
     return Comparison(
         base,
         other,
         *rows,
         *components,
-        tuple(gap for gap in other.gaps if gap_key(gap) not in base_gaps),
-        tuple(gap for gap in base.gaps if gap_key(gap) not in other_gaps),
+        tuple(gap for gap in other.gaps if gap_key(gap, other_identity) not in base_gaps),
+        tuple(gap for gap in base.gaps if gap_key(gap, base_identity) not in other_gaps),
     )
 
 
@@ -1420,8 +1453,8 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
     """
     base, other = comparison.base, comparison.other
     commits = commit_labels(result_commits((*base.rows, *other.rows)), key_bases or {})
-    base_rows = {row.requirement.iri: row for row in base.rows}
-    other_rows = {row.requirement.iri: row for row in other.rows}
+    base_rows, other_rows = row_identities(base), row_identities(other)
+    other_identity = identities(other)
     lines = [
         markup("# Comparison of {} with {}", base.ref, other.ref),
         BLANK,
@@ -1443,8 +1476,8 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
         for item in rows:
             lines.append(table_row([change, item.requirement.label, BLANK]))
     for changed in comparison.changed:
-        iri = changed.subject.iri
-        tests = result_links((base_rows[iri], other_rows[iri]), commits)
+        key = other_identity(changed.subject.iri)
+        tests = result_links((base_rows[key], other_rows[key]), commits)
         lines.append(
             table_row(["changed", changed.subject.label, described(changed, COLUMNS, tests)])
         )
@@ -1477,11 +1510,13 @@ def as_data(value: Any) -> Any:
     """Return a report, a comparison, or any value they hold as JSON-serializable data.
 
     A named tuple becomes an object keyed by its field names, except a
-    :class:`Link`'s ``parts`` and each field of :data:`OMITTED_WHEN_EMPTY` that holds no
-    value, and any other tuple a list.
+    :class:`Link`'s ``parts``, a :class:`Report`'s ``short_names``, and each field
+    of :data:`OMITTED_WHEN_EMPTY` that holds no value, and any other tuple a list.
     """
     if isinstance(value, tuple) and hasattr(value, "_asdict"):
         omitted = {"parts"} if isinstance(value, Link) else set()
+        if isinstance(value, Report):
+            omitted.add("short_names")
         for kind, fields in OMITTED_WHEN_EMPTY.items():
             if isinstance(value, kind):
                 omitted.update(field for field in fields if getattr(value, field) == ())
