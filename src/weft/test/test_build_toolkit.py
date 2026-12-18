@@ -93,6 +93,42 @@ def test_ci_and_the_pixi_task_build_the_bindings_with_the_script():
     assert task["cmd"] == "python scripts/build_toolkit.py --install"
 
 
+def workflow_jobs():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    jobs = workflow.partition("\njobs:\n")[2]
+    blocks = dict(re.findall(r"^  ([\w-]+):\n((?:(?: {4}.*)?\n)*)", jobs, re.MULTILINE))
+    anchors = {
+        anchor: text
+        for text in blocks.values()
+        for anchor in re.findall(r": &([\w-]+)$", text, re.MULTILINE)
+    }
+    return {
+        name: text
+        + "".join(anchors[alias] for alias in re.findall(r": \*([\w-]+)$", text, re.MULTILINE))
+        for name, text in blocks.items()
+    }
+
+
+def needed(jobs, name):
+    found = re.search(r"^ {4}needs: (\[.*\]|\S+)$", jobs[name], re.MULTILINE)
+    direct = set(re.findall(r"[\w-]+", found[1])) if found else set()
+    return direct.union(*(needed(jobs, job) for job in direct))
+
+
+def test_only_the_release_assets_wait_on_a_macos_runner():
+    jobs = workflow_jobs()
+    macos = {name for name, text in jobs.items() if re.search(r"\bmacos-", text)}
+    builders = {
+        name
+        for name, text in jobs.items()
+        if "--out wheelhouse" in text or "python -m build" in text
+    }
+    assert macos and macos <= builders
+    for name in ("test", "docs", "pip-install"):
+        assert not needed(jobs, name) & macos, name
+    assert builders <= needed(jobs, "release-assets")
+
+
 def test_library_checks_out_only_the_pinned_standard_library(build_toolkit, tmp_path, monkeypatch):
     commands = []
 
