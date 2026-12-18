@@ -32,6 +32,7 @@ from weft.normative import derive, element_iris
 from weft.projection import project
 from weft.refs import (
     FILE_MODES,
+    NoSources,
     RefError,
     commit_named,
     entry_at,
@@ -393,8 +394,9 @@ def derive_at(
     used = configuration if own is None else own
     configured_at = None if own is None else commit
     working_tree = working_tree_configuration(root, configuration_file) if own is None else None
+    texts = sources_at(root, commit, patterns)
     policy = policy_at(root, configured_at, used)
-    exported = export_texts(sources_at(root, commit, patterns), library, packaged)
+    exported = export_texts(texts, library, packaged)
     normative = derive(exported.elements, used)
     return Derivation(exported, normative, used, configured_at, policy, working_tree)
 
@@ -745,3 +747,47 @@ def derive_refs(
         derive_ref(root, ref, commit, selection, library, configuration, path)
         for ref, commit in commits
     ]
+
+
+class Skipped(NamedTuple):
+    """A recorded ref whose commit holds no model."""
+
+    ref: RecordedRef
+    """The ref."""
+    commit: str
+    """The full hash of the commit the ref resolved to."""
+    reason: str
+    """Why the commit holds no model: the message of the ``weft.refs.NoSources`` error."""
+
+
+class RecordedVersions(NamedTuple):
+    """The recorded refs that hold a model, derived, and those that hold none."""
+
+    versions: list[Version]
+    """One version per recorded ref whose commit holds a model, in the configuration's order."""
+    skipped: list[Skipped]
+    """The recorded refs whose commits hold none, in the configuration's order."""
+
+
+def derive_models(
+    root: Path,
+    configuration: Configuration,
+    configuration_file: str | Path,
+    selection: Selection,
+    library: Path,
+) -> RecordedVersions:
+    """Derive every ref the configuration records as :func:`derive_refs` does, and skip each
+    ref at whose commit the model settings select no source file.
+
+    The arguments and the errors are those of :func:`derive_refs`, except
+    that ``weft.refs.NoSources`` is not raised.
+    """
+    path = configuration_path(root, configuration_file)
+    commits = [(ref, resolve(root, ref)) for ref in configuration.refs]
+    versions, skipped = [], []
+    for ref, commit in commits:
+        try:
+            versions.append(derive_ref(root, ref, commit, selection, library, configuration, path))
+        except NoSources as error:
+            skipped.append(Skipped(ref, commit, str(error)))
+    return RecordedVersions(versions, skipped)

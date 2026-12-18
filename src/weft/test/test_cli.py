@@ -746,7 +746,7 @@ def test_a_command_without_the_bindings_writes_one_line_and_no_traceback(
     [
         (["check"], 2, "weft.service.checking"),
         (["validate"], 2, "weft.service.validation"),
-        (["report", "main"], 1, "weft.versions.derive_refs"),
+        (["report", "main"], 1, "weft.versions.derive_models"),
     ],
 )
 def test_an_exception_main_does_not_name_writes_one_line_and_no_traceback(
@@ -1370,6 +1370,92 @@ def test_a_standard_output_closed_at_start_gives_the_cannot_run_status_in_one_li
     running = run_main(configured, "validate", stdout=None, preexec_fn=lambda: os.close(1))
     _, error = running.communicate()
     assert (running.returncode, error.decode()) == (2, "weft: standard output is closed\n")
+
+
+@pytest.fixture
+def modelless_main(configured):
+    """The project with ``main`` at a commit that holds the configuration and no model, and
+    the branch ``feature``, checked out, that adds the model and records itself."""
+    (configured / "pump.sysml").rename(configured.parent / "pump.sysml")
+    commit(configured, "Add the configuration")
+    git(configured, "checkout", "-q", "-b", "feature")
+    (configured.parent / "pump.sysml").rename(configured / "pump.sysml")
+    with (configured / "weft.toml").open("a", encoding="utf-8") as file:
+        file.write("\n[branch.feature]\n")
+    commit(configured)
+    return configured, git(configured, "rev-parse", "main")
+
+
+def test_a_recorded_ref_that_holds_no_model_is_skipped_and_named(modelless_main, capsys):
+    project, main_commit = modelless_main
+    skipped = (
+        f"weft: refs/heads/main holds no model and was skipped: no file at {main_commit} "
+        f"under {project} matches ['*.sysml']"
+    )
+    assert main(["report", "feature"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("# Traceability of refs/heads/feature\n")
+    assert captured.err.splitlines() == [skipped]
+    assert main(["docs", "feature", "--output", str(project.parent / "site")]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("wrote ")
+    assert captured.err.splitlines() == [skipped]
+
+
+@pytest.mark.parametrize("arguments", [["main"], ["feature", "--compare", "main"]])
+def test_a_named_ref_that_holds_no_model_fails_the_report(modelless_main, capsys, arguments):
+    project, main_commit = modelless_main
+    assert main(["report", *arguments]) == 1
+    assert errors(capsys) == [
+        f"weft: refs/heads/main holds no model: no file at {main_commit} under {project} "
+        "matches ['*.sysml']"
+    ]
+
+
+def test_the_model_holon_holds_no_version_holon_for_a_skipped_ref(modelless_main, capsys):
+    from rdflib.compare import isomorphic
+
+    from weft.holons import version_holon
+    from weft.report import model_description
+    from weft.vocabulary import MODEL
+
+    project, _ = modelless_main
+    arguments = parser().parse_args(["report", "feature"])
+    derived = cli.derived_project(arguments, ["feature"])
+    feature, recorded_main = (
+        RecordedRef("branch", "feature"),
+        RecordedRef("branch", "main", current=True),
+    )
+    assert [version.ref for version in derived.versions] == [feature]
+    assert derived.dataset.get_holon(version_holon(BASE, recorded_main)) is None
+    description = model_description(derived.dataset, BASE)
+    assert not [
+        triple
+        for triple in description
+        if version_holon(BASE, recorded_main) in (str(triple[0]), str(triple[2]))
+    ]
+    assert {str(node) for node in description.objects(predicate=MODEL.recordedRef)} == {
+        version_holon(BASE, feature)
+    }
+    text = (project / "weft.toml").read_text(encoding="utf-8")
+    (project / "weft.toml").write_text(
+        text.replace("[branch.main]\ncurrent = true\n", "").replace(
+            "[branch.feature]\n", "[branch.feature]\ncurrent = true\n"
+        ),
+        encoding="utf-8",
+    )
+    alone = cli.derived_project(arguments, ["feature"])
+    holon = version_holon(BASE, feature)
+    for layer in ("interior_graphs", "projection_graphs", "boundary_graphs", "context_graphs"):
+        graphs = [
+            getattr(dataset.get_holon(holon), layer) for dataset in (derived.dataset, alone.dataset)
+        ]
+        assert graphs[0] == graphs[1]
+        for graph in graphs[0]:
+            assert isomorphic(
+                derived.dataset.backend.get_graph(graph), alone.dataset.backend.get_graph(graph)
+            )
+    capsys.readouterr()
 
 
 def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(

@@ -1,7 +1,8 @@
 """The ``weft`` command.
 
 ``weft report`` derives every ref a project's configuration records from a
-git checkout, each with the configuration at its commit, builds the holons
+git checkout, each with the configuration at its commit, skips a ref whose
+commit holds no model, builds the holons
 with the source holons the ``[source.<name>]`` tables name, and writes the
 traceability matrix, the component sections, and the gap analysis of one
 ref, and with ``--compare`` what differs from another ref, as Markdown or
@@ -417,13 +418,19 @@ class Derived(NamedTuple):
     configuration: Configuration
     """The working tree's configuration, with that of each packaged library package."""
     versions: Sequence[Version]
-    """One version per recorded ref."""
+    """One version per recorded ref that holds a model."""
     dataset: HolonicDataset
     """The version holons, the source holons, and the model holon."""
 
 
 def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Derived:
-    """Derive every recorded ref of the project a command runs on, and build its holons.
+    """Derive every recorded ref of the project a command runs on that holds a model, and
+    build its holons.
+
+    A recorded ref at whose commit the model settings select no source file
+    holds no model. It has no version and no version holon
+    (``weft.versions.derive_models``, ``weft.holons.build_holons``), and a line
+    on standard error names it and the reason.
 
     Each ref is derived with the configuration at its commit, and with the
     working tree's configuration when its commit holds none, so an
@@ -447,7 +454,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
             standard library directory is found, no configuration file is
             found, the configuration is invalid, no source pattern is given
             or configured, the configuration names no repository, and a ref
-            of ``refs`` is not recorded.
+            of ``refs`` is not recorded; or a ref of ``refs`` holds no model.
         weft.configuration.ConfigurationError: A configuration at a commit is
             invalid, or its sources are malformed.
         weft.refs.RefError: A ref, a configuration, or a source file cannot be
@@ -460,7 +467,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     from weft.adapters import SourceGraph
     from weft.holons import build_holons
     from weft.sources import read_sources
-    from weft.versions import derive_refs
+    from weft.versions import derive_models
 
     checks = Preconditions()
     selected = selection(arguments)
@@ -479,9 +486,20 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     if library is None or located is None or checks.problems:
         raise checks.error()
     configuration, _ = read_project(located.configuration_file, selected)
-    versions = derive_refs(
+    versions, skipped = derive_models(
         located.root, configuration, located.configuration_file, selected, library
     )
+    named = {recorded(configuration, name) for name in refs}
+    empty = [item for item in skipped if item.ref in named]
+    if empty:
+        raise CommandError(
+            *(f"{item.ref.full_name} holds no model: {item.reason}" for item in empty)
+        )
+    for item in skipped:
+        print(
+            escaped(f"weft: {item.ref.full_name} holds no model and was skipped: {item.reason}"),
+            file=sys.stderr,
+        )
     sources = read_sources(located.root, configuration, versions)
     for source in sources:
         if isinstance(source.graph, SourceGraph):
@@ -494,7 +512,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
                     ),
                     file=sys.stderr,
                 )
-    dataset = build_holons(configuration, versions, sources)
+    dataset = build_holons(configuration, versions, sources, skipped=[item.ref for item in skipped])
     return Derived(located, selected, library, configuration, versions, dataset)
 
 
