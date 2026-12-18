@@ -80,6 +80,7 @@ FIXTURE_BASE = "https://example.org/weft/gap-fixture/"
 TEST_FLOW = f"{FIXTURE_BASE}test/pump%2Etest_flow"
 TEST_FLOW_KEY = "test:pump.test_flow"
 FIXTURE_TEST_GAPS = {"uninventoried-test": {f"GAP-6 validated by {TEST_FLOW}"}}
+UNSYNCHRONIZED = "unsynchronized-issue"
 FIRST_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SECOND_COMMIT = "89abcdef0123456789abcdef0123456789abcdef"
 FIRST_RUN = f"failed at {FIXTURE_BASE}commit/{FIRST_COMMIT}"
@@ -347,12 +348,39 @@ def test_a_report_reads_the_projection_graphs_and_no_normative_graph_term(fprime
     assert not {kind for kind in types if kind.startswith(SYSML)}
 
 
-def test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry(fixture_analysis):
-    assert by_kind(fixture_analysis.gaps) == FIXTURE_GAPS
-    lines = render_report(fixture_report(fixture_analysis)).splitlines()
-    for kind in GAP_KINDS:
-        (expected,) = FIXTURE_GAPS[kind.name]
-        assert f"| {kind.title} | 1 | {expected} |" in lines
+def test_each_gap_of_the_eight_kinds_appears_under_its_kind_and_every_other_kind_is_empty(
+    fixture_graph, fixture_analysis
+):
+    eight = {**FIXTURE_GAPS, UNSYNCHRONIZED: FIXTURE_ISSUE_GAPS[UNSYNCHRONIZED]}
+    assert len(eight) == 8
+    configuration = read_configuration(GAPS / CONFIGURATION_FILE)
+    closed = "3,closed,completed,Find an element that satisfies GAP-3,,false,2026-12-01T09:00:00Z"
+    text = (GAPS / "issues.csv").read_text(encoding="utf-8")
+    assert closed in text
+    snapshot = text.replace(closed, "3,open,,Find an element that satisfies GAP-3,,false,")
+    inventory = b"test,requirements\npump.test_flow,\npump.test_mass,\n"
+    graph = (
+        fixture_graph
+        + read_issues(Document("issues.csv", snapshot.encode()), configuration).graph
+        + read_test_inventory(Document("tests.csv", inventory), Graph(), configuration).graph
+    )
+    first = URIRef(row_of(fixture_analysis.rows, "GAP-1").requirement.iri)
+    graph.add((first, PROJECTION.implementationStatus, PROJECTION.verified))
+    analysis = analyze(graph, issues_synchronized=True, tests_inventoried=True)
+    rendered = fixture_report(analysis)._replace(
+        synchronized=(Synchronization("issues-main", SYNCHRONIZED_AT),), inventories=("tests",)
+    )
+    assert report.gap_kinds(rendered) == report.EVERY_GAP_KIND
+    lines = render_report(rendered).splitlines()
+    found = by_kind(analysis.gaps)
+    for kind in report.EVERY_GAP_KIND:
+        if kind.name in eight:
+            (expected,) = eight[kind.name]
+            assert found[kind.name] == {expected}
+            assert f"| {kind.title} | 1 | {expected} |" in lines
+        else:
+            assert not found.get(kind.name), kind.name
+            assert f"| {kind.title} | 0 | none |" in lines
 
 
 def test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps(

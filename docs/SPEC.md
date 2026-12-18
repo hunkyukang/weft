@@ -571,10 +571,10 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R8.2 Weft MUST render a gap analysis listing requirements with no satisfying element, no verification, or no issue; requirements whose verification method includes `test` and that no test traces to, by a `validatedBy` link in the model or by a tag in the paired test inventory; elements stereotyped as components that no requirement concerns; derived requirements with no original; issue keys in the model that resolve to no synchronized issue; and satisfy claims that `verify` reports as violated (`docs/plans/adopter-capabilities.md`, C4).
   - priority: MUST
-  - implementation: in-progress
+  - implementation: verified
   - constrains: Reports
-  - acceptance: Given a model with exactly one gap of each of the eight kinds, when the gap analysis is rendered, then each gap appears under its kind and no other entry appears.
-  - verifiedBy: src/weft/test/test_report.py::test_each_gap_of_the_fixture_appears_under_its_kind_and_no_other_entry
+  - acceptance: Given a model with exactly one gap of each of the eight kinds, when the gap analysis is rendered, then each gap appears under its kind, and every other kind the report computes is empty.
+  - verifiedBy: src/weft/test/test_report.py::test_each_gap_of_the_eight_kinds_appears_under_its_kind_and_every_other_kind_is_empty
   - verifiedBy: src/weft/test/test_report.py::test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps
   - verifiedBy: src/weft/test/test_report.py::test_a_test_inventory_and_test_reports_give_each_linked_test_its_state_and_the_test_gap
   - verifiedBy: src/weft/test/test_report.py::test_a_linked_test_is_its_key_linked_to_its_iri_with_its_inventory_state_and_results
