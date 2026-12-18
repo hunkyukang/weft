@@ -23,7 +23,7 @@ aspect of the model."""
 
 
 ERROR = "error"
-"""The severity of a finding that a derivation does not proceed past."""
+"""The severity the toolkit's check, and Weft's own check, give a finding that is an error."""
 
 PARSE = "parse"
 """The stage of the toolkit's check that parses the sources."""
