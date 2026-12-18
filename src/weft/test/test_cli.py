@@ -632,6 +632,41 @@ def test_a_subcommand_runs_with_the_collector_thresholds_and_restores_them(comma
     assert gc.get_threshold() == before
 
 
+@pytest.mark.parametrize(
+    ("traceback", "raised"),
+    [
+        ([], RuntimeError("stop")),
+        (["--traceback"], RuntimeError("stop")),
+        ([], SystemExit(3)),
+        (["--traceback"], SystemExit(3)),
+    ],
+)
+def test_the_collector_thresholds_are_restored_when_a_subcommand_raises(
+    traceback, raised, monkeypatch, capsys
+):
+    earlier = (700, 10, 10)
+    before = gc.get_threshold()
+    seen = []
+
+    def raising(arguments):
+        seen.append(gc.get_threshold())
+        raise raised
+
+    monkeypatch.setitem(cli.COMMANDS, "check", raising)
+    gc.set_threshold(*earlier)
+    try:
+        if traceback or isinstance(raised, SystemExit):
+            with pytest.raises(type(raised)):
+                main([*traceback, "check"])
+        else:
+            assert main(["check"]) == 2
+        assert gc.get_threshold() == earlier
+    finally:
+        gc.set_threshold(*before)
+    assert seen == [cli.COLLECTOR_THRESHOLDS]
+    capsys.readouterr()
+
+
 def test_importing_weft_leaves_the_collector_thresholds():
     source = Path(cli.__file__).parents[1]
     script = (
