@@ -499,7 +499,9 @@ def pages(
         ``packages/<name>.md`` for each package (:func:`file_names`); and
         ``unpackaged.md`` when a named element has no package among its owners.
     """
-    graph = version.normative + version.projection.graph + version.projection.report
+    graph = Graph()
+    for part in (version.normative, version.projection.graph, version.projection.report):
+        graph += part
     model = read_model(graph)
     labels = {
         element.iri: element.short_name or element.qualified_name for element in model.elements

@@ -50,7 +50,7 @@ from weft.refs import (
     utf8,
 )
 from weft.settings import Selection, library_configurations, packaged_sources
-from weft.toolkit import export_texts
+from weft.toolkit import Export, export_texts
 
 
 def caseless(path: str) -> str:
@@ -357,6 +357,67 @@ def policy_at(root: Path, commit: str | None, configuration: Configuration) -> G
     return parsed_shapes(files_at(root, commit, configuration.shapes))
 
 
+class Derivation(NamedTuple):
+    """The project's sources at a commit, derived and not projected."""
+
+    exported: Export
+    """What the toolkit gives for the sources."""
+    normative: Graph
+    """The normative graph."""
+    configuration: Configuration
+    """The configuration the sources were derived with."""
+    configured_at: str | None
+    """As :attr:`weft.holons.Version.configured_at`."""
+    policy: Graph | None
+    """As :attr:`weft.holons.Version.policy`."""
+    working_tree: WorkingTreeConfiguration | None
+    """As :attr:`weft.holons.Version.working_tree`."""
+
+
+def derive_at(
+    root: Path,
+    commit: str,
+    patterns: Sequence[str],
+    library: Path,
+    configuration: Configuration,
+    configuration_file: str | Path,
+    packaged: Iterable[tuple[str, str]] = (),
+    libraries: Sequence[Path] = (),
+) -> Derivation:
+    """Derive the normative graph of the project's sources at ``commit`` as
+    :func:`derive_version` derives it, without the projection.
+
+    The arguments and the errors are those of :func:`derive_version`.
+    """
+    own = configuration_at(root, commit, configuration_file, libraries)
+    used = configuration if own is None else own
+    configured_at = None if own is None else commit
+    working_tree = working_tree_configuration(root, configuration_file) if own is None else None
+    policy = policy_at(root, configured_at, used)
+    exported = export_texts(sources_at(root, commit, patterns), library, packaged)
+    normative = derive(exported.elements, used)
+    return Derivation(exported, normative, used, configured_at, policy, working_tree)
+
+
+def projected(ref: RecordedRef, commit: str, derivation: Derivation) -> Version:
+    """Return the version of ``ref`` at ``commit`` with the projection of ``derivation``."""
+    used = derivation.configuration
+    iris = element_iris(derivation.exported.elements, used)
+    projection = project(
+        derivation.normative, derivation.exported.verdicts, iris, used.project_base()
+    )
+    return Version(
+        ref,
+        commit,
+        derivation.normative,
+        projection,
+        used,
+        derivation.configured_at,
+        derivation.policy,
+        derivation.working_tree,
+    )
+
+
 def derive_version(
     root: Path,
     ref: RecordedRef,
@@ -409,16 +470,13 @@ def derive_version(
             shapes file is not Turtle.
         weft.normative.DerivationError: The derivation fails.
     """
-    own = configuration_at(root, commit, configuration_file, libraries)
-    used = configuration if own is None else own
-    configured_at = None if own is None else commit
-    working_tree = working_tree_configuration(root, configuration_file) if own is None else None
-    policy = policy_at(root, configured_at, used)
-    exported = export_texts(sources_at(root, commit, patterns), library, packaged)
-    normative = derive(exported.elements, used)
-    iris = element_iris(exported.elements, used)
-    projection = project(normative, exported.verdicts, iris, used.project_base())
-    return Version(ref, commit, normative, projection, used, configured_at, policy, working_tree)
+    return projected(
+        ref,
+        commit,
+        derive_at(
+            root, commit, patterns, library, configuration, configuration_file, packaged, libraries
+        ),
+    )
 
 
 class WorkingTreeDerivation(NamedTuple):
@@ -577,6 +635,42 @@ def model_at(
     return settled_model(own, root, commit, selection, configuration, configuration_file)
 
 
+def derive_ref_at(
+    root: Path,
+    commit: str,
+    selection: Selection,
+    library: Path,
+    configuration: Configuration,
+    configuration_file: str | Path,
+) -> Derivation:
+    """Derive the normative graph of a ref at ``commit`` as :func:`derive_ref` derives it,
+    without the projection.
+
+    The arguments and the errors are those of :func:`derive_ref`.
+    """
+    own = configuration_at(root, commit, configuration_file)
+    model = settled_model(own, root, commit, selection, configuration, configuration_file)
+    derivation = derive_at(
+        root,
+        commit,
+        model.sources,
+        library,
+        configuration,
+        configuration_file,
+        packaged_sources(model),
+        library_configurations(model),
+    )
+    reads_working_tree_table = (
+        own is not None
+        and own.model is None
+        and configuration.model is not None
+        and (selection.sources is None or selection.profile is None)
+    )
+    if not reads_working_tree_table:
+        return derivation
+    return derivation._replace(working_tree=working_tree_configuration(root, configuration_file))
+
+
 def derive_ref(
     root: Path,
     ref: RecordedRef,
@@ -616,28 +710,11 @@ def derive_ref(
         weft.toolkit.ToolkitError: As :func:`derive_version` states.
         weft.normative.DerivationError: As :func:`derive_version` states.
     """
-    own = configuration_at(root, commit, configuration_file)
-    model = settled_model(own, root, commit, selection, configuration, configuration_file)
-    version = derive_version(
-        root,
+    return projected(
         ref,
         commit,
-        model.sources,
-        library,
-        configuration,
-        configuration_file,
-        packaged_sources(model),
-        library_configurations(model),
+        derive_ref_at(root, commit, selection, library, configuration, configuration_file),
     )
-    reads_working_tree_table = (
-        own is not None
-        and own.model is None
-        and configuration.model is not None
-        and (selection.sources is None or selection.profile is None)
-    )
-    if not reads_working_tree_table:
-        return version
-    return version._replace(working_tree=working_tree_configuration(root, configuration_file))
 
 
 def derive_refs(

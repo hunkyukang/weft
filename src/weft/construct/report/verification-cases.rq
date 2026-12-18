@@ -3,21 +3,26 @@ PREFIX tk: <https://example.org/weft/toolkit-vocab#>
 PREFIX proj: <https://example.org/weft/projection-vocab#>
 
 # Unlike ../verified-by.rq, the requirement need not have a declared short name.
+# The class of the case and of the definition is tested in FILTER EXISTS
+# because rdflib evaluates a pattern with two bound terms first, and each
+# shares no variable with the other class pattern of its branch.
 CONSTRUCT {
   ?case proj:verifies ?requirement .
   ?usage proj:caseDefinition ?definition .
 }
 WHERE {
   {
-    VALUES ?caseKind { sysml:VerificationCaseUsage sysml:VerificationCaseDefinition }
     ?membership a sysml:RequirementVerificationMembership ;
         tk:verifiedRequirement ?requirement ;
         tk:owningType ?objective .
     ?objective tk:owner ?case .
-    ?case a ?caseKind .
+    FILTER EXISTS {
+      VALUES ?caseKind { sysml:VerificationCaseUsage sysml:VerificationCaseDefinition }
+      ?case a ?caseKind .
+    }
   } UNION {
     ?usage a sysml:VerificationCaseUsage ;
         tk:definition ?definition .
-    ?definition a sysml:VerificationCaseDefinition .
+    FILTER EXISTS { ?definition a sysml:VerificationCaseDefinition }
   }
 }

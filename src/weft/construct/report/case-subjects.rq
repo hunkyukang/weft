@@ -2,6 +2,9 @@ PREFIX sysml: <https://www.omg.org/spec/SysML/20250201/>
 PREFIX tk: <https://example.org/weft/toolkit-vocab#>
 PREFIX proj: <https://example.org/weft/projection-vocab#>
 
+# The class of the value and of the expression is tested in FILTER EXISTS
+# because rdflib evaluates a pattern with two bound terms first, and the two
+# class patterns share no variable.
 CONSTRUCT {
   ?case proj:caseSubject ?subject .
 }
@@ -10,9 +13,9 @@ WHERE {
   ?case a ?caseKind ;
       tk:subjectParameter ?parameter .
   ?parameter tk:owningType ?case .
-  ?value a sysml:FeatureValue ;
-      tk:featureWithValue ?parameter ;
+  ?value tk:featureWithValue ?parameter ;
       tk:value ?expression .
-  ?expression a sysml:FeatureReferenceExpression ;
-      tk:referent ?subject .
+  ?expression tk:referent ?subject .
+  FILTER EXISTS { ?value a sysml:FeatureValue }
+  FILTER EXISTS { ?expression a sysml:FeatureReferenceExpression }
 }

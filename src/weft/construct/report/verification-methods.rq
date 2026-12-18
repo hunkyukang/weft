@@ -8,38 +8,36 @@ PREFIX proj: <https://example.org/weft/projection-vocab#>
 # The places a method is accepted are those of
 # wsh:RequirementVerificationMethodShape. The paths have no zero-length step,
 # which rdflib evaluates over every node of the graph.
+# rdflib passes the bindings of ?metadata into the union only while each
+# branch is a single group of triple patterns, and evaluates a pattern with
+# two bound terms first; hence the paths in the branches, the FILTER EXISTS
+# tests, and the VALUES block after the patterns.
 CONSTRUCT {
   ?requirement proj:verificationMethod ?method .
 }
 WHERE {
+  ?metadata tk:metadataDefinition <urn:uuid:0066c1c7-55af-52b8-8197-37c386a91db1> ;
+      tk:ownedFeature ?kind .
+  ?kind ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)*/tk:referent ?literal .
+  FILTER EXISTS { ?kind tk:name "kind" }
+  {
+    ?metadata tk:annotatedElement ?requirement .
+  } UNION {
+    ?metadata tk:annotatedElement/^tk:definition ?requirement .
+  } UNION {
+    ?metadata tk:annotatedElement|tk:annotatedElement/tk:definition+ ?verifier .
+    ?verifier tk:verifiedRequirement
+        | ^tk:membershipOwningNamespace/tk:verifiedRequirement
+        | ^tk:owningNamespace/^tk:membershipOwningNamespace/tk:verifiedRequirement ?requirement .
+  }
+  FILTER EXISTS {
+    VALUES ?requirementKind { sysml:RequirementUsage sysml:ConcernUsage }
+    ?requirement a ?requirementKind .
+  }
   VALUES (?literal ?method) {
     (<urn:uuid:867675bc-4492-589a-8147-1928c675f9ea> proj:inspect)
     (<urn:uuid:4bbba10e-c3e7-56a8-ad84-6e943c21cd81> proj:analyze)
     (<urn:uuid:b17e13ec-e813-5071-acff-c6f298ffcf3e> proj:demo)
     (<urn:uuid:9724fb7d-1635-5bc8-af13-098b3f879a1c> proj:test)
   }
-  VALUES ?requirementKind { sysml:RequirementUsage sysml:ConcernUsage }
-  ?metadata tk:metadataDefinition <urn:uuid:0066c1c7-55af-52b8-8197-37c386a91db1> ;
-      tk:ownedFeature ?kind .
-  ?kind tk:name "kind" ;
-      ^tk:featureWithValue/tk:value/(tk:input/^tk:featureWithValue/tk:value)*/tk:referent ?literal .
-  {
-    ?metadata tk:annotatedElement ?requirement .
-  } UNION {
-    ?metadata tk:annotatedElement ?definition .
-    ?requirement tk:definition ?definition .
-  } UNION {
-    { ?metadata tk:annotatedElement ?verifier } UNION { ?metadata tk:annotatedElement/tk:definition+ ?verifier }
-    {
-      ?verifier tk:verifiedRequirement ?requirement .
-    } UNION {
-      ?membership tk:membershipOwningNamespace ?verifier ;
-          tk:verifiedRequirement ?requirement .
-    } UNION {
-      ?objective tk:owningNamespace ?verifier .
-      ?membership tk:membershipOwningNamespace ?objective ;
-          tk:verifiedRequirement ?requirement .
-    }
-  }
-  ?requirement a ?requirementKind .
 }
