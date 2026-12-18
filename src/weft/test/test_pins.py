@@ -8,7 +8,8 @@ records both. ``toolkit/pins.toml`` is the file CI and
 table records the toolkit commit it was generated at. Weft installs holonic
 from a PyPI release (decision 0003): docs/VERSIONS.md records the release,
 ``pyproject.toml`` and ``pixi.toml`` require it with the same rdflib range, and
-decision 0010's probe states it in its install line. Each pin is compared with the
+decision 0010's probe states it in its install line. The lint tools are pinned to
+one release each in ``pyproject.toml`` and ``pixi.toml``. Each pin is compared with the
 other artifacts, so a change to one without the others fails here. The check
 reads only the checkout (AGENTS.md rule 9).
 """
@@ -121,3 +122,15 @@ def test_the_rdflib_range_agrees():
     dependencies = tomllib.loads(read("pyproject.toml"))["project"]["dependencies"]
     rdflib = [d.removeprefix("rdflib") for d in dependencies if d.startswith("rdflib")]
     assert rdflib == [tomllib.loads(read("pixi.toml"))["dependencies"]["rdflib"]]
+
+
+def test_each_lint_tool_is_pinned_to_one_release_in_both_files():
+    extra = tomllib.loads(read("pyproject.toml"))["project"]["optional-dependencies"]["lint"]
+    pinned = {
+        name: exact_version(extra_requirement.removeprefix(name))
+        for extra_requirement in extra
+        for name in [re.split(r"[=<>!~ ]", extra_requirement, maxsplit=1)[0]]
+    }
+    pixi = tomllib.loads(read("pixi.toml"))["feature"]["deps-lint"]["dependencies"]
+    assert {name: exact_version(specifier) for name, specifier in pixi.items()} == pinned
+    assert set(pinned) == {"mypy", "pyproject-fmt", "ruff", "ssort"}
