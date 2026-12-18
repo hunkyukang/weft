@@ -396,7 +396,7 @@ def derive_at(
     working_tree = working_tree_configuration(root, configuration_file) if own is None else None
     texts = sources_at(root, commit, patterns)
     policy = policy_at(root, configured_at, used)
-    exported = export_texts(texts, library, packaged)
+    exported = export_texts(texts, library, packaged, used)
     normative = derive(exported.elements, used)
     return Derivation(exported, normative, used, configured_at, policy, working_tree)
 
@@ -531,7 +531,7 @@ def derive_working_tree(
     """
     texts = [(name, source_text(data, name)) for name, data in working_tree_sources(root, patterns)]
     policy = policy_at(root, None, configuration)
-    exported = export_texts(texts, library, packaged)
+    exported = export_texts(texts, library, packaged, configuration)
     return WorkingTreeDerivation(derive(exported.elements, configuration), policy)
 
 

@@ -715,16 +715,32 @@ SHORT_NAME_RULE = "weft-requirement-short-name"
 requirements declare (``weft.toolkit.requirement_collisions``)."""
 
 
+def project_configuration(project: Project) -> Configuration:
+    """Read the project's configuration, with the profile's when the profile is added.
+
+    Raises:
+        weft.configuration.ConfigurationError: The configuration is invalid.
+        OSError: The configuration cannot be read.
+    """
+    libraries = library_configurations(working_model(project))
+    return read_configuration(project.configuration_file, *libraries)
+
+
 def collided(tree: WorkingTree, project: Project) -> list[Collision]:
     """Return the requirements of ``tree`` whose short names collide, as
-    ``weft.toolkit.requirement_collisions`` returns them.
+    ``weft.toolkit.requirement_collisions`` returns them under the project's
+    configuration, or under none when the configuration is invalid.
 
     Raises:
         sysmlv2.Error: The standard library cannot be loaded.
     """
+    try:
+        configuration: Configuration | None = project_configuration(project)
+    except ConfigurationError:
+        configuration = None
     session = sysmlv2.Session.from_sources(tree.texts())
     session.load_library(str(project.library))
-    return requirement_collisions(session)
+    return requirement_collisions(session, configuration)
 
 
 def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
@@ -811,17 +827,6 @@ DERIVATION_FAILURES = (ToolkitError, DerivationError, ConfigurationError)
 """The exceptions :func:`trace_links` raises when the derivation of the working tree fails."""
 
 
-def project_configuration(project: Project) -> Configuration:
-    """Read the project's configuration, with the profile's when the profile is added.
-
-    Raises:
-        weft.configuration.ConfigurationError: The configuration is invalid.
-        OSError: The configuration cannot be read.
-    """
-    libraries = library_configurations(working_model(project))
-    return read_configuration(project.configuration_file, *libraries)
-
-
 def trace_links(
     configuration: Configuration, tree: WorkingTree, library: Path, identifier: str
 ) -> tuple[str | None, list[TraceLink]]:
@@ -833,7 +838,9 @@ def trace_links(
             example because a reference does not resolve.
         DerivationError: The derivation fails.
     """
-    exported = export_texts(tree.texts(packaged=False), library, tree.texts(packaged=True))
+    exported = export_texts(
+        tree.texts(packaged=False), library, tree.texts(packaged=True), configuration
+    )
     iri = element_iris(exported.elements, configuration).get(identifier)
     if iri is None:
         return None, []

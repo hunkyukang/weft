@@ -1429,6 +1429,22 @@ def test_check_reports_a_requirement_short_name_two_requirements_share(configure
     assert finding["span"]["start"] == {"line": 2, "column": 26}
 
 
+def test_check_reports_a_short_name_a_library_package_under_the_project_base_shares(
+    configured, capsys
+):
+    (configured / "library.sysml").write_text(
+        "library package Lib {\n\trequirement <'R-1'> r;\n}\n", encoding="utf-8"
+    )
+    with (configured / "weft.toml").open("a", encoding="utf-8") as file:
+        file.write(f'\n[library-package.Lib]\nbase = "{BASE}"\n')
+    git(configured, "add", "-A")
+    assert main(["check"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "pump.sysml:6:22: error: the requirement short name 'R-1' of Pump::mass is declared "
+        "by Lib::r at library.sysml:2:22 too, and both would be minted as requirement/R-1"
+    ]
+
+
 @pytest.fixture
 def modelless_main(configured):
     """The project with ``main`` at a commit that holds the configuration and no model, and
