@@ -1,0 +1,130 @@
+From 5b8ce68c5f02c91631a2b33176c3038f141bb92f Mon Sep 17 00:00:00 2001
+From: zwelz3 <welz.zach@gmail.com>
+Date: Fri, 18 Dec 2026 15:05:00 +0000
+Subject: [PATCH 7/8] test(json): a comment body keeps the `/*` it holds
+
+Comments do not nest: KerML's REGULAR_COMMENT excludes only `*/` from
+its text (KerML 8.2.2.2, COMMENT_LINE_TEXT), so a body may hold `/*`,
+as in `doc /* Reads src/*.py */`. Body processing removes the
+delimiters and keeps the rest of the text (KerML 8.2.3.3.2, note 1.1
+and note 2). The parser already strips the delimiters from the token,
+and process_comment_body then deletes the first `/*` it finds in the
+remaining text, once per pass of its fixpoint loop, so up to eight are
+lost from the JSON and from every body read through it.
+
+These tests capture that against the current tree:
+
+- json: a documentation body and a comment body keep each `/*`, nine of
+  them in one body, and one on a guttered continuation line. Fails.
+- roundtrip: such bodies survive the lift, print, re-parse and re-emit,
+  and the printed text holds them. Fails, because the JSON the lift
+  reads has already lost them.
+- format: the formatter prints such bodies unchanged. Passes at this
+  tree, since the formatter prints the parsed body and never reads the
+  JSON; it guards that path.
+---
+ crates/sysmlv2-parser/tests/format.rs    |  8 +++++
+ crates/sysmlv2-parser/tests/json.rs      | 37 ++++++++++++++++++++++++
+ crates/sysmlv2-parser/tests/roundtrip.rs | 19 ++++++++++++
+ 3 files changed, 64 insertions(+)
+
+diff --git a/crates/sysmlv2-parser/tests/format.rs b/crates/sysmlv2-parser/tests/format.rs
+index 696db5a..9ae0311 100644
+--- a/crates/sysmlv2-parser/tests/format.rs
++++ b/crates/sysmlv2-parser/tests/format.rs
+@@ -349,6 +349,14 @@ fn dependency_body_annotations_survive_formatting() {
+     assert_eq!(formatted, src);
+ }
+ 
++/// The formatter prints a body that holds `/*` unchanged.
++#[test]
++fn bodies_holding_comment_openers_survive_formatting() {
++    let src = "package P {\n    doc /* a/*b */\n    /* Reads src/*.py\n     * and docs/*.md\n     */\n}\n";
++    let formatted = format_source(src, Dialect::Sysml).unwrap();
++    assert_eq!(formatted, src);
++}
++
+ /// Names that are reserved words print quoted in the dialect that
+ /// reserves them — and only there — and re-parse: declarations and
+ /// qualified references alike.
+diff --git a/crates/sysmlv2-parser/tests/json.rs b/crates/sysmlv2-parser/tests/json.rs
+index 49cd844..5287091 100644
+--- a/crates/sysmlv2-parser/tests/json.rs
++++ b/crates/sysmlv2-parser/tests/json.rs
+@@ -330,6 +330,43 @@ fn documentation_and_comment_bodies() {
+     assert_eq!(doc["body"], "the docs ");
+ }
+ 
++/// A body may hold `/*`: comments do not nest, and only `*/` ends one
++/// (KerML 8.2.2.2 `COMMENT_LINE_TEXT`). Body processing removes the
++/// delimiters and nothing else of the text (KerML 8.2.3.3.2, note 1.1 and
++/// note 2), so every `/*` inside the body stays.
++#[test]
++fn bodies_keep_the_comment_openers_they_hold() {
++    let elements = emit(
++        "package P {
++            doc /* a/*b */
++            comment /* Reads src/*.py and docs/*.md */
++        }",
++    );
++    assert_eq!(find(&elements, "Documentation")["body"], "a/*b ");
++    assert_eq!(
++        find(&elements, "Comment")["body"],
++        "Reads src/*.py and docs/*.md "
++    );
++    let openers: Vec<String> = (0..9).map(|i| format!("d{i}/*.x")).collect();
++    let elements = emit(&format!("package P {{ doc /* {} */ }}", openers.join(" ")));
++    assert_eq!(
++        find(&elements, "Documentation")["body"],
++        format!("{} ", openers.join(" "))
++    );
++    let elements = emit(
++        "package P {
++            doc /*
++                 * first /* line
++                 * second
++                 */
++        }",
++    );
++    assert_eq!(
++        find(&elements, "Documentation")["body"],
++        "first /* line\nsecond\n"
++    );
++}
++
+ #[test]
+ fn variant_membership() {
+     let elements = emit("package P { variation part def W { variant part w1 : W; } }");
+diff --git a/crates/sysmlv2-parser/tests/roundtrip.rs b/crates/sysmlv2-parser/tests/roundtrip.rs
+index 47e71a2..2f28d9d 100644
+--- a/crates/sysmlv2-parser/tests/roundtrip.rs
++++ b/crates/sysmlv2-parser/tests/roundtrip.rs
+@@ -473,6 +473,25 @@ fn dependency_body_annotations_roundtrip() {
+     assert!(printed.contains("documentation */"), "{printed}");
+ }
+ 
++/// A body that holds `/*` keeps it through the lift: the printer writes
++/// the body back between its delimiters, and the re-parse reads it as one
++/// comment, since comments do not nest.
++#[test]
++fn bodies_holding_comment_openers_roundtrip() {
++    let printed = assert_roundtrips(
++        "package P {
++             doc /* a/*b */
++             comment /*
++                      * Reads src/*.py
++                      * and docs/*.md
++                      */
++         }",
++    );
++    assert!(printed.contains("a/*b"), "{printed}");
++    assert!(printed.contains("src/*.py"), "{printed}");
++    assert!(printed.contains("docs/*.md"), "{printed}");
++}
++
+ /// References through the implied `source`/`target` ends of a binary
+ /// connect resolve to the connect's own end features, which are unnamed —
+ /// lift must print them positionally (`source`/`target`) so the reparse
+-- 
+2.43.0
+
