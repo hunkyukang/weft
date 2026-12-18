@@ -20,8 +20,9 @@ The comparison matches rows and components by short name and gaps by their
 kind and the short names of what they name, so an element whose toolkit
 identifier changes between two refs, as every element of a renamed source
 file does, is matched. An element with no short name, or with one that another
-element of its ref also holds, is matched by IRI, and when its toolkit
-identifier changes it is reported as one removed and one added. A comparison
+element of its ref, or two elements of the other ref, also hold, is matched by
+IRI, and when its toolkit identifier changes it is reported as one removed and
+one added. A comparison
 states what it covers (``COMPARISON_SCOPE``). The issue states, and the
 inventory states and tags of tests, are not compared when only one of the two
 refs has an issue snapshot, or a test inventory, paired with it, and the
@@ -32,7 +33,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -394,8 +395,8 @@ class Report(NamedTuple):
     results: tuple[str, ...] = ()
     """The names of the test report source holons of the model, sorted."""
     short_names: tuple[tuple[str, str], ...] = ()
-    """Each node of the ref's graphs with a ``proj:shortName`` that no other node of those
-    graphs holds, as its IRI and that short name, sorted. :func:`as_data` does not write it."""
+    """Each node of the ref's graphs with a ``proj:shortName``, as its IRI and that short
+    name, sorted. :func:`as_data` does not write it."""
 
 
 class Change(NamedTuple):
@@ -1079,11 +1080,11 @@ def report(
     errors are those of :func:`ref_graph`.
     """
     graph, commit, sources = ref_graph(dataset, base, ref)
-    named: dict[str, set[str]] = defaultdict(set)
-    for node, short_name in graph.subject_objects(PROJECTION.shortName):
-        named[str(short_name)].add(str(node))
     short_names = tuple(
-        sorted((next(iter(nodes)), name) for name, nodes in named.items() if len(nodes) == 1)
+        sorted(
+            (str(node), str(short_name))
+            for node, short_name in graph.subject_objects(PROJECTION.shortName)
+        )
     )
     synchronized = synchronizations(dataset, base, ref)
     inventoried = inventories(dataset, base, ref)
@@ -1159,17 +1160,26 @@ def differences(
     )
 
 
-def identities(report: Report) -> Callable[[str], Identity]:
-    """Return the function that gives the :data:`Identity` of a node of ``report`` by its IRI:
-    its short name when ``report.short_names`` has one for it, else its IRI.
+def identities(report: Report, other: Report) -> Callable[[str], Identity]:
+    """Return the function that gives the :data:`Identity` of a node of ``report`` by its IRI
+    in a comparison with ``other``: its short name when no other node of ``report``, and at
+    most one node of ``other``, holds that short name, else its IRI.
     """
-    names = dict(report.short_names)
+    held = Counter(name for _, name in report.short_names)
+    held_by_other = Counter(name for _, name in other.short_names)
+    names = {
+        iri: name
+        for iri, name in report.short_names
+        if held[name] == 1 and held_by_other[name] <= 1
+    }
     return lambda iri: ("short name", names[iri]) if iri in names else ("iri", iri)
 
 
-def row_identities(report: Report) -> dict[Identity, Row]:
-    """Return the rows of ``report`` by the :data:`Identity` of their requirements."""
-    identity = identities(report)
+def row_identities(report: Report, other: Report) -> dict[Identity, Row]:
+    """Return the rows of ``report`` by the :data:`Identity` of their requirements in a
+    comparison with ``other``.
+    """
+    identity = identities(report, other)
     return {identity(row.requirement.iri): row for row in report.rows}
 
 
@@ -1246,12 +1256,12 @@ def compare(base: Report, other: Report) -> Comparison:
     left_out = incomparable(base, other)
     compared = comparable(base, other, left_out)
     rows = differences(
-        row_identities(base),
-        row_identities(other),
+        row_identities(base, other),
+        row_identities(other, base),
         lambda row: row.requirement,
         lambda row: cells(compared(row)),
     )
-    base_identity, other_identity = identities(base), identities(other)
+    base_identity, other_identity = identities(base, other), identities(other, base)
     components = differences(
         {base_identity(component.component.iri): component for component in base.components},
         {other_identity(component.component.iri): component for component in other.components},
@@ -1596,8 +1606,8 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
     """
     base, other = comparison.base, comparison.other
     commits = commit_labels(result_commits((*base.rows, *other.rows)), key_bases or {})
-    base_rows, other_rows = row_identities(base), row_identities(other)
-    other_identity = identities(other)
+    base_rows, other_rows = row_identities(base, other), row_identities(other, base)
+    other_identity = identities(other, base)
     compared = comparable(base, other, comparison.incomparable)
     lines = [
         markup("# Comparison of {} with {}", base.ref, other.ref),

@@ -930,6 +930,27 @@ def test_a_renamed_source_file_gives_no_entry_in_a_comparison(library, tmp_path,
     assert {key: comparison[key] for key in UNMATCHED} == dict.fromkeys(UNMATCHED, [])
 
 
+def test_a_short_name_the_other_ref_holds_twice_matches_by_iri(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    commit = git(directory, "rev-parse", "HEAD")
+    git(directory, "tag", "v1")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(f'\n[tag.v1]\ncommit = "{commit}"\n')
+    (directory / "added.sysml").write_text(
+        "package Added {\n\trequirement <'CMP-1'> r2;\n}\n", encoding="utf-8"
+    )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Add a requirement with the short name of a component")
+    assert main(report_arguments(directory, library, "--compare", "v1", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    assert [row["requirement"]["label"] for row in comparison["added"]] == ["CMP-1"]
+    unchanged = set(UNMATCHED) - {"added", "opened"}
+    assert {key: comparison[key] for key in unchanged} == dict.fromkeys(unchanged, [])
+    assert {gap["subject"]["iri"] for gap in comparison["opened"]} == {
+        comparison["added"][0]["requirement"]["iri"]
+    }
+
+
 def test_a_component_is_matched_by_a_short_name_its_ref_holds_once_and_else_by_iri():
     def component(iri, name):
         return report.Component(report.Labeled(iri, name), (), ())
@@ -953,7 +974,11 @@ def test_a_component_is_matched_by_a_short_name_its_ref_holds_once_and_else_by_i
         (),
         (moved, renamed, twice),
         (),
-        short_names=(("urn:x:b/named", "CMP-9"),),
+        short_names=(
+            ("urn:x:b/also-twice", "CMP-8"),
+            ("urn:x:b/named", "CMP-9"),
+            ("urn:x:b/twice", "CMP-8"),
+        ),
     )
     comparison = compare(base, other)
     assert comparison.added_components == (renamed, twice)
