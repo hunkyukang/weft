@@ -430,6 +430,14 @@ package Subjects {
 }
 """
 FPRIME_PROJECTION_SECONDS = 10
+VERIFICATION_METHOD = URIRef("urn:uuid:0066c1c7-55af-52b8-8197-37c386a91db1")
+TEST_METHOD = URIRef("urn:uuid:9724fb7d-1635-5bc8-af13-098b3f879a1c")
+CROWDED_QUERY_SECONDS = 4
+CROWDED_QUERIES = {
+    "case-subjects.rq": (200, 1),
+    "verification-cases.rq": (600, 2),
+    "verification-methods.rq": (200, 3),
+}
 COMPONENT_TESTS = """
 PREFIX proj: <https://example.org/weft/projection-vocab#>
 PREFIX oslc_qm: <http://open-services.net/ns/qm#>
@@ -1202,6 +1210,90 @@ def test_projecting_the_fprime_model_takes_a_bounded_time(
         fprime_graph, fprime_export.verdicts, iris, fprime_configuration.project_base()
     )
     assert time.process_time() - start < FPRIME_PROJECTION_SECONDS
+
+
+def crowded_graph(instances):
+    """Return a graph of ``instances`` verification cases and three methods per instance.
+
+    Each instance adds a verification case usage whose subject parameter has a
+    feature reference as its value, whose definition is a verification case
+    definition, and whose objective verifies a requirement; and
+    ``VerificationMethod`` metadata on a requirement, on a concern's definition,
+    and on a verifier whose objective verifies a requirement.
+    """
+    tk = TOOLKIT_PROPERTY
+    node = Namespace("https://example.org/test/crowded/")
+    graph = Graph()
+
+    def method_metadata(name, annotated):
+        metadata, kind, value, expression = (node[f"{name}-{part}"] for part in "mkve")
+        graph.add((metadata, tk.metadataDefinition, VERIFICATION_METHOD))
+        graph.add((metadata, tk.annotatedElement, annotated))
+        graph.add((metadata, tk.ownedFeature, kind))
+        graph.add((kind, tk.name, Literal("kind")))
+        graph.add((value, tk.featureWithValue, kind))
+        graph.add((value, tk.value, expression))
+        graph.add((expression, tk.referent, TEST_METHOD))
+
+    for index in range(instances):
+        case, parameter, value, expression, subject = (
+            node[f"{part}{index}"]
+            for part in ("case", "parameter", "value", "expression", "subject")
+        )
+        graph.add((case, RDF.type, SYSML.VerificationCaseUsage))
+        graph.add((case, tk.subjectParameter, parameter))
+        graph.add((parameter, tk.owningType, case))
+        graph.add((value, RDF.type, SYSML.FeatureValue))
+        graph.add((value, tk.featureWithValue, parameter))
+        graph.add((value, tk.value, expression))
+        graph.add((expression, RDF.type, SYSML.FeatureReferenceExpression))
+        graph.add((expression, tk.referent, subject))
+        case_definition, case_objective, case_membership = (
+            node[f"{part}{index}"]
+            for part in ("case-definition", "case-objective", "case-membership")
+        )
+        graph.add((case, tk.definition, case_definition))
+        graph.add((case_definition, RDF.type, SYSML.VerificationCaseDefinition))
+        graph.add((case_objective, tk.owner, case))
+        graph.add((case_membership, RDF.type, SYSML.RequirementVerificationMembership))
+        graph.add((case_membership, tk.owningType, case_objective))
+        graph.add((case_membership, tk.verifiedRequirement, node[f"requirement{index}"]))
+        requirement, concern, definition, verifier, objective, membership, verified = (
+            node[f"{part}{index}"]
+            for part in (
+                "requirement",
+                "concern",
+                "definition",
+                "verifier",
+                "objective",
+                "membership",
+                "verified",
+            )
+        )
+        graph.add((requirement, RDF.type, SYSML.RequirementUsage))
+        method_metadata(f"direct{index}", requirement)
+        graph.add((concern, RDF.type, SYSML.ConcernUsage))
+        graph.add((concern, tk.definition, definition))
+        method_metadata(f"definition{index}", definition)
+        graph.add((verified, RDF.type, SYSML.RequirementUsage))
+        graph.add((objective, tk.owningNamespace, verifier))
+        graph.add((membership, tk.membershipOwningNamespace, objective))
+        graph.add((membership, tk.verifiedRequirement, verified))
+        method_metadata(f"verifier{index}", verifier)
+    return graph
+
+
+@pytest.mark.parametrize("name", sorted(CROWDED_QUERIES))
+def test_a_report_query_over_many_instances_of_the_classes_it_tests_takes_a_bounded_time(name):
+    instances, results = CROWDED_QUERIES[name]
+    graph = crowded_graph(instances)
+    query = projection.prepared(projection.REPORT_CONSTRUCTS / name)
+    start = time.process_time()
+    constructed = graph.query(query, initBindings={"base": Literal(BASE)}).graph
+    elapsed = time.process_time() - start
+    assert constructed is not None
+    assert len(constructed) == results * instances
+    assert elapsed < CROWDED_QUERY_SECONDS
 
 
 @pytest.mark.parametrize("model", sorted(REPORT_TERMS))
