@@ -332,7 +332,7 @@ def test_svc_comqueue_013_is_removed_between_the_captured_and_the_base_ref(fprim
 def test_a_ref_compared_with_itself_has_no_difference(fprime_reports):
     captured = fprime_reports["fprime-capture"]
     comparison = compare(captured, captured)
-    assert comparison[2:] == ((),) * 8
+    assert comparison[2:] == (*((),) * 9, report.COMPARISON_SCOPE)
 
 
 @needs_checkout
@@ -426,8 +426,9 @@ def test_a_report_states_the_synchronization_time_or_that_no_issue_is_synchroniz
         assert f"| {kind.title} | 1 | {expected} |" in lines
         assert kind.title not in plain
     compared = render_comparison(compare(fixture_report(fixture_analysis), synchronized))
-    assert f"| new | {ISSUE_GAP_KINDS[1].title} | GAP-3 |" in compared.splitlines()
-    assert f"Issues: +{ISSUE}3 (trackedBy, closed: completed), -{ISSUE}3 (trackedBy)" in compared
+    assert f"| new | {ISSUE_GAP_KINDS[1].title} | GAP-3 |" not in compared.splitlines()
+    assert "Issues: +" not in compared
+    assert "Issue state is not comparable, because no issue snapshot is paired with " in compared
 
 
 def fixture_report_xml(outcome, timestamp):
@@ -1756,6 +1757,77 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
         "iri": str(numbered_test("suite.case10")),
         "label": "test:suite.case10",
     }
+
+
+def test_a_comparison_states_its_scope():
+    rows, components, found = analyze(tracked_graph(9), KEY_BASES)
+    first = Report("refs/tags/v1", "a" * 40, (), rows, components, found)
+    comparison = compare(first, first._replace(ref="refs/heads/main"))
+    assert report.COMPARISON_SCOPE in render_comparison(comparison).splitlines()
+    assert as_data(comparison)["scope"] == report.COMPARISON_SCOPE
+    assert report.COMPARISON_SCOPE == (
+        "The comparison covers requirements, components, and gaps. It does not cover other "
+        "architecture elements, such as ports, interfaces, and connections."
+    )
+
+
+def test_evidence_one_ref_has_no_source_for_is_not_compared():
+    before = tracked_graph(9) + validated_graph("suite.case10")
+    after = tracked_graph(9) + validated_graph("suite.case10")
+    synchronized_issue(after, 9, "closed", "completed")
+    inventoried_test(after, "suite.case11")
+    after.add((numbered_test("suite.case11"), TEST.taggedWith, NUMBERED["requirement/R1"]))
+    results = Graph()
+    add_result(results, "suite.case10", "passed", "c1")
+    base = Report(
+        "refs/tags/v1",
+        "a" * 40,
+        (),
+        *analyze(before, KEY_BASES, results=results),
+    )
+    other = Report(
+        "refs/heads/main",
+        "b" * 40,
+        ("issues-main", "inventory-main"),
+        *analyze(after, KEY_BASES, True, True, results),
+        synchronized=(Synchronization("issues-main", SYNCHRONIZED_AT),),
+        inventories=("inventory-main",),
+    )
+    assert {gap.kind for gap in other.gaps} >= {"uninventoried-test"}
+    comparison = compare(base, other)
+    assert (comparison.changed, comparison.opened, comparison.closed) == ((), (), ())
+    assert comparison.incomparable == (
+        report.Incomparable("issues", "refs/tags/v1", ("unsynchronized-issue", "closed-issues")),
+        report.Incomparable(
+            "tests", "refs/tags/v1", ("untested", "built-untested", "uninventoried-test")
+        ),
+    )
+    lines = render_comparison(comparison, KEY_BASES).splitlines()
+    assert (
+        "Issue state is not comparable, because no issue snapshot is paired with "
+        "refs/tags/v1: the Issues column is compared without the state of each issue, "
+        "and the gaps Issue keys that resolve to no synchronized issue and Requirements "
+        "with another gap whose every issue is closed are not compared."
+    ) in lines
+    assert (
+        "Test inventory evidence is not comparable, because no test inventory is paired "
+        "with refs/tags/v1: the Tests column is compared on the model's trace links and "
+        "the test results, without the inventory's state and tags, and the gaps "
+        "Requirements with the method test and no traced test, Built requirements with no "
+        "traced test, and Test keys that resolve to no inventoried test are not compared."
+    ) in lines
+    assert not [line for line in lines if line.startswith(("| changed ", "| new ", "| closed "))]
+    assert as_data(comparison)["incomparable"][0] == {
+        "column": "issues",
+        "ref": "refs/tags/v1",
+        "gaps": ["unsynchronized-issue", "closed-issues"],
+    }
+    after.add((NUMBERED["requirement/R1"], OSLC_RM.validatedBy, numbered_test("suite.case12")))
+    changed = compare(
+        base,
+        other._replace(rows=analyze(after, KEY_BASES, True, True, results).rows),
+    ).changed
+    assert [change.column for item in changed for change in item.changes] == ["tests"]
 
 
 def numbered_commit(identifier):

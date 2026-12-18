@@ -21,7 +21,11 @@ kind and the short names of what they name, so an element whose toolkit
 identifier changes between two refs, as every element of a renamed source
 file does, is matched. An element with no short name, or with one that another
 element of its ref also holds, is matched by IRI, and when its toolkit
-identifier changes it is reported as one removed and one added.
+identifier changes it is reported as one removed and one added. A comparison
+states what it covers (``COMPARISON_SCOPE``). The issue states, and the
+inventory states and tags of tests, are not compared when only one of the two
+refs has an issue snapshot, or a test inventory, paired with it, and the
+comparison states so.
 """
 
 from __future__ import annotations
@@ -414,6 +418,36 @@ class Changed(NamedTuple):
     """One change per column that differs, in column order."""
 
 
+COMPARISON_SCOPE = (
+    "The comparison covers requirements, components, and gaps. It does not cover other "
+    "architecture elements, such as ports, interfaces, and connections."
+)
+"""The sentence that states what a comparison covers, in its Markdown and its JSON."""
+
+TAG = "tag"
+"""The basis of a test link that a test inventory tags with the requirement."""
+
+
+class Incomparable(NamedTuple):
+    """Evidence a comparison does not compare, because one of its two refs has no source of it."""
+
+    column: str
+    """``issues`` for the issue states an issue snapshot gives, and ``tests`` for the
+    inventory state and the tags a test inventory gives."""
+    ref: str
+    """The full name of the ref no such source holon is paired with."""
+    gaps: tuple[str, ...]
+    """The gap kinds the comparison does not compare, by name, in ``EVERY_GAP_KIND`` order."""
+
+
+INCOMPARABLE_GAPS: Mapping[str, tuple[str, ...]] = {
+    "issues": tuple(kind.name for kind in ISSUE_GAP_KINDS),
+    "tests": ("untested", BUILT_UNTESTED, *(kind.name for kind in TEST_GAP_KINDS)),
+}
+"""The gap kinds a comparison does not compare when one ref has no source of a column's
+evidence, by the column."""
+
+
 class Comparison(NamedTuple):
     """What differs between the reports of two refs."""
 
@@ -437,6 +471,10 @@ class Comparison(NamedTuple):
     """The gaps only ``other`` has."""
     closed: tuple[Gap, ...]
     """The gaps only ``base`` has."""
+    incomparable: tuple[Incomparable, ...] = ()
+    """The evidence not compared, in the order ``issues``, ``tests``."""
+    scope: str = COMPARISON_SCOPE
+    """What the comparison covers."""
 
 
 def select(graph: Graph, query: str) -> list[dict[str, Node]]:
@@ -1141,19 +1179,77 @@ def gap_key(gap: Gap, identity: Callable[[str], Identity]) -> tuple[str, Identit
     return gap.kind, identity(gap.subject.iri), element
 
 
+def incomparable(base: Report, other: Report) -> tuple[Incomparable, ...]:
+    """Return the evidence that one of ``base`` and ``other`` has no source holon of.
+
+    The issue states are not comparable when exactly one of the two refs has
+    an issue snapshot paired with it, and the inventory states and tags when
+    exactly one has a test inventory paired with it.
+    """
+    found = []
+    for column, held in (("issues", "synchronized"), ("tests", "inventories")):
+        lacking = [report.ref for report in (base, other) if not getattr(report, held)]
+        if len(lacking) == 1:
+            found.append(Incomparable(column, lacking[0], INCOMPARABLE_GAPS[column]))
+    return tuple(found)
+
+
+def model_link(link: Link, labels: Mapping[str, Labeled]) -> Link:
+    """Return the test link ``link`` without its inventory state, its target labeled as
+    ``labels`` labels it by IRI, else as ``link`` labels it.
+    """
+    parts = tuple(part for part in link.parts if part not in (INVENTORIED, NOT_INVENTORIED))
+    state = ", ".join(part if isinstance(part, str) else result_text(part) for part in parts)
+    target = labels.get(link.target.iri, link.target)
+    return Link(target, link.basis, state or None, parts)
+
+
+def comparable(
+    base: Report, other: Report, left_out: Iterable[Incomparable]
+) -> Callable[[Row], Row]:
+    """Return the function that gives a row of ``base`` or ``other`` as the comparison
+    compares it, without the evidence ``left_out`` names.
+
+    Without the issue states, each issue link has no state. Without the
+    inventory's evidence, the Tests column holds only the model's links, each
+    without its inventory state and labeled as the ref with no test inventory
+    labels it.
+    """
+    columns = {item.column: item.ref for item in left_out}
+    lacking = next((report for report in (base, other) if report.ref == columns.get("tests")), None)
+    labels = (
+        {}
+        if lacking is None
+        else {link.target.iri: link.target for row in lacking.rows for link in row.tests}
+    )
+
+    def compared(row: Row) -> Row:
+        issues, tests = row.issues, row.tests
+        if "issues" in columns:
+            issues = tuple(link._replace(state=None) for link in issues)
+        if "tests" in columns:
+            tests = ordered(model_link(link, labels) for link in tests if link.basis != TAG)
+        return row._replace(issues=issues, tests=tests)
+
+    return compared
+
+
 def compare(base: Report, other: Report) -> Comparison:
     """Return what differs between the reports of two refs.
 
     Rows are matched by the :data:`Identity` of the requirement, components by
     that of the component, and gaps by their kind and the identities of what
     they name (:func:`identities`). A column differs when its rendered values
-    differ.
+    differ. The evidence :func:`incomparable` names is left out of the rows as
+    :func:`comparable` leaves it out, and the gaps of its kinds are not compared.
     """
+    left_out = incomparable(base, other)
+    compared = comparable(base, other, left_out)
     rows = differences(
         row_identities(base),
         row_identities(other),
         lambda row: row.requirement,
-        cells,
+        lambda row: cells(compared(row)),
     )
     base_identity, other_identity = identities(base), identities(other)
     components = differences(
@@ -1162,6 +1258,7 @@ def compare(base: Report, other: Report) -> Comparison:
         lambda component: component.component,
         component_cells,
     )
+    skipped = {kind for item in left_out for kind in item.gaps}
     base_gaps = {gap_key(gap, base_identity) for gap in base.gaps}
     other_gaps = {gap_key(gap, other_identity) for gap in other.gaps}
     return Comparison(
@@ -1169,9 +1266,55 @@ def compare(base: Report, other: Report) -> Comparison:
         other,
         *rows,
         *components,
-        tuple(gap for gap in other.gaps if gap_key(gap, other_identity) not in base_gaps),
-        tuple(gap for gap in base.gaps if gap_key(gap, base_identity) not in other_gaps),
+        tuple(
+            gap
+            for gap in other.gaps
+            if gap.kind not in skipped and gap_key(gap, other_identity) not in base_gaps
+        ),
+        tuple(
+            gap
+            for gap in base.gaps
+            if gap.kind not in skipped and gap_key(gap, base_identity) not in other_gaps
+        ),
+        left_out,
     )
+
+
+def listed(items: list[str]) -> str:
+    """Return ``items`` as an English list: ``a``, ``a and b``, or ``a, b, and c``."""
+    if len(items) < 3:
+        return " and ".join(items)
+    return f"{', '.join(items[:-1])}, and {items[-1]}"
+
+
+def incomparable_lines(comparison: Comparison) -> list[Markup]:
+    """Return one line per item of ``comparison.incomparable``, stating what is not compared."""
+    titles = {kind.name: kind.title for kind in EVERY_GAP_KIND}
+    lines = []
+    for item in comparison.incomparable:
+        gaps = listed([titles[kind] for kind in item.gaps])
+        if item.column == "issues":
+            lines.append(
+                markup(
+                    "Issue state is not comparable, because no issue snapshot is paired with "
+                    "{}: the Issues column is compared without the state of each issue, and "
+                    "the gaps {} are not compared.",
+                    item.ref,
+                    gaps,
+                )
+            )
+        else:
+            lines.append(
+                markup(
+                    "Test inventory evidence is not comparable, because no test inventory is "
+                    "paired with {}: the Tests column is compared on the model's trace links "
+                    "and the test results, without the inventory's state and tags, and the "
+                    "gaps {} are not compared.",
+                    item.ref,
+                    gaps,
+                )
+            )
+    return lines
 
 
 def working_tree_note(report: Report, of: str | None = None) -> Markup:
@@ -1455,6 +1598,7 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
     commits = commit_labels(result_commits((*base.rows, *other.rows)), key_bases or {})
     base_rows, other_rows = row_identities(base), row_identities(other)
     other_identity = identities(other)
+    compared = comparable(base, other, comparison.incomparable)
     lines = [
         markup("# Comparison of {} with {}", base.ref, other.ref),
         BLANK,
@@ -1468,6 +1612,9 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
         *synchronization_lines(base, base.ref),
         *synchronization_lines(other, other.ref),
         BLANK,
+        markup("{}", comparison.scope),
+        BLANK,
+        *(written for line in incomparable_lines(comparison) for written in (line, BLANK)),
         markup("## Requirements"),
         BLANK,
         *table(["Change", "Requirement", "Columns"]),
@@ -1477,7 +1624,7 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
             lines.append(table_row([change, item.requirement.label, BLANK]))
     for changed in comparison.changed:
         key = other_identity(changed.subject.iri)
-        tests = result_links((base_rows[key], other_rows[key]), commits)
+        tests = result_links((compared(base_rows[key]), compared(other_rows[key])), commits)
         lines.append(
             table_row(["changed", changed.subject.label, described(changed, COLUMNS, tests)])
         )
