@@ -443,10 +443,11 @@ class Incomparable(NamedTuple):
 
 INCOMPARABLE_GAPS: Mapping[str, tuple[str, ...]] = {
     "issues": tuple(kind.name for kind in ISSUE_GAP_KINDS),
-    "tests": ("untested", BUILT_UNTESTED, *(kind.name for kind in TEST_GAP_KINDS)),
+    "tests": ("untested", BUILT_UNTESTED, *(kind.name for kind in TEST_GAP_KINDS), CLOSED_ISSUES),
 }
 """The gap kinds a comparison does not compare when one ref has no source of a column's
-evidence, by the column."""
+evidence, by the column: each kind computed from that evidence, and ``closed-issues``,
+which is computed from every other gap."""
 
 
 class Comparison(NamedTuple):

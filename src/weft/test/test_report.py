@@ -951,6 +951,41 @@ def test_a_short_name_the_other_ref_holds_twice_matches_by_iri(library, tmp_path
     }
 
 
+def paired_inventory(directory, path="tests.csv"):
+    """Name a test inventory at ``path`` paired with ``main`` in the configuration."""
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            f'\n[source.inventory]\nadapter = "test-inventory"\npath = "{path}"\nref = "main"\n'
+        )
+
+
+def test_a_closed_issue_gap_from_a_gap_that_is_not_compared_is_not_compared(
+    library, tmp_path, capsys
+):
+    directory = gap_repository(tmp_path)
+    with (directory / "issues.csv").open("a", encoding="utf-8", newline="") as snapshot:
+        snapshot.write("8,closed,completed,Test GAP-8,,false,2026-12-04T12:00:00Z\n")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            "\n[branch.old]\n"
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+            '\n[source.issues-old]\nadapter = "issues"\npath = "issues.csv"\nref = "old"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair the issue snapshot with both branches")
+    git(directory, "branch", "old")
+    (directory / "tests.csv").write_text(
+        "test,requirements\npump.test_untested,GAP-8\n", encoding="utf-8"
+    )
+    paired_inventory(directory)
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair a test inventory with main")
+    assert main(report_arguments(directory, library, "--compare", "old", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    assert [item["column"] for item in comparison["incomparable"]] == ["tests"]
+    assert (comparison["opened"], comparison["closed"]) == ([], [])
+
+
 def test_a_component_is_matched_by_a_short_name_its_ref_holds_once_and_else_by_iri():
     def component(iri, name):
         return report.Component(report.Labeled(iri, name), (), ())
@@ -1000,14 +1035,6 @@ def test_weft_report_fails_on_a_ref_that_is_not_recorded(library, tmp_path, caps
     arguments[1] = "unrecorded"
     assert main(arguments) == 1
     assert "'unrecorded' is not a recorded ref" in capsys.readouterr().err
-
-
-def paired_inventory(directory, path="tests.csv"):
-    """Name a test inventory at ``path`` paired with ``main`` in the configuration."""
-    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
-        configuration.write(
-            f'\n[source.inventory]\nadapter = "test-inventory"\npath = "{path}"\nref = "main"\n'
-        )
 
 
 def write_inventory(directory):
@@ -1824,7 +1851,9 @@ def test_evidence_one_ref_has_no_source_for_is_not_compared():
     assert comparison.incomparable == (
         report.Incomparable("issues", "refs/tags/v1", ("unsynchronized-issue", "closed-issues")),
         report.Incomparable(
-            "tests", "refs/tags/v1", ("untested", "built-untested", "uninventoried-test")
+            "tests",
+            "refs/tags/v1",
+            ("untested", "built-untested", "uninventoried-test", "closed-issues"),
         ),
     )
     lines = render_comparison(comparison, KEY_BASES).splitlines()
@@ -1839,7 +1868,8 @@ def test_evidence_one_ref_has_no_source_for_is_not_compared():
         "with refs/tags/v1: the Tests column is compared on the model's trace links and "
         "the test results, without the inventory's state and tags, and the gaps "
         "Requirements with the method test and no traced test, Built requirements with no "
-        "traced test, and Test keys that resolve to no inventoried test are not compared."
+        "traced test, Test keys that resolve to no inventoried test, and Requirements with "
+        "another gap whose every issue is closed are not compared."
     ) in lines
     assert not [line for line in lines if line.startswith(("| changed ", "| new ", "| closed "))]
     assert as_data(comparison)["incomparable"][0] == {
