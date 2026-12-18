@@ -54,7 +54,13 @@ from weft.refs import resolve, root_prefix, source_text, top_level
 from weft.runner import IntentRun
 from weft.settings import Selection, library_configurations, packaged_sources
 from weft.sources import read_sources
-from weft.toolkit import ToolkitError, export_texts
+from weft.toolkit import (
+    PARSE,
+    Collision,
+    ToolkitError,
+    export_texts,
+    requirement_collisions,
+)
 from weft.versions import (
     derive_ref_at,
     derive_refs,
@@ -704,6 +710,23 @@ class Check(NamedTuple):
     """The paths of the project's sources that hold a finding ``paths`` leaves out, sorted."""
 
 
+SHORT_NAME_RULE = "weft-requirement-short-name"
+"""The rule of the finding :func:`checking` adds for a requirement short name two
+requirements declare (``weft.toolkit.requirement_collisions``)."""
+
+
+def collided(tree: WorkingTree, project: Project) -> list[Collision]:
+    """Return the requirements of ``tree`` whose short names collide, as
+    ``weft.toolkit.requirement_collisions`` returns them.
+
+    Raises:
+        sysmlv2.Error: The standard library cannot be loaded.
+    """
+    session = sysmlv2.Session.from_sources(tree.texts())
+    session.load_library(str(project.library))
+    return requirement_collisions(session)
+
+
 def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
     """Return the output of :func:`check` with the sources whose findings it leaves out.
 
@@ -736,8 +759,28 @@ def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
                 "span": span(source, at, at),
             }
         )
+    collisions = (
+        [] if any(finding.stage == PARSE for finding in findings) else collided(tree, project)
+    )
+    for collision in collisions:
+        source = tree.by_name.get(collision.second.unit)
+        if source is None:
+            continue
+        if paths and source.path not in paths:
+            elsewhere.add(source.path)
+            continue
+        at = point(source, collision.second.line, collision.second.column)
+        reported.append(
+            {
+                "severity": "error",
+                "stage": "context",
+                "rule": SHORT_NAME_RULE,
+                "message": collision.message(),
+                "span": span(source, at, at),
+            }
+        )
     output: CheckOutput = {
-        "passed": not findings,
+        "passed": not findings and not collisions,
         "findings": reported,
         "untracked": untracked_sources(project.root, working_model(project).sources),
     }
@@ -749,6 +792,10 @@ def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
 
     The check resolves every project source; ``paths``, relative to the
     checkout's top level, limits the findings reported to those sources.
+    When no source fails to parse, the findings also hold one of stage
+    ``context`` and rule :data:`SHORT_NAME_RULE` for each requirement whose
+    short name an earlier requirement declares
+    (``weft.toolkit.requirement_collisions``), at the later one.
     ``passed`` is true when the project has no finding at all.
 
     Raises:

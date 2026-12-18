@@ -1372,6 +1372,28 @@ def test_a_standard_output_closed_at_start_gives_the_cannot_run_status_in_one_li
     assert (running.returncode, error.decode()) == (2, "weft: standard output is closed\n")
 
 
+def test_check_reports_a_requirement_short_name_two_requirements_share(configured, capsys):
+    (configured / "shared.sysml").write_text(
+        "package Shared {\n\trequirement def <'R-1'> Limit;\n}\n", encoding="utf-8"
+    )
+    git(configured, "add", "-A")
+    assert main(["check"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "shared.sysml:2:26: error: the requirement short name 'R-1' of Shared::Limit is "
+        "declared by Pump::mass at pump.sysml:6:22 too, and both would be minted as "
+        "requirement/R-1"
+    ]
+    assert main(["check", "--json"]) == 1
+    (finding,) = json.loads(capsys.readouterr().out)["findings"]
+    assert (finding["severity"], finding["stage"], finding["rule"]) == (
+        "error",
+        "context",
+        "weft-requirement-short-name",
+    )
+    assert finding["span"]["start"] == {"line": 2, "column": 26}
+
+
 @pytest.fixture
 def modelless_main(configured):
     """The project with ``main`` at a commit that holds the configuration and no model, and

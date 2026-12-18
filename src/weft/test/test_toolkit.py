@@ -140,6 +140,27 @@ def test_an_unresolved_reference_fails(library, tmp_path):
         toolkit.full_json(tmp_path, [source], library)
 
 
+SHARED_SHORT_NAME = (
+    "package P {\n"
+    "\trequirement def <'R-1'> Limit;\n"
+    "\trequirement <'R-1'> limit : Limit;\n"
+    "\tlibrary package L { requirement <'R-1'> elsewhere; }\n"
+    "}\n"
+)
+
+
+def test_a_requirement_short_name_two_requirements_share_fails_with_both_located(library, tmp_path):
+    source = Path(tmp_path / "model.sysml")
+    source.write_text(SHARED_SHORT_NAME, encoding="utf-8")
+    with pytest.raises(toolkit.ToolkitError) as raised:
+        toolkit.full_json(tmp_path, [source], library)
+    assert str(raised.value) == (
+        "requirement short names declared twice:\n"
+        "model.sysml:3:22: error: the requirement short name 'R-1' of P::limit is declared "
+        "by P::Limit at model.sysml:2:26 too, and both would be minted as requirement/R-1"
+    )
+
+
 def test_a_source_that_does_not_parse_fails(library, tmp_path):
     source = tmp_path / "model.sysml"
     source.write_text("package P { part first; }", encoding="utf-8")
