@@ -16,9 +16,9 @@ permissions:
 env:
   # The maintainer's decisions on redistributing the patched bindings (decision
   # 0011): whether a release carries their wheels, and the local version label
-  # their version takes (`weft.4` gives `0.13.0+weft.4`; empty gives none).
+  # their version takes (`weft.8` gives `0.13.0+weft.8`; empty gives none).
   RELEASE_BINDINGS: "true"
-  BINDINGS_LOCAL_VERSION: "weft.4"
+  BINDINGS_LOCAL_VERSION: "weft.8"
 
 jobs:
   lint:

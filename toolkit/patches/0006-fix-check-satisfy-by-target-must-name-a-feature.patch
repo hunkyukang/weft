@@ -1,0 +1,71 @@
+From b2e02d53edfef22e6275b3950ac34cf9c79ba0a6 Mon Sep 17 00:00:00 2001
+From: zwelz3 <welz.zach@gmail.com>
+Date: Fri, 18 Dec 2026 15:04:51 +0000
+Subject: [PATCH 6/8] fix(check): a satisfaction claim's `by` target must name
+ a feature
+
+The `by` target of `satisfy r by x;` is lowered to a feature reference
+expression owned by the claim's subject parameter (SysML
+SatisfactionReferenceExpression), but it is kept in its own table rather
+than among the expressions written as feature values, so the semantic
+check's validateFeatureReferenceExpressionReferentIsFeature never saw it.
+A definition named there passed the check, and so did a definition that
+shares its name with a later usage, which resolution takes first.
+
+The expression contracts now take each claim's named target as a
+reference expression resolved from the claim's body, the scope its
+lowering resolves it from, so a target that is not a feature is an error
+located at the target. A feature chain target names the chain's feature
+and is left out. Name resolution is unchanged, and so is the JSON.
+---
+ CHANGELOG.md                                  |  1 +
+ crates/sysmlv2-model/src/check/expressions.rs | 21 +++++++++++++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index bacd33d..ef433d4 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,7 @@
+ 
+ ### Fixed
+ 
++- A satisfaction claim's `by` target must name a feature (KerML `validateFeatureReferenceExpressionReferentIsFeature`; SysML `SatisfactionReferenceExpression` makes the target a feature reference expression). The semantic check applied the rule to expressions written as feature values only, so `satisfy r by X;`, where `X` is a definition, passed `check`, and so did `satisfy r by x;` where a definition declared before a usage shares the name `x` and resolution takes the definition. Each is now a `semantic` error, `A feature reference expression must name a feature [validateFeatureReferenceExpressionReferentIsFeature]`, located at the target. A feature chain target is not checked by this rule. The JSON does not change.
+ - A dependency's body keeps its annotating elements (SysML `RelationshipBody`, `'{' ( ownedRelationship += OwnedAnnotation )* '}'`). The parser read the body and dropped it, so metadata, a comment, documentation or a textual representation written there reached neither the JSON, the formatter nor the lift, and no finding said so. Each is now lowered as an `OwningMembership` of the dependency whose element annotates it, the shape prefix metadata (`#M dependency a to b;`) already had, in a `.kerml` file as in a `.sysml` one: `dependency a to b { @M; }` gives the JSON `#M dependency a to b;` gives, and named metadata in the body is no feature of the dependency, which is no type. The formatter prints the body, and the lift reads a payload dependency's annotations back into its body. A member SysML does not allow there (`dependency a to b { part x; }`, an import) is a `context` finding, `… is not allowed in a relationship body`, and so is a visibility on a member there (`private @M;`), `… takes no visibility`. A KerML dependency's body also takes owned related elements (KerML `RelationshipOwnedElement`): they are checked as bare elements, so an import, an alias or a visibility there is a `context` finding, and they are still not lowered. As with prefix metadata, each annotating element in the body has the dependency as its `owningNamespace`, and its `OwningMembership` has the dependency as its `membershipOwningNamespace`, although a `Dependency` is not a `Namespace`. Names declared in a dependency's body are not checked for distinguishability. Interchange-visible: a model with annotations in a dependency body gains their rows; no existing id moves.
+ 
+ ### Changed
+diff --git a/crates/sysmlv2-model/src/check/expressions.rs b/crates/sysmlv2-model/src/check/expressions.rs
+index 8244408..747cdf7 100644
+--- a/crates/sysmlv2-model/src/check/expressions.rs
++++ b/crates/sysmlv2-model/src/check/expressions.rs
+@@ -333,6 +333,27 @@ pub(super) fn validate(
+             .into_iter()
+             .map(|(e, (s, x))| (e, s, x)),
+     );
++    // A satisfaction claim's `by` target is lowered to a feature reference
++    // expression (SysML `SatisfactionReferenceExpression`) without passing
++    // through the expression tables, so it joins the roots here.
++    roots.extend(
++        super::user_rows(&r.b, model, r.b.satisfy_by.iter(), |row| row.0)
++            .into_iter()
++            .filter_map(|(e, scope, target)| match target {
++                TargetRef::Name(qn) => {
++                    let span = qn.span;
++                    Some((
++                        e,
++                        scope,
++                        Expr {
++                            kind: ExprKind::Ref(qn),
++                            span,
++                        },
++                    ))
++                }
++                TargetRef::Chain(_) => None,
++            }),
++    );
+     roots.sort_by_key(|(o, _, e)| (*o, e.span.start));
+     let mut out = Vec::new();
+     for (owner, scope, expr) in roots {
+-- 
+2.43.0
+

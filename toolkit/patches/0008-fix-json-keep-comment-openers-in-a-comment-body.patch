@@ -1,0 +1,66 @@
+From 4394f1b1854ac1bfd2de8eac933a115bcbca4027 Mon Sep 17 00:00:00 2001
+From: zwelz3 <welz.zach@gmail.com>
+Date: Fri, 18 Dec 2026 15:08:22 +0000
+Subject: [PATCH 8/8] fix(json): keep the `/*` a comment body holds
+
+process_comment_body follows the pilot's processCommentBody, whose first
+step removes the `/*` that opens the token it receives. The parser
+already strips both delimiters, so the body the function receives starts
+with content, and its search for `/*` deleted the first `/*` of the
+body instead, once per pass of the fixpoint loop.
+
+The search is dropped. A body's `/*` now reaches the JSON, and through
+it the lift and every reader of the body. The rest of the normalization,
+the margin handling and the fixpoint loop, is unchanged.
+---
+ CHANGELOG.md                     |  1 +
+ crates/sysmlv2-model/src/json.rs | 14 ++++++--------
+ 2 files changed, 7 insertions(+), 8 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ef433d4..3db398e 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,7 @@
+ 
+ ### Fixed
+ 
++- A comment or documentation body keeps each `/*` it holds (`doc /* Reads src/*.py */` gives the body `Reads src/*.py `). Comments do not nest, and only `*/` ends one (KerML 8.2.2.2), so `/*` is body text. Body processing searched the text between the delimiters, which the parser had already removed, for a `/*` to remove, and deleted the first `/*` of the body on each pass of its fixpoint loop, up to eight of them. Interchange-visible: the `body` of such an element changes; no id moves.
+ - A satisfaction claim's `by` target must name a feature (KerML `validateFeatureReferenceExpressionReferentIsFeature`; SysML `SatisfactionReferenceExpression` makes the target a feature reference expression). The semantic check applied the rule to expressions written as feature values only, so `satisfy r by X;`, where `X` is a definition, passed `check`, and so did `satisfy r by x;` where a definition declared before a usage shares the name `x` and resolution takes the definition. Each is now a `semantic` error, `A feature reference expression must name a feature [validateFeatureReferenceExpressionReferentIsFeature]`, located at the target. A feature chain target is not checked by this rule. The JSON does not change.
+ - A dependency's body keeps its annotating elements (SysML `RelationshipBody`, `'{' ( ownedRelationship += OwnedAnnotation )* '}'`). The parser read the body and dropped it, so metadata, a comment, documentation or a textual representation written there reached neither the JSON, the formatter nor the lift, and no finding said so. Each is now lowered as an `OwningMembership` of the dependency whose element annotates it, the shape prefix metadata (`#M dependency a to b;`) already had, in a `.kerml` file as in a `.sysml` one: `dependency a to b { @M; }` gives the JSON `#M dependency a to b;` gives, and named metadata in the body is no feature of the dependency, which is no type. The formatter prints the body, and the lift reads a payload dependency's annotations back into its body. A member SysML does not allow there (`dependency a to b { part x; }`, an import) is a `context` finding, `… is not allowed in a relationship body`, and so is a visibility on a member there (`private @M;`), `… takes no visibility`. A KerML dependency's body also takes owned related elements (KerML `RelationshipOwnedElement`): they are checked as bare elements, so an import, an alias or a visibility there is a `context` finding, and they are still not lowered. As with prefix metadata, each annotating element in the body has the dependency as its `owningNamespace`, and its `OwningMembership` has the dependency as its `membershipOwningNamespace`, although a `Dependency` is not a `Namespace`. Names declared in a dependency's body are not checked for distinguishability. Interchange-visible: a model with annotations in a dependency body gains their rows; no existing id moves.
+ 
+diff --git a/crates/sysmlv2-model/src/json.rs b/crates/sysmlv2-model/src/json.rs
+index fbf1a4a..c17b8d9 100644
+--- a/crates/sysmlv2-model/src/json.rs
++++ b/crates/sysmlv2-model/src/json.rs
+@@ -13279,9 +13279,11 @@ fn expr_target_name(e: &Expr) -> Option<QualifiedName> {
+ }
+ 
+ /// Comment/documentation body normalization, matching the pilot
+-/// implementation's `ElementUtil.processCommentBody`: drop the `/*`/`*/`
+-/// delimiters and leading whitespace, and strip each continuation line's
+-/// leading whitespace and `*` margin (one following space consumed).
++/// implementation's `ElementUtil.processCommentBody`. `body` is the text
++/// between the delimiters, which the parser has already removed, so a
++/// `/*` in it is content and stays (comments do not nest). Drop leading
++/// whitespace, and strip each continuation line's leading whitespace and
++/// `*` margin (one following space consumed).
+ /// Two deliberate deltas, both required by the round-trip gate (the JSON
+ /// body must survive print → parse → emit): trailing empty lines are kept
+ /// (Java's `split` drops them; the pilot's first-pass output is identical
+@@ -13301,11 +13303,7 @@ fn process_comment_body(body: &str) -> String {
+ }
+ 
+ fn process_comment_body_once(body: &str) -> String {
+-    let mut s: String = match body.find("/*") {
+-        Some(p) => format!("{}{}", &body[..p], &body[p + 2..]),
+-        None => body.to_string(),
+-    };
+-    s = s.trim_start().to_string();
++    let mut s = body.trim_start().to_string();
+     if s.ends_with("*/") {
+         s.truncate(s.len() - 2);
+     }
+-- 
+2.43.0
+

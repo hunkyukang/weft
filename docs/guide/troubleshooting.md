@@ -151,7 +151,7 @@ $ weft report main
 
 The edit removes the verification case, and `weft validate` on the working tree reports the Warning. `weft report main` still counts no requirement without a verification case, because it reads the commit `main` names and not the working tree ([zwelz3/weft#161](https://github.com/zwelz3/weft/issues/161)). `weft report` and `weft docs` show an edit after it is committed on a recorded ref.
 
-## A satisfying element appears as an IRI, and its component as unconcerned
+## `A feature reference expression must name a feature` at a `satisfy` claim
 
 ```{literalinclude} example/troubleshooting/shared-short-name.sysml
 :language: sysml
@@ -161,14 +161,12 @@ The edit removes the verification case, and `weft validate` on the working tree 
 ```console
 $ git add valves.sysml
 $ weft check
-$ git commit -m "Add the valve"
-$ weft report main
-...
-| Components no requirement concerns | 2 | CMP-1<br>valve |
-...
+valves.sysml:14:20: error: A feature reference expression must name a feature [validateFeatureReferenceExpressionReferentIsFeature]
+$ echo $?
+1
 ```
 
-The part definition and the part usage share the short name `valve`, which is also the usage's name. The name `valve` in `satisfy closes by valve;` then does not reach the part usage. The claim's satisfying element is an unnamed element, which the matrix lists by its IRI, and the part usage is listed as a component no requirement concerns. `weft check` reports nothing ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)). A short name is given to one element only, and a definition and its usage get different short names.
+The part definition and the part usage share the short name `valve`, which is also the usage's name. SysML permits the shared name, because neither element's metaclass conforms to the other's. The name `valve` in `satisfy closes by valve;` resolves to the element declared first, the part definition. The target of `satisfy … by` names a feature, and a part definition is not one, so `weft check` reports the name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)). Resolving the name to the part usage, the element the claim expects, is [zwelz3/weft#198](https://github.com/zwelz3/weft/issues/198). A short name is given to one element only, and a definition and its usage get different short names.
 
 ## `expected a name` after a `doc` comment
 
@@ -185,7 +183,7 @@ $ echo $?
 1
 ```
 
-The characters `*/` end a `doc` comment, and the notation has no escape for them, so the text `data/*/index.json` ends the comment early. The finding is at a later token and does not name the cause. The characters `/*` inside a `doc` body are removed from the text without a finding ([zwelz3/weft#159](https://github.com/zwelz3/weft/issues/159)). A `doc` body is written without either sequence.
+The characters `*/` end a `doc` comment, so the text `data/*/index.json` ends the comment early. The grammar excludes `*/` from a comment's text and defines no escape for it, so no `doc` or `comment` body holds `*/`. The finding is at a later token and does not name the cause. A body is written without `*/`, for example as `data/<name>/index.json`. The characters `/*` do not open a comment inside one, and a body keeps them ([zwelz3/weft#159](https://github.com/zwelz3/weft/issues/159)).
 
 ## ``expected `;` or `{` `` at a name
 

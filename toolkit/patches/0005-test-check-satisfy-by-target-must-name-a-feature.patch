@@ -1,0 +1,98 @@
+From cb541f4a238f473d7679c1ceededb72e0a1e368b Mon Sep 17 00:00:00 2001
+From: zwelz3 <welz.zach@gmail.com>
+Date: Fri, 18 Dec 2026 15:01:25 +0000
+Subject: [PATCH 5/8] test(check): a satisfaction claim's `by` target must name
+ a feature
+
+SysML's satisfy grammar makes the `by` target a feature reference
+expression (SysML.xtext SatisfactionSubjectMember, SatisfactionParameter,
+SatisfactionFeatureValue, SatisfactionReferenceExpression), so KerML's
+validateFeatureReferenceExpressionReferentIsFeature applies to it: the
+expression's first membership must have a Feature as its memberElement.
+The semantic check applies that rule to expressions written as feature
+values and not to the `by` target, so `satisfy r by X;`, where `X` is a
+part definition, passes the check, and the JSON names the satisfy usage
+itself as its satisfyingFeature.
+
+The same holds where a definition and a usage share a name, which KerML
+Membership::isDistinguishableFrom permits: name resolution takes the
+member declared first, so `part def <'x'> X; part <'x'> x : X;` followed
+by `satisfy r by x;` binds the claim to the definition without a
+finding.
+
+This test captures that against the current tree and fails on it: a
+part definition named by `by`, directly, through a shared short name, or
+through a quoted short name, is an error-severity finding of that rule
+located at the target. A part usage, a usage declared before a
+definition of the same name, a feature chain, and an unresolved name are
+not reported.
+---
+ crates/sysmlv2-parser/tests/check.rs | 52 ++++++++++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+diff --git a/crates/sysmlv2-parser/tests/check.rs b/crates/sysmlv2-parser/tests/check.rs
+index 647bba7..7a2e13b 100644
+--- a/crates/sysmlv2-parser/tests/check.rs
++++ b/crates/sysmlv2-parser/tests/check.rs
+@@ -1960,6 +1960,58 @@ fn self_bound_satisfaction_is_a_check_warning() {
+     }
+ }
+ 
++/// The `by` target of a satisfaction claim is a feature reference
++/// expression (SysML `SatisfactionReferenceExpression`), so it must name a
++/// feature (KerML `validateFeatureReferenceExpressionReferentIsFeature`),
++/// as an expression written as a feature value must. A definition named
++/// there is an error at the target, including where a definition and a
++/// usage share the name and the definition is declared first; a usage, a
++/// feature chain, and an unresolved name are not reported.
++#[test]
++fn satisfaction_by_a_non_feature_is_a_check_error() {
++    for (declarations, target, expected) in [
++        ("part def X;", "X", true),
++        ("part def <'x'> X; part <'x'> x : X;", "x", true),
++        ("part def <'x'> X; part <'x'> xu : X;", "'x'", true),
++        ("part def X; part x : X;", "x", false),
++        ("part <'x'> x : X; part def <'x'> X;", "x", false),
++        ("part def X; part x : X { part y; }", "x.y", false),
++        ("part def X;", "missing", false),
++    ] {
++        let source = format!(
++            "package P {{
++            {declarations}
++            requirement <'R1'> r1;
++            satisfy r1 by {target};
++        }}"
++        );
++        let mut model = Model::new();
++        model.add_source("satisfy.sysml", &source);
++        assert!(!model.has_errors(), "{source}");
++        let findings = sysmlv2_parser::check::validate_semantics(&model);
++        let matching: Vec<_> = findings
++            .iter()
++            .filter(|(_, d)| d.code == Some("validateFeatureReferenceExpressionReferentIsFeature"))
++            .collect();
++        assert_eq!(
++            matching.len(),
++            usize::from(expected),
++            "{source}: {findings:?}"
++        );
++        if expected {
++            let (unit, diagnostic) = matching[0];
++            assert_eq!(*unit, 0);
++            assert_eq!(diagnostic.severity, sysmlv2_parser::diag::Severity::Error);
++            assert_eq!(
++                &source[diagnostic.span.start as usize..diagnostic.span.end as usize],
++                target,
++                "{source}"
++            );
++            assert!(diagnostic.message.contains("must name a feature"));
++        }
++    }
++}
++
+ /// Lib-gated: a claim whose `by` names the requirement's own subject
+ /// (`satisfy massLimit by battery;` under `subject battery : Battery;`)
+ /// binds that subject to itself: inside the claim the inherited subject
+-- 
+2.43.0
+

@@ -16,13 +16,13 @@ Installing from a release takes no compiler. On a pushed tag `v<version>`, the `
 
 | Asset | Where it installs |
 |---|---|
-| `sysmlv2-<toolkit version>+weft.4-cp39-abi3-manylinux_2_<n>_x86_64.whl` | Linux on x86-64 with glibc 2.`<n>` or later, which includes a WSL distribution |
-| `sysmlv2-<toolkit version>+weft.4-cp39-abi3-win_amd64.whl` | Windows on x86-64 |
-| `sysmlv2-<toolkit version>+weft.4-cp39-abi3-macosx_<n>_arm64.whl` | macOS on Apple silicon |
+| `sysmlv2-<toolkit version>+weft.8-cp39-abi3-manylinux_2_<n>_x86_64.whl` | Linux on x86-64 with glibc 2.`<n>` or later, which includes a WSL distribution |
+| `sysmlv2-<toolkit version>+weft.8-cp39-abi3-win_amd64.whl` | Windows on x86-64 |
+| `sysmlv2-<toolkit version>+weft.8-cp39-abi3-macosx_<n>_arm64.whl` | macOS on Apple silicon |
 | `mdd_weft-<version>-py3-none-any.whl` | Every platform |
 | `mdd_weft-<version>.tar.gz` | The source distribution |
 
-The `sysmlv2` wheels are the bindings built from the commit `toolkit/pins.toml` pins with the patch series in `toolkit/patches/` applied. Their version is the toolkit's version with the local version label that `BINDINGS_LOCAL_VERSION` sets, `weft.4` for the four patches of the series, so the bindings of sysml-toolkit 0.13.0 are `0.13.0+weft.4`. They target the stable ABI (`abi3`), so one wheel per platform serves every supported Python version. The job creates the release as a draft when the tag has none, and the assets are public once the maintainer publishes the release.
+The `sysmlv2` wheels are the bindings built from the commit `toolkit/pins.toml` pins with the patch series in `toolkit/patches/` applied. Their version is the toolkit's version with the local version label that `BINDINGS_LOCAL_VERSION` sets, `weft.8` for the eight patches of the series, so the bindings of sysml-toolkit 0.13.0 are `0.13.0+weft.8`. They target the stable ABI (`abi3`), so one wheel per platform serves every supported Python version. The job creates the release as a draft when the tag has none, and the assets are public once the maintainer publishes the release.
 
 The bindings are a modified build of sysml-toolkit, an Apache-2.0 work (decision [0011](decisions/0011-toolkit-patches.md)). Each `sysmlv2` wheel carries, in the `licenses` directory of its `dist-info`, the toolkit's license, `MODIFICATIONS.txt`, which names the pinned commit and each patch with the files it changes, `THIRD-PARTY.txt` with the license files of the crates the extension is compiled from, and the Rust standard library's copyright notices. Whether a release carries the `sysmlv2` wheels, and whether their version takes a local version label, are the two variables `RELEASE_BINDINGS` and `BINDINGS_LOCAL_VERSION` at the top of the workflow.
 
