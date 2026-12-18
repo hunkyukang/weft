@@ -49,7 +49,7 @@ mdl:resolvedAgainst
     a owl:ObjectProperty ;
     rdfs:isDefinedBy mdl: ;
     rdfs:label "resolved against" ;
-    rdfs:comment "The version holon whose normative graph a source holon's keys were resolved against when its graph was built." ;
+    rdfs:comment "The version holon a source holon is paired with." ;
     rdfs:domain cga:Holon ;
     rdfs:range cga:Holon ;
     vs:term_status "draft" .

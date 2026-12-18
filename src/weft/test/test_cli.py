@@ -609,6 +609,45 @@ def test_check_and_validate_make_no_network_request(configured, monkeypatch, cap
     assert capsys.readouterr().err == ""
 
 
+ISSUE_BASE = "https://github.com/example/cli-test/issues/"
+ISSUE_SNAPSHOT = (
+    "# synchronized-at: 2026-12-13T08:30:00Z\n"
+    f"# synchronized-from: {ISSUE_BASE}\n"
+    "number,state,state_reason,title,labels,pull_request,closed_at\n"
+    "1,closed,completed,Hold the mass,,false,2026-12-01T09:00:00Z\n"
+)
+
+
+def test_validation_and_a_report_neither_synchronize_issues_nor_make_a_network_request(
+    configured, monkeypatch, capsys
+):
+    from weft import issues
+
+    with (configured / "weft.toml").open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            f'\n[key-kind.issue]\nbase = "{ISSUE_BASE}"\n\n'
+            '[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+        )
+    (configured / "issues.csv").write_text(ISSUE_SNAPSHOT, encoding="utf-8", newline="")
+    commit(configured)
+
+    def refused(*arguments, **keywords):
+        raise AssertionError("the command synchronized issues or made a network request")
+
+    monkeypatch.setattr(socket, "socket", refused)
+    monkeypatch.setattr(issues, "read_issues", refused)
+    monkeypatch.setattr(issues, "request_page", refused)
+    monkeypatch.setitem(cli.COMMANDS, "sync", refused)
+    assert main(["check"]) == 0
+    assert main(["validate"]) == 0
+    assert main(["validate", "main"]) == 0
+    assert main(["report", "main"]) == 0
+    assert "Issue state as synchronized at 2026-12-13T08:30:00Z (source holon issues-main)." in (
+        capsys.readouterr().out.splitlines()
+    )
+    assert (configured / "issues.csv").read_text(encoding="utf-8") == ISSUE_SNAPSHOT
+
+
 def test_validate_names_a_focus_element_without_a_short_name_by_its_qualified_name(
     configured, capsys
 ):

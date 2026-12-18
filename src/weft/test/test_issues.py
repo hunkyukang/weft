@@ -1,5 +1,6 @@
 """The issue synchronization and the issue adapter (docs/SPEC.md R5.4)."""
 
+import csv
 import http.client
 import io
 import json
@@ -715,6 +716,20 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
     synchronized = context.value(holon, MODEL.synchronizedAt)
     assert isinstance(synchronized, Literal)
     assert synchronized.datatype == DATE_TIME
+    interior = Graph()
+    for graph in info.interior_graphs:
+        interior += dataset.backend.get_graph(graph)
+    (snapshot,) = [source.path for source in configuration.sources if source.adapter == "issues"]
+    rows = list(csv.DictReader(git(top, "show", f"HEAD:{snapshot}").splitlines()[2:]))
+    assert rows
+    assert set(interior.subjects(RDF.type, ISSUE.Issue)) == {
+        URIRef(resolve_key(f"issue:{row['number']}", configuration, "")) for row in rows
+    }
+    for record in rows:
+        issue = URIRef(resolve_key(f"issue:{record['number']}", configuration, ""))
+        assert interior.value(issue, ISSUE.state) == Literal(record["state"])
+        reason = interior.value(issue, ISSUE.stateReason)
+        assert reason == (Literal(record["state_reason"]) if record["state_reason"] else None)
     lines = render_report(report(dataset, base, configuration.current_ref())).splitlines()
     time = synchronized.toPython().strftime("%Y-%m-%dT%H:%M:%SZ")
     assert f"Issue state as synchronized at {time} (source holon issues-main)." in lines
