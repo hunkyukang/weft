@@ -166,7 +166,7 @@ $ echo $?
 1
 ```
 
-The part definition and the part usage share the short name `valve`, which is also the usage's name. SysML permits the shared name, because the two elements have different metaclasses. The name `valve` in `satisfy closes by valve;` resolves to the element declared first, the part definition. The target of `satisfy … by` names a feature, and a part definition is not one, so `weft check` reports the name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)). Resolving the name to the part usage, the element the claim expects, is [zwelz3/weft#198](https://github.com/zwelz3/weft/issues/198). A short name is given to one element only, and a definition and its usage get different short names.
+The part definition and the part usage share the short name `valve`, which is also the usage's name. SysML permits the shared name, because neither element's metaclass conforms to the other's. The name `valve` in `satisfy closes by valve;` resolves to the element declared first, the part definition. The target of `satisfy … by` names a feature, and a part definition is not one, so `weft check` reports the name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)). Resolving the name to the part usage, the element the claim expects, is [zwelz3/weft#198](https://github.com/zwelz3/weft/issues/198). A short name is given to one element only, and a definition and its usage get different short names.
 
 ## `expected a name` after a `doc` comment
 
