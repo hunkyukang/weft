@@ -384,13 +384,22 @@ def selection(arguments: argparse.Namespace) -> Selection:
     return Selection(sources, arguments.profile)
 
 
+BIDIRECTIONAL_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+"""The bidirectional controls :func:`escaped` writes as ``\\uNNNN``."""
+
+
 def escaped(text: str) -> str:
     r"""Return ``text`` with each control character but tab written as ``\xNN``, its code
-    in two lowercase hexadecimal digits.
+    in two lowercase hexadecimal digits, and each of :data:`BIDIRECTIONAL_CONTROLS`
+    written as ``\uNNNN``, its code in four lowercase hexadecimal digits.
     """
     return "".join(
         f"\\x{ord(character):02x}"
         if character != "\t" and unicodedata.category(character) == "Cc"
+        else f"\\u{ord(character):04x}"
+        if character in BIDIRECTIONAL_CONTROLS
         else character
         for character in text
     )
@@ -660,11 +669,17 @@ def note_untracked(untracked: Sequence[str]) -> None:
 
 
 def render_check(checked: CheckOutput) -> str:
-    """Return the findings of ``check`` as text, one line per finding."""
+    """Return the findings of ``check`` as text, one line per finding.
+
+    The path and the message of a finding are each :func:`one_line`, and
+    each line is :func:`escaped`.
+    """
     return "\n".join(
-        f"{finding['span']['path']}:{finding['span']['start']['line']}:"
-        f"{finding['span']['start']['column']}: {finding['severity']}: "
-        f"{one_line(finding['message'])}"
+        escaped(
+            f"{one_line(finding['span']['path'])}:{finding['span']['start']['line']}:"
+            f"{finding['span']['start']['column']}: {finding['severity']}: "
+            f"{one_line(finding['message'])}"
+        )
         for finding in checked["findings"]
     )
 
@@ -718,7 +733,9 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     shape has an IRI. The Info results follow as holonic words them. When a
     typed node is the target of no shape, a last line counts those nodes.
     When the shapes hold an ``sh:rule`` value, the second line counts those
-    values, none of which ran, and names the shapes that declare them.
+    values, none of which ran, and names the shapes that declare them. Each
+    text a result or an Info gives is :func:`one_line`, and each line is
+    :func:`escaped`.
     """
     from weft.service import SEVERITIES, WORKING_TREE, element_label
 
@@ -740,7 +757,7 @@ def render_validation(validated: Validation, ref: str | None) -> str:
         for result in results:
             focus = result["focus_node"]
             label = "no focus node" if focus is None else element_label(validated.normative, focus)
-            lines.append(f"  {label}: {one_line(result['message'])}")
+            lines.append(f"  {one_line(label)}: {one_line(result['message'])}")
             for detail in ("shape", "path", "value"):
                 value = result[detail]
                 if value is not None:
@@ -754,7 +771,7 @@ def render_validation(validated: Validation, ref: str | None) -> str:
             f"Untargeted nodes ({untargeted['severity']}): {untargeted['count']} typed nodes "
             "are the target of no shape"
         )
-    return "\n".join(lines)
+    return "\n".join(escaped(line) for line in lines)
 
 
 def run_validate(arguments: argparse.Namespace) -> Outcome:

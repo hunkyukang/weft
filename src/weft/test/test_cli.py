@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 import pytest
@@ -24,6 +25,9 @@ from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import FPRIME_CONFIGURATION, clone, git
+
+if TYPE_CHECKING:
+    from weft.service import CheckOutput, RulesNotRun, ValidationOutput
 
 BASE = "https://example.org/weft/cli-test/"
 REPOSITORY = "https://example.org/cli-test.git"
@@ -1232,6 +1236,82 @@ def test_the_unresolved_key_note_escapes_control_characters(configured, monkeypa
     assert errors(capsys) == [
         "weft: tests\\x1b: the key 'K-1' of urn:x:record names 0 elements and links none",
         "weft: RuntimeError: stop",
+    ]
+
+
+BIDIRECTIONAL_CONTROLS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
+
+def test_escaped_writes_each_bidirectional_control_and_keeps_the_joiners():
+    assert cli.escaped(f"a{BIDIRECTIONAL_CONTROLS}\u200c\u200d\tb") == (
+        "a\\u061c\\u200e\\u200f\\u202a\\u202b\\u202c\\u202d\\u202e"
+        "\\u2066\\u2067\\u2068\\u2069\u200c\u200d\tb"
+    )
+
+
+def test_a_warning_line_escapes_a_right_to_left_override(dependency, capsys):
+    logger, _ = dependency
+    with records_as_lines("validate"):
+        logger.warning("shape urn:x:\u202eabc")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: shape urn:x:\\u202eabc\n"
+    )
+
+
+def test_the_findings_of_check_escape_what_the_project_files_give():
+    checked = {
+        "findings": [
+            {
+                "span": {"path": "a\u202e.sysml", "start": {"line": 3, "column": 1}},
+                "severity": "error",
+                "message": "name \x1b[31mx\u2067\x1b[0m\nsecond line",
+            }
+        ]
+    }
+    assert cli.render_check(cast("CheckOutput", checked)) == (
+        "a\\u202e.sysml:3:1: error: name \\x1b[31mx\\u2067\\x1b[0m (and 1 more)"
+    )
+
+
+def test_the_results_of_validate_escape_what_the_project_files_give():
+    from rdflib import Graph, Literal, URIRef
+
+    from weft.service import Validation
+    from weft.vocabulary import TOOLKIT_PROPERTY
+
+    normative = Graph()
+    focus = "urn:x:element"
+    normative.add((URIRef(focus), TOOLKIT_PROPERTY.declaredShortName, Literal("p\x1b\u200dq\nr")))
+    output = {
+        "commit": None,
+        "passed": False,
+        "health": "intact",
+        "conforms": False,
+        "results": [
+            {
+                "severity": "Violation",
+                "shape": "urn:x:\u202eshape",
+                "focus_node": focus,
+                "path": None,
+                "value": "v\x9b",
+                "message": "\x1b]0;title\x07 message",
+            }
+        ],
+        "infos": ["info \u2066x"],
+        "untargeted": {"count": 0, "severity": "Info"},
+    }
+    rules = {"count": 1, "shapes": ["urn:x:\u202erule"]}
+    validated = Validation(cast("ValidationOutput", output), normative, cast("RulesNotRun", rules))
+    rendered = cli.render_validation(validated, None)
+    assert rendered.splitlines() == [
+        "working tree: failed (health intact, conforms false)",
+        "SHACL rules not run: 1 sh:rule value, declared by urn:x:\\u202erule",
+        "Violation (1)",
+        "  p\\x1b\u200dq (and 1 more): \\x1b]0;title\\x07 message",
+        "    shape: urn:x:\\u202eshape",
+        "    value: v\\x9b",
+        "Info (1)",
+        "  info \\u2066x",
     ]
 
 
