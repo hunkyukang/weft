@@ -539,6 +539,17 @@ def test_validate_writes_no_shape_line_for_a_shape_without_an_iri(configured, ca
     assert "None" not in "\n".join(lines)
 
 
+def test_validate_escapes_a_lone_surrogate_in_a_message(configured, capsys):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(
+        UNNAMED_POLICY.replace("A requirement is named mass.", "lone \\uD800 x"),
+        encoding="utf-8",
+    )
+    assert main(["validate"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:3] == ["Violation (1)", "  R-1: lone \\ud800 x"]
+
+
 def test_validate_sets_the_untargeted_nodes_apart_from_the_info_results(configured, capsys):
     assert main(["validate"]) == 0
     last = capsys.readouterr().out.splitlines()[-1]
