@@ -1,6 +1,6 @@
 # 0016. The report terms extend the projection in a report graph of their own
 
-- Status: accepted (the direction 2026-12-07, the terms and the graph IRI 2026-12-08, for [zwelz3/weft#114](https://github.com/zwelz3/weft/issues/114)); the trace dependency terms added 2026-12-08 at the maintainer's request, for [zwelz3/weft#94](https://github.com/zwelz3/weft/issues/94)
+- Status: accepted (the direction 2026-12-07, the terms and the graph IRI 2026-12-08, for [zwelz3/weft#114](https://github.com/zwelz3/weft/issues/114)); the trace dependency terms added 2026-12-08 at the maintainer's request, for [zwelz3/weft#94](https://github.com/zwelz3/weft/issues/94); amended 2026-12-18 by the maintainer's ruling on [zwelz3/weft#202](https://github.com/zwelz3/weft/issues/202): the comparison of architecture elements (R8.5) reads each ref's normative graph
 - Date: 2026-12-08
 - Amends: [0010](0010-model-holon.md)
 - Implements: W4 of the direction review of 2026-12-07 ([zwelz3/weft#32](https://github.com/zwelz3/weft/issues/32))
@@ -20,7 +20,7 @@ Weft mints every holon it builds under the project's base, and each layer graph 
 
 Each version holon has a second projection graph, the report graph, at `{version holon IRI}/projection/report`. `weft.holons.build_holons` stores it with the backend's `put_graph` and registers it with `register_layer(holon, graph, "projection")`, beside the projection graph `{version holon IRI}/projection`. The IRI extends the projection layer's IRI by one segment, as holonic names a further projection. It cannot equal a holon IRI, because every holon IRI Weft mints has an escaped name with no `/` after its kind. It stays under the project's base (AGENTS.md rule 4).
 
-A reader tells the two graphs apart by IRI: both are `cga:hasProjection` of the version holon, and the one whose IRI ends in `/projection/report` is the report graph. The two graphs also share no term except `proj:shortName`, and a test asserts it. A report reads the union of the two projection graphs and the interiors of the source holons paired with the ref, and no normative-graph term.
+A reader tells the two graphs apart by IRI: both are `cga:hasProjection` of the version holon, and the one whose IRI ends in `/projection/report` is the report graph. The two graphs also share no term except `proj:shortName`, and a test asserts it. A report reads the union of the two projection graphs and the interiors of the source holons paired with the ref, and no normative-graph term. The comparison of architecture elements (R8.5 of [docs/SPEC.md](../SPEC.md)) is the exception. The maintainer ruled on 2026-12-18 ([zwelz3/weft#202](https://github.com/zwelz3/weft/issues/202)) that it reads each ref's normative graph by SELECT queries, as `weft docs` reads its package pages (R8.4), and that it emits no triple. It matches elements by qualified name until element identifiers are stable across refs (R11.1 to R11.3, [zwelz3/weft#45](https://github.com/zwelz3/weft/issues/45)), which the maintainer asked to be prioritized.
 
 The source holons' report data stays where it is. Dictionary entries (`dict:definedBy`), test tags (`tst:taggedWith`), and test and entry names are read from the source holons' interiors, which DN7 names as the reports' second input. The report graph is derived from the normative graph alone.
 
@@ -77,3 +77,4 @@ A report tells a trace link from a refinement or a plain dependency by `proj:Tra
 - The report graph at `{holon IRI}/report` would read as a fifth layer, which holonic does not have.
 - One property from each client of a trace dependency to each of its suppliers would need no class. It drops the dependency as a node, so a report could not tell one dependency with two clients from two dependencies, and the trace links would take a form other than the derivations'.
 - The type `proj:TraceDependency` with no end properties would leave a report to read the ends from the normative graph's `tk:client` and `tk:supplier`, which this decision keeps reports from reading.
+- Terms for architecture facts in the report graph, an additive contract increment, would have kept the comparison of architecture elements (R8.5) off the normative graph, and the maintainer left them to [zwelz3/weft#206](https://github.com/zwelz3/weft/issues/206) for consumers other than the comparison.
