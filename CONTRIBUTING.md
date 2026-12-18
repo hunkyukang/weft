@@ -49,7 +49,7 @@ The old line's `read-in` entry is removed when no crate of the build carries it 
 | `pixi run -e dev build_html_docs` | Stages the specification graph (`spec-publish`), generates the API reference (`autogen`), the `weft.toml` reference, and the model pages (`generated-pages`), and builds the documentation into `build/docs/` |
 | `pixi run -e dev toolkit` | Rebuilds and reinstalls the toolkit bindings after a pin or a patch changes |
 
-The tools are [pyproject-fmt](https://pyproject-fmt.readthedocs.io/), [ssort](https://github.com/bwhmather/ssort), [ruff](https://docs.astral.sh/ruff/), and [mypy](https://mypy-lang.org/). Tests live in `src/weft/test/` and run as part of the installed package (`pytest --pyargs weft`); a test that reads repository files marks itself with `needs_checkout` from `weft.test._checkout`, so it skips against an installed wheel.
+The tools are [pyproject-fmt](https://pyproject-fmt.readthedocs.io/), [ssort](https://github.com/bwhmather/ssort), [ruff](https://docs.astral.sh/ruff/), and [mypy](https://mypy-lang.org/). Each is pinned to one release in `pixi.toml` and in the `lint` extra of `pyproject.toml`, and a test compares the two, so that a new release of a tool does not change what `lint-check` reports; a pull request that moves a pin fixes what the new release reports. Tests live in `src/weft/test/` and run as part of the installed package (`pytest --pyargs weft`); a test that reads repository files marks itself with `needs_checkout` from `weft.test._checkout`, so it skips against an installed wheel.
 
 ## Documentation
 
