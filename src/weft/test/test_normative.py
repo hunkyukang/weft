@@ -285,6 +285,24 @@ def test_concerns_are_minted_from_declared_short_names(library, tmp_path):
         ) in graph
 
 
+def test_a_documentation_body_keeps_each_comment_opener_it_holds(library, tmp_path):
+    from weft.toolkit import full_json
+
+    source = tmp_path / "doc.sysml"
+    source.write_text(
+        "package D {\n"
+        "\trequirement <'R-1'> r {\n"
+        "\t\tdoc /* Reads src/*.py and docs/*.md */\n"
+        "\t}\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    graph = derive(full_json(tmp_path, [source], library), Configuration(BASE))
+    assert set(graph.objects(None, TOOLKIT_PROPERTY.body)) == {
+        Literal("Reads src/*.py and docs/*.md ")
+    }
+
+
 @pytest.mark.parametrize("metaclass", ["SatisfyRequirementUsage", "ViewpointUsage", "PartUsage"])
 def test_other_elements_with_a_short_name_are_minted_from_their_element_id(metaclass):
     item = element(metaclass, declaredShortName="X-1")

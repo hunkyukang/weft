@@ -345,6 +345,18 @@ def test_library_install_fills_the_per_user_directory_and_prints_it(project, mon
 
 BROKEN = "package Broken {\n\tpart valve : Missing;\n}\n"
 UNRESOLVED = "broken.sysml:2:15: warning: unresolved reference `Missing`"
+SATISFIED_BY_A_DEFINITION = (
+    "package Claim {\n"
+    "\tpart def <'x'> X;\n"
+    "\tpart <'x'> x : X;\n"
+    "\trequirement <'R-2'> r;\n"
+    "\tsatisfy r by x;\n"
+    "}\n"
+)
+NOT_A_FEATURE = (
+    "claim.sysml:5:15: error: A feature reference expression must name a feature "
+    "[validateFeatureReferenceExpressionReferentIsFeature]"
+)
 POLICY = """@prefix ex: <https://example.org/weft/cli-test/policy#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
@@ -421,6 +433,14 @@ def test_check_writes_one_line_per_finding_and_fails(configured, capsys):
     assert main(["check"]) == 1
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == (f"{UNRESOLVED}\n", "")
+
+
+def test_check_reports_a_satisfy_target_that_names_a_definition_at_the_target(configured, capsys):
+    (configured / "claim.sysml").write_text(SATISFIED_BY_A_DEFINITION, encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["check"]) == 1
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (f"{NOT_A_FEATURE}\n", "")
 
 
 def test_check_writes_the_tools_output_as_json(configured, library, capsys):
