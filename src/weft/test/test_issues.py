@@ -430,7 +430,7 @@ def test_a_snapshot_written_before_the_key_column_gives_its_triples_and_each_iss
 
 
 def test_a_header_that_names_number_reads_its_keys_from_number_beside_a_key_column():
-    both = snapshot("7,open,,Seven,,false,PROJ-7", header=f"{NUMBER_HEADER},key")
+    both = snapshot("7,open,,Seven,,false,,PROJ-7", header=f"{NUMBER_HEADER},key")
     graph = read_issues(both, CONFIGURATION).graph
     assert set(graph.subject_objects(ISSUE.key)) == {(URIRef(f"{BASE}7"), Literal("7"))}
 
