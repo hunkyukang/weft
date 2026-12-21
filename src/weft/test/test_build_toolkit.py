@@ -148,16 +148,26 @@ def test_only_the_release_assets_wait_on_a_macos_runner():
     assert builders <= needed(jobs, "release-assets")
 
 
-def test_the_release_tag_job_runs_on_a_tag_alone_and_no_job_waits_on_it():
+def test_only_the_release_waits_on_the_release_tag_job_which_checks_on_a_tag_alone():
     jobs = workflow_jobs()
     job = jobs["release-tag"]
-    on_a_tag = "    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')\n"
-    assert on_a_tag in job
-    assert on_a_tag in jobs["release"]
-    assert "    needs:" not in job
-    assert 'run: python3 scripts/check_release_tag.py "${GITHUB_REF_NAME}" "${GITHUB_SHA}"\n' in job
-    for name in jobs:
-        assert "release-tag" not in needed(jobs, name), name
+    assert not re.search(r"^ {4}(if|needs):", job, re.MULTILINE)
+    steps = re.split(r"^ {6}- ", job.partition("    steps:\n")[2], flags=re.MULTILINE)[1:]
+    assert all("        if: github.ref_type == 'tag'\n" in step for step in steps)
+    checkout, check = steps
+    assert "          fetch-depth: 0\n" in checkout
+    assert (
+        'run: python3 scripts/check_release_tag.py "${GITHUB_REF_NAME}" "${GITHUB_SHA}"\n' in check
+    )
+    waiting = {name for name in jobs if "release-tag" in needed(jobs, name)}
+    assert waiting == {"release-assets", "release"}
+
+
+def test_a_failure_of_any_job_of_a_tags_run_skips_the_release():
+    jobs = workflow_jobs()
+    assert needed(jobs, "release") == jobs.keys() - {"release", "deploy-docs"}
+    assert not re.search(r"^ {4}if:", jobs["release-assets"], re.MULTILINE)
+    assert not re.search(r"always\(\)|failure\(\)|cancelled\(\)", jobs["release"])
 
 
 def test_library_checks_out_only_the_pinned_standard_library(build_toolkit, tmp_path, monkeypatch):
