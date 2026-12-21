@@ -24,7 +24,7 @@ A statement marked "observed" describes what GitHub did in the releases 0.0.3 an
 
 ## The tag
 
-1. Check the tag against the merge commit before creating it. The script fetches `main` and makes the checks of the `release-tag` job. It passes on the commit of `main` that adds the version's heading to `CHANGELOG.md`, which is the release pull request's merge commit. It refuses the head of the release branch and a later commit of `main`. It needs a checkout with full history:
+1. Check the tag against the merge commit before creating it. The script fetches `main` and makes the checks of the `release-tag` job. It passes on a commit of `main` that makes the version's heading the newest released heading of `CHANGELOG.md`, which is the release pull request's merge commit unless a release was reverted ("The release commit needs a fix" below). It refuses the head of the release branch and a later commit of `main`. It needs a checkout with full history:
 
    ```sh
    git fetch origin main
@@ -66,7 +66,7 @@ What the `release` job does depends on whether `gh release view` finds a release
 - When it finds none, the job creates a draft with the tag as its title and empty notes, and uploads the assets to it.
 - When it finds one, the job uploads the assets to it and replaces an asset of the same name. It does not change the release's title or notes, or whether it is a draft. A release that is already public gains its assets at that moment.
 
-When any other job of the tag's run fails or is cancelled, `release-assets` and `release` are skipped. When `release-assets` fails, `release` is skipped. In both cases the run neither creates nor changes a release.
+When a job that `release-assets` needs fails or is cancelled, `release-assets` and `release` are skipped. When `release-assets` fails, `release` is skipped. In both cases the run neither creates nor changes a release. A failure of the `release` job itself can leave a draft release, or a release with some of its assets.
 
 ## Publishing the release
 
@@ -145,10 +145,10 @@ A release that is kept is found by the next run, which uploads the assets to it 
 
 ### The release commit needs a fix
 
-A fix that must follow the release commit is a pull request of its own. The check refuses the merge commit of that fix, because the changelog heading reached `main` before it. The maintainer chooses between two courses, and no rule of the repository prefers one:
+A fix that must follow the release commit is a pull request of its own. The check refuses the merge commit of that fix, because the changelog heading reached `main` before it. The maintainer chooses between two courses:
 
-- Redo the release commit: revert the release pull request, merge the fix, and merge a new release pull request for the same version. Its merge commit adds the heading again, and the check passes on it.
-- Release a new patch version that holds the fix, and leave the earlier version without a tag.
+- Release a new patch version that holds the fix, and leave the earlier version without a tag. This course follows every rule of `AGENTS.md`.
+- Redo the release commit: revert the release pull request, merge the fix, and merge a new release pull request for the same version. Its merge commit adds the heading again, and the check passes on it. The revert changes `__version__` in a commit that releases nothing, which rule 16 of `AGENTS.md` forbids, so this course needs the maintainer's exception to that rule. After it, the check still passes on the first release pull request's merge commit, so the tag goes on the second by its hash.
 
 0.0.3 was released from a commit the check refuses. Its release pull request merged as `194a693`, the Lint job of that tag's run failed, and the second tag went on `e4ef006`, the merge commit of the next pull request.
 
