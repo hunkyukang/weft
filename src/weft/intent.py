@@ -22,24 +22,41 @@ triples :func:`read_shapes` reads by walking from the focus shape, so every
 result of a run names the path of a property shape of the focus shape. A query
 file holds no ``#`` except in the IRI of a line that holds only a
 ``PREFIX`` or ``BASE`` declaration, because its text is emitted as a template's
-``cga:constructQuery``.
+``cga:constructQuery``. A query holds no ``FROM`` clause, ``FROM NAMED`` clause, or
+``SERVICE`` pattern, because rdflib reads the graph each of them names from outside
+the run's inputs.
+
+A project's intents are the directories under the directory its configuration
+names (decision 0010, Project intents). :func:`intent_directories` lists them, and
+no function reads one.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from pyparsing import ParseResults
 from rdflib import OWL, RDF, RDFS, XSD, BNode, Graph, Literal, Namespace, URIRef
 from rdflib.plugins.sparql import prepareQuery
+from rdflib.plugins.sparql.parser import parseQuery
+from rdflib.plugins.sparql.parserutils import CompValue
 from rdflib.term import Node
 
-from weft.configuration import ADAPTERS
-from weft.vocabulary import INTENT
+from weft.configuration import (
+    ADAPTERS,
+    Configuration,
+    ConfigurationError,
+    checked_path,
+    intent_setting,
+    intents_setting,
+)
+from weft.vocabulary import CONTRACT_VERSION, INTENT
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
 
@@ -52,6 +69,11 @@ QUERIES = INTENTS / "queries"
 DEFINITION_FILE = "intent.toml"
 SHAPES_FILE = "shape.ttl"
 DEFINITION_KEYS = frozenset({"label", "focus", "version", "sources"})
+"""The keys of the ``intent.toml`` of an intent Weft ships."""
+CONTRACT_KEY = "contract"
+PROJECT_DEFINITION_KEYS = DEFINITION_KEYS | {CONTRACT_KEY}
+"""The keys of the ``intent.toml`` of a project's intent."""
+VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 VS = Namespace("http://www.w3.org/2003/06/sw-vocab-status/ns#")
 DECLARATION = re.compile(r"\s*(?:PREFIX\s+[^\s<>#]*:|BASE)\s*<[^<>\s]*>\s*", re.IGNORECASE)
 
@@ -120,6 +142,100 @@ def shipped_intents() -> list[str]:
     return sorted(path.parent.name for path in INTENTS.glob(f"*/{DEFINITION_FILE}"))
 
 
+def intent_directories(top: Path, configuration: Configuration, named: str) -> list[str]:
+    """Return the names of the directories under the project's intents directory, in name order.
+
+    No file in a directory is read, so a name is listed whatever its directory
+    holds, the project's ``queries`` directory included.
+
+    Args:
+        top: The top level of the repository.
+        configuration: The working tree's configuration.
+        named: The configuration file's name in error messages.
+
+    Returns:
+        The names, or no name when the configuration has no ``intents`` key.
+
+    Raises:
+        weft.configuration.ConfigurationError: The ``intents`` value is not a
+            path ``weft.configuration.checked_path`` accepts, or names no
+            directory under ``top``.
+        OSError: The directory cannot be listed.
+    """
+    if configuration.intents_directory is None:
+        return []
+    value = checked_path(configuration.intents_directory, intents_setting(), named)
+    directory = top / value
+    if not os.path.isdir(directory):
+        raise ConfigurationError(
+            f"{named}: {intents_setting()} names {value!r}, which is no directory of the "
+            f"working tree at {top}"
+        )
+    return sorted(entry.name for entry in directory.iterdir() if entry.is_dir())
+
+
+def refuse_shared_names(
+    configuration: Configuration, directories: Collection[str], named: str
+) -> None:
+    """Refuse a table whose name is both an intent Weft ships and one of the project's.
+
+    Args:
+        configuration: The working tree's configuration.
+        directories: The names :func:`intent_directories` returns for it.
+        named: The configuration file's name in error messages.
+
+    Raises:
+        weft.configuration.ConfigurationError: An ``[intent.<name>]`` table's
+            name is a shipped intent's and is in ``directories``. The error
+            holds one problem per such table, which names the intent and the
+            directory of each definition.
+    """
+    shipped = shipped_intents()
+    problems = [
+        f"{named}: {intent_setting(intent.name)} names both the intent Weft ships in "
+        f"{INTENTS / intent.name} and the project's intent in "
+        f"{configuration.intents_directory}/{intent.name}; the project's intent needs "
+        "another name"
+        for intent in configuration.intents
+        if intent.name in shipped and intent.name in directories
+    ]
+    if problems:
+        raise ConfigurationError(*problems)
+
+
+def contract_version(value: object) -> tuple[int, int, int]:
+    """Return the major, minor, and patch version ``value`` states.
+
+    Raises:
+        IntentError: ``value`` is not a string of three non-negative integers
+            joined by ``.``, each in ASCII digits without a leading zero.
+    """
+    stated = VERSION_NUMBER.fullmatch(value) if isinstance(value, str) else None
+    if stated is None:
+        raise IntentError(f"{value!r} is not three non-negative integers joined by '.'")
+    major, minor, patch = (int(number) for number in stated.groups())
+    return major, minor, patch
+
+
+def reads_contract(stated: str, installed: str = CONTRACT_VERSION) -> bool:
+    """Return whether a project intent written against the contract ``stated`` is read.
+
+    It is read when ``stated`` has the major and minor version of
+    ``installed`` and a patch version not later than its patch version
+    (decision 0010, Project intents).
+
+    Raises:
+        IntentError: Either version is one :func:`contract_version` refuses.
+        NotImplementedError: The major version of ``installed`` is not 0;
+            the rule for such a contract is not decided.
+    """
+    major, minor, patch = contract_version(stated)
+    held = contract_version(installed)
+    if held[0] != 0:
+        raise NotImplementedError(f"no rule states which intents contract {installed} reads")
+    return (major, minor) == held[:2] and patch <= held[2]
+
+
 def fragment(data: Graph, paths: Iterable[PropertyPath], node: Node) -> Graph:
     """Return the triples of ``data`` that ``paths`` traverse from ``node``.
 
@@ -154,25 +270,68 @@ def comment_lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if "#" in line and not DECLARATION.fullmatch(line)]
 
 
+def outside_reads(text: str) -> list[str]:
+    """Return the forms of a SPARQL query that read a graph from outside its input.
+
+    Returns:
+        Those of ``a FROM NAMED clause``, ``a FROM clause``, and
+        ``a SERVICE pattern`` the parsed query holds at any depth, in that order.
+
+    Raises:
+        pyparsing.ParseException: ``text`` is not a SPARQL query.
+    """
+    found = set()
+    pending: list[object] = [parseQuery(text)]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, CompValue):
+            if node.name == "DatasetClause":
+                found.add("a FROM NAMED clause" if "named" in node else "a FROM clause")
+            elif node.name == "ServiceGraphPattern":
+                found.add("a SERVICE pattern")
+            pending.extend(node.values())
+        elif isinstance(node, (list, ParseResults)):
+            pending.extend(node)
+    return sorted(found)
+
+
+def check_query(text: str, named: str) -> None:
+    """Refuse a query that an intent cannot read an input with.
+
+    Args:
+        text: The query.
+        named: What names the query's file, at the start of an error message.
+
+    Raises:
+        IntentError: ``text`` holds a line :func:`comment_lines` returns, is
+            no CONSTRUCT query, or holds a form :func:`outside_reads` returns.
+    """
+    stray = comment_lines(text)
+    if stray:
+        raise IntentError(
+            f"{named}, which holds a # outside the IRI of a PREFIX or BASE line: {stray[0]!r}"
+        )
+    if prepareQuery(text).algebra.name != "ConstructQuery":
+        raise IntentError(f"{named}, which is not a CONSTRUCT query")
+    outside = outside_reads(text)
+    if outside:
+        raise IntentError(
+            f"{named}, which holds {' and '.join(outside)}; an intent's query reads only the "
+            "input its run gives it"
+        )
+
+
 def read_query(file: object, setting: str, directory: Path) -> tuple[str, str]:
     """Return the name and text of the CONSTRUCT query in the file :data:`QUERIES` holds.
 
     Raises:
         IntentError: ``file`` is not the name of a file in :data:`QUERIES`,
-            the file holds a line :func:`comment_lines` returns, or it holds no
-            CONSTRUCT query.
+            or :func:`check_query` refuses the query it holds.
     """
     if not isinstance(file, str) or "/" in file or not (QUERIES / file).is_file():
         raise IntentError(f"{directory}: {setting} names no file of {QUERIES}: {file!r}")
     text = (QUERIES / file).read_text(encoding="utf-8")
-    stray = comment_lines(text)
-    if stray:
-        raise IntentError(
-            f"{directory}: {setting} names {file}, which holds a # outside the IRI of a "
-            f"PREFIX or BASE line: {stray[0]!r}"
-        )
-    if prepareQuery(text).algebra.name != "ConstructQuery":
-        raise IntentError(f"{directory}: {setting} names {file}, which is not a CONSTRUCT query")
+    check_query(text, f"{directory}: {setting} names {file}")
     return file, text
 
 
@@ -368,6 +527,63 @@ def read_shapes(shapes: Graph, graph: URIRef, focus: URIRef) -> dict[URIRef, Pro
     if stray:
         raise refusal(stray[0], "the walk from the focus shape does not reach its subject")
     return paths
+
+
+def constructed(query: str) -> list[tuple[Node, Node, Node]]:
+    """Return the triple patterns a CONSTRUCT query states, in no fixed order.
+
+    They are its template's, or those of its ``WHERE`` clause for the short
+    form ``CONSTRUCT WHERE``.
+    """
+    algebra = prepareQuery(query).algebra
+    return [tuple(triple) for triple in algebra.template or algebra.p.p.triples or ()]
+
+
+class Unproduced(NamedTuple):
+    """A term a property shape requires and no query of its intent produces."""
+
+    shape: URIRef
+    """The property shape."""
+    term: URIRef
+    """The predicate of the shape's path, or its ``sh:hasValue`` IRI."""
+
+
+def unproduced(definition: IntentDefinition) -> list[Unproduced]:
+    """Return the terms ``definition`` requires that no CONSTRUCT template of its queries states.
+
+    A property shape at Violation severity, which a property shape without
+    ``sh:severity`` has, requires each predicate of its path and each
+    ``sh:hasValue`` IRI. A predicate is stated when it is the predicate of a
+    template triple; a variable predicate states none. An ``sh:hasValue`` IRI
+    is stated only when a template triple whose predicate is the path's last
+    step holds it at the step's far end. An intent with no unproduced term can
+    still be unsatisfiable (decision 0010, Built and deferred).
+
+    Returns:
+        The terms, in the order of the shapes in ``definition.paths``.
+    """
+    queries = [definition.version_query, *definition.source_queries.values()]
+    templates = [triple for query in queries for triple in constructed(query)]
+    stated = {predicate for _, predicate, _ in templates}
+    missing = []
+    for shape, path in definition.paths.items():
+        if definition.shapes.value(shape, SH.severity, default=SH.Violation) != SH.Violation:
+            continue
+        missing += [
+            Unproduced(shape, step.predicate) for step in path.steps if step.predicate not in stated
+        ]
+        last = path.steps[-1]
+        ends = {
+            subject if last.inverse else value
+            for subject, predicate, value in templates
+            if predicate == last.predicate
+        }
+        missing += [
+            Unproduced(shape, URIRef(str(value)))
+            for value in sorted(definition.shapes.objects(shape, SH.hasValue), key=str)
+            if value not in ends
+        ]
+    return missing
 
 
 def read_intent(name: str, directory: Path | None = None) -> IntentDefinition:

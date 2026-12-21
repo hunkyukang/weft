@@ -1,10 +1,15 @@
-"""The one definition of the namespace of Weft's own vocabulary.
+"""The one definition of the namespace of Weft's own vocabulary and of the version of the
+graph contract that states its terms.
 
 The namespace is a draft until zwelz3/weft#15 chooses its domain, and every
 term minted under it is a draft term (AGENTS.md rule 3).
 """
 
 from rdflib import Namespace
+
+CONTRACT_VERSION = "0.15.3"
+"""The version of the graph contract the package implements, which the line ``Version:`` of
+``docs/graph-contract.md`` states."""
 
 NAMESPACE = "https://example.org/weft/"
 """The draft namespace of Weft's own vocabulary."""

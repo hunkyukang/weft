@@ -68,6 +68,14 @@ Weft ships, and close an intent's input from a source holon the file names
     [intent.verification-task]
     closed = ["tests-v1"]
 
+The project table can also name the directory that holds the project's own
+intents (decision 0010, Project intents). The reader checks only that the
+value is a string; :func:`weft.intent.intent_directories` checks it as a path::
+
+    [project]
+    base = "https://example.org/pump-system/"
+    intents = "intents"
+
 A library package is keyed by its qualified name, a key kind by the prefix a
 trace key carries in the model (``issue:42``), a recorded ref by its name
 without ``refs/heads/`` or ``refs/tags/``, a source holon and an intent by
@@ -121,6 +129,7 @@ REPOSITORY_KEY = "repository"
 CURRENT_KEY = "current"
 COMMIT_KEY = "commit"
 SHAPES_KEY = "shapes"
+INTENTS_KEY = "intents"
 ADAPTER_KEY = "adapter"
 PATH_KEY = "path"
 REF_KEY = "ref"
@@ -238,6 +247,15 @@ SCHEMA = (
                 f"list of patterns relative to {REPOSITORY_TOP}",
                 "The Turtle files that hold the project's policy shapes.",
                 default=[],
+            ),
+            Key(
+                INTENTS_KEY,
+                f"path relative to {REPOSITORY_TOP}",
+                (
+                    "The directory that holds the directories of the project's own intents "
+                    "(decision 0010), read from the working tree's file only; no command reads "
+                    "it yet (zwelz3/weft#227)."
+                ),
             ),
         ),
     ),
@@ -369,7 +387,7 @@ SCHEMA = (
     ),
     Table(
         INTENT_TABLE,
-        "An intent Weft ships that the model offers (decision 0010).",
+        "An intent the model offers, which Weft ships or the project defines (decision 0010).",
         (
             Key(
                 CLOSED_KEY,
@@ -499,6 +517,11 @@ def shapes_setting() -> str:
     return f"{PROJECT_TABLE}.{SHAPES_KEY}"
 
 
+def intents_setting() -> str:
+    """Return the dotted TOML key of the directory that holds the project's intents."""
+    return f"{PROJECT_TABLE}.{INTENTS_KEY}"
+
+
 def model_setting(key: str) -> str:
     """Return the dotted TOML key ``key`` of the ``[model]`` table."""
     return f"{MODEL_TABLE}.{key}"
@@ -626,6 +649,10 @@ class Configuration:
     key_identifiers: Mapping[str, str] = field(default_factory=dict)
     """The identifier form of each key kind that states one, keyed by the kind's
     name, each one of :data:`IDENTIFIER_FORMS`."""
+
+    intents_directory: str | None = None
+    """What the project table's ``intents`` key states, not checked as a path, or
+    ``None`` when no file sets it. :func:`weft.intent.intent_directories` checks it."""
 
     def project_base(self) -> str:
         """Return the project's base.
@@ -811,15 +838,17 @@ def checked_patterns(value: Any, setting: str, path: str, relative_to: str) -> t
     return tuple(value)
 
 
-def project_table(table: Any, path: str) -> tuple[str, str | None, tuple[str, ...]]:
-    """Return the base, the repository, and the shape patterns the ``[project]`` table holds.
+def project_table(table: Any, path: str) -> tuple[str, str | None, tuple[str, ...], str | None]:
+    """Return the base, the repository, the shape patterns, and the intents directory the
+    ``[project]`` table holds.
 
     Raises:
         ConfigurationError: The table is not a table, holds a key other than
-            ``base``, ``repository``, and ``shapes``, holds no valid base,
-            holds a repository that is not an absolute IRI, or holds a
-            ``shapes`` value that is not a list of patterns
-            :func:`checked_path` accepts.
+            ``base``, ``repository``, ``shapes``, and ``intents``, holds no
+            valid base, holds a repository that is not an absolute IRI, holds
+            a ``shapes`` value that is not a list of patterns
+            :func:`checked_path` accepts, or holds an ``intents`` value that
+            is not a string.
     """
     if not isinstance(table, dict):
         raise ConfigurationError(f"{path}: {PROJECT_TABLE} must be a table")
@@ -843,8 +872,11 @@ def project_table(table: Any, path: str) -> tuple[str, str | None, tuple[str, ..
             path,
             REPOSITORY_TOP,
         )
+    intents = table.get(INTENTS_KEY)
+    if intents is not None and not isinstance(intents, str):
+        problems.add(f"{path}: {intents_setting()} must be a string, not {intents!r}")
     problems.check()
-    return table[BASE_KEY], repository, shapes
+    return table[BASE_KEY], repository, shapes, intents
 
 
 def model_table(table: Any, path: str) -> ModelSettings:
@@ -1270,7 +1302,8 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
     Raises:
         ConfigurationError: A document is not valid TOML, holds a table or
             key this format does not define, holds an invalid base,
-            repository, or shape pattern, names a key kind outside
+            repository, or shape pattern, holds an ``intents`` value that is
+            not a string, names a key kind outside
             ``[A-Za-z][A-Za-z0-9_-]*``, records a ref malformed as
             :func:`recorded_refs` states, names a source holon malformed as
             :func:`configured_source` states, names an intent malformed as
@@ -1289,6 +1322,7 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
     base: str | None = None
     repository: str | None = None
     shapes: tuple[str, ...] = ()
+    intents_directory: str | None = None
     model: ModelSettings | None = None
     libraries: dict[str, str] = {}
     keys: dict[str, str] = {}
@@ -1314,7 +1348,9 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             else:
                 project_seen = True
                 with problems.collecting():
-                    base, repository, shapes = project_table(document[PROJECT_TABLE], path)
+                    base, repository, shapes, intents_directory = project_table(
+                        document[PROJECT_TABLE], path
+                    )
         else:
             if any(document.get(table) for table in PROJECT_FILE_TABLES):
                 problems.add(
@@ -1368,6 +1404,7 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
         tuple(intents),
         model,
         {kind: form for kind, form in forms.items() if form is not None},
+        intents_directory,
     )
 
 

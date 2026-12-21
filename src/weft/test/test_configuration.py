@@ -397,6 +397,19 @@ def test_a_project_names_its_source_holons_and_its_policy_shapes(tmp_path):
     assert read_configuration(write(tmp_path / "plain.toml", PROJECT)).sources == ()
 
 
+@pytest.mark.parametrize("value", ["models/intents", "", "/absolute", "../outside"])
+def test_the_reader_keeps_an_intents_string_without_checking_it_as_a_path(value):
+    text = f'{PROJECT}intents = "{value}"\n'
+    assert parse_configuration(("weft.toml", text)).intents_directory == value
+    assert parse_configuration(("weft.toml", PROJECT)).intents_directory is None
+
+
+@pytest.mark.parametrize("value", ["1", "true", '["intents"]'])
+def test_an_intents_value_that_is_not_a_string_is_refused(value):
+    with pytest.raises(ConfigurationError, match=r"^weft\.toml: project\.intents must be a str"):
+        parse_configuration(("weft.toml", f"{PROJECT}intents = {value}\n"))
+
+
 def source(**keys):
     return PROJECT + "[source.s]\n" + "".join(f'{key} = "{value}"\n' for key, value in keys.items())
 
