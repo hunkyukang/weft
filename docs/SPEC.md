@@ -376,12 +376,13 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 ## R6 Holons
 
-- R6.1 Weft MUST mint one version holon per recorded ref, holding that ref's normative graph as an interior graph and its projection in the holon's projection layer (decision 0003), and naming the commit the ref resolved to. The projection layer holds two graphs, the projection and the report graph (decision 0016).
+- R6.1 Weft MUST mint one version holon per recorded ref that holds a model, holding that ref's normative graph as an interior graph and its projection in the holon's projection layer (decision 0003), and naming the commit the ref resolved to. The projection layer holds two graphs, the projection and the report graph (decision 0016). A recorded ref holds no model when the source patterns it is derived with select no file at its commit. `weft report` and `weft docs` MUST skip such a ref and name it on standard error, and MUST fail when the ref they are given, or the ref `--compare` names, holds no model (decision 0010).
   - priority: MUST
   - implementation: verified
   - constrains: Holons
   - acceptance: Given two tags of the stand-in model, when the holons are built, then each tag has its own version holon and each names its commit.
   - acceptance: Given a version holon, when its layers are read, then the normative graph is registered by `cga:hasInterior` and the projection and the report graph by `cga:hasProjection`.
+  - acceptance: Given a project whose current ref `main` holds no model and whose recorded branch `feature` holds one, when `weft report feature` and `weft docs feature` run, then each succeeds and names `main` on standard error, and the model holon holds no version holon of `main`; when `weft report main`, `weft report feature --compare main`, or `weft docs main` runs, then it fails.
   - verifiedBy: src/weft/test/test_holons.py::test_each_tag_of_the_fprime_model_has_its_own_version_holon_naming_its_commit
   - verifiedBy: src/weft/test/test_holons.py::test_only_the_capture_holon_holds_svc_comqueue_013
   - verifiedBy: src/weft/test/test_holons.py::test_each_fprime_ref_holds_the_verification_case_of_comqueues_existing_tests
@@ -394,6 +395,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_holons.py::test_a_commit_without_a_configuration_uses_the_working_trees_and_records_it
   - verifiedBy: src/weft/test/test_holons.py::test_a_version_holons_context_names_its_ref_commit_configuration_and_weft
   - verifiedBy: src/weft/test/test_holons.py::test_a_configuration_or_shapes_file_at_a_commit_that_is_invalid_is_named
+  - verifiedBy: src/weft/test/test_cli.py::test_a_recorded_ref_that_holds_no_model_is_skipped_and_named
+  - verifiedBy: src/weft/test/test_cli.py::test_a_named_ref_that_holds_no_model_fails_report_and_docs
+  - verifiedBy: src/weft/test/test_cli.py::test_the_model_holon_holds_no_version_holon_for_a_skipped_ref
 
 - R6.2 Weft MUST build one model holon per project configuration that reaches each version holon and each source holon through a portal.
   - priority: MUST
@@ -451,7 +455,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_holons.py::test_the_registry_with_a_suspended_template_has_no_violation_of_holonics_shapes
   - verifiedBy: src/weft/test/test_holons.py::test_a_closed_input_keeps_its_template_and_only_that_template_is_not_traversable
 
-- R6.6 The model holon's interior MUST hold the model's description: its project and repository, its recorded refs with the commit each resolved to at the last derivation, which ref is current, and one `cga:Capability` per intent the model offers, whose `cga:producesOutput` is the intent's shape graph and whose `cga:requiresInput` values are the source holons (decision 0010, The model and its holon; Intents).
+- R6.6 The model holon's interior MUST hold the model's description: its project and repository, its recorded refs that hold a model (R6.1) with the commit each resolved to at the last derivation, which ref is current when that ref holds a model, and one `cga:Capability` per intent the model offers, whose `cga:producesOutput` is the intent's shape graph and whose `cga:requiresInput` values are the source holons (decision 0010, The model and its holon; Intents).
   - priority: MUST
   - implementation: verified
   - constrains: Holons
@@ -459,6 +463,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_holons.py::test_the_model_holons_interior_describes_the_project_its_refs_and_its_intents
   - verifiedBy: src/weft/test/test_holons.py::test_the_fprime_source_holons_are_those_its_configuration_names
   - verifiedBy: src/weft/test/test_holons.py::test_the_minted_iris_and_labels_are_the_contracts
+  - verifiedBy: src/weft/test/test_cli.py::test_the_model_holon_holds_no_version_holon_for_a_skipped_ref
 
 ## R7 Intents
 
@@ -732,6 +737,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_service.py::test_the_tools_and_their_schemas_are_the_contract
   - verifiedBy: src/weft/test/test_service.py::test_check_finds_nothing_in_the_stand_in_model
   - verifiedBy: src/weft/test/test_service.py::test_check_reports_a_known_error_with_its_span
+  - verifiedBy: src/weft/test/test_service.py::test_check_notes_that_collisions_were_checked_per_package_without_a_configuration
   - verifiedBy: src/weft/test/test_service.py::test_a_rename_changes_only_the_element_and_its_references
   - verifiedBy: src/weft/test/test_service.py::test_weft_mcp_serves_the_tools_over_standard_input_and_output
   - verifiedBy: src/weft/test/test_service.py::test_every_tool_runs_on_a_model_in_this_repository

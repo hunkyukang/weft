@@ -221,6 +221,7 @@ CONTRACT = {
                 }
             ],
             "untracked": ["string"],
+            "notes": ["string"],
         },
     ),
     "describe_element": (
@@ -378,7 +379,12 @@ def test_lint_is_not_offered_until_its_binding_exists(fprime):
 
 
 def test_check_finds_nothing_in_the_stand_in_model(fprime):
-    assert output(fprime, "check") == {"passed": True, "findings": [], "untracked": []}
+    assert output(fprime, "check") == {
+        "passed": True,
+        "findings": [],
+        "untracked": [],
+        "notes": [],
+    }
 
 
 def test_check_reports_a_known_error_with_its_span(fprime_copy):
@@ -419,7 +425,7 @@ def test_check_fails_on_a_finding_outside_the_paths_given(tmp_path, library):
         {"a.sysml": b"package A { part a : Nope; }\n", "b.sysml": b"package B;\n"},
     )
     checked = output(project, "check", {"paths": ["models/b.sysml"]})
-    assert checked == {"passed": False, "findings": [], "untracked": []}
+    assert checked == {"passed": False, "findings": [], "untracked": [], "notes": []}
 
 
 def test_check_counts_columns_in_code_points(tmp_path, library):
@@ -437,11 +443,41 @@ def test_check_lists_untracked_sources_and_does_not_read_them(tmp_path, library)
     (checkout / ".gitignore").write_text("models/ignored.sysml\n")
     (checkout / "models" / "notes.txt").write_text("not a source\n")
     checked = output(project, "check")
-    assert checked == {"passed": True, "findings": [], "untracked": ["models/new.sysml"]}
+    assert checked == {
+        "passed": True,
+        "findings": [],
+        "untracked": ["models/new.sysml"],
+        "notes": [],
+    }
 
 
-@pytest.mark.parametrize("configuration", ["missing.toml", "weft.toml"])
-def test_check_runs_without_a_configuration_it_can_read(tmp_path, library, configuration):
+PER_PACKAGE = (
+    "requirement short-name collisions were checked within each library package only, "
+    "because the configuration could not be read: "
+)
+
+
+def checked_output(project, tool, arguments):
+    """Return a tool's structured output after validating it against the tool's
+    ``outputSchema`` from ``tools/list``."""
+    described = output(project, tool, arguments)
+    [schema] = [
+        listed_tool.output_schema for listed_tool in listed(project) if listed_tool.name == tool
+    ]
+    jsonschema.validate(described, schema)
+    return described
+
+
+@pytest.mark.parametrize(
+    ("configuration", "reason"),
+    [
+        ("missing.toml", "No such file or directory"),
+        ("weft.toml", "project.base must be an absolute IRI ending in '/' or '#', not 3"),
+    ],
+)
+def test_check_notes_that_collisions_were_checked_per_package_without_a_configuration(
+    tmp_path, library, configuration, reason
+):
     project = small(
         tmp_path,
         library,
@@ -452,7 +488,43 @@ def test_check_runs_without_a_configuration_it_can_read(tmp_path, library, confi
     )
     (project.root / "weft.toml").write_bytes(b"[project]\nbase = 3\n")
     unread = Project(project.root, project.root / configuration, project.patterns, library)
-    assert output(unread, "check") == {"passed": True, "findings": [], "untracked": []}
+    note = f"{PER_PACKAGE}{unread.configuration_file}: {reason}"
+    assert checked_output(unread, "check", {}) == {
+        "passed": True,
+        "findings": [],
+        "untracked": [],
+        "notes": [note],
+    }
+
+
+def test_a_note_holds_the_reason_neither_folded_nor_escaped(tmp_path, library, monkeypatch):
+    project = small(tmp_path, library, {"a.sysml": b"package A;\n"})
+
+    def unreadable(project):
+        raise FileNotFoundError(2, "No such file or directory", "c\x1b\n.toml")
+
+    monkeypatch.setattr(service, "project_configuration", unreadable)
+    assert service.check(project)["notes"] == [
+        f"{PER_PACKAGE}c\x1b\n.toml: No such file or directory"
+    ]
+
+
+def test_validate_and_describe_element_give_a_requirement_short_name_two_requirements_declare(
+    tmp_path, library
+):
+    project = small(
+        tmp_path,
+        library,
+        {"a.sysml": b"package P {\n\trequirement <'R-1'> r;\n\trequirement <'R-1'> s;\n}\n"},
+    )
+    message = (
+        "requirement short names declared twice:\nmodels/a.sysml:3:22: error: the requirement "
+        "short name 'R-1' of P::s is declared by P::r at models/a.sysml:2:22 too, and both "
+        "would be minted as requirement/R-1"
+    )
+    assert refusal(project, "validate").endswith(message)
+    [note] = output(project, "describe_element", {"element": "P::s"})["notes"]
+    assert note.endswith(message)
 
 
 UNPARSABLE = b"package A { part def X \n"
@@ -621,17 +693,6 @@ def test_describe_element_describes_an_element_while_a_reference_does_not_resolv
     assert holding["typed_by"] == []
     assert holding["notes"][1:] == ["is typed by A::NotYetDefined, which does not resolve"]
     assert described["notes"][1:] == []
-
-
-def checked_output(project, tool, arguments):
-    """Return a tool's structured output after validating it against the tool's
-    ``outputSchema`` from ``tools/list``."""
-    described = output(project, tool, arguments)
-    [schema] = [
-        listed_tool.output_schema for listed_tool in listed(project) if listed_tool.name == tool
-    ]
-    jsonschema.validate(described, schema)
-    return described
 
 
 SPECIALIZING = b"package A {\n\tpart def X;\n\tpart def Y { part w; }\n}\n"
@@ -1298,7 +1359,7 @@ def test_the_service_runs_one_call_at_a_time_on_one_thread(fprime, monkeypatch):
         running.append(True)
         time.sleep(0.2)
         running.pop()
-        return {"passed": True, "findings": [], "untracked": []}
+        return {"passed": True, "findings": [], "untracked": [], "notes": []}
 
     monkeypatch.setattr(service, "check", checking)
 
@@ -2371,6 +2432,42 @@ def test_a_run_of_an_intent_the_configuration_does_not_offer_is_refused(tmp_path
     project = Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
     refused = refusal(project, "run_intent", CAPTURED_REQUEST)
     assert refused.endswith("the model offers no intent 'verification-task'; it offers []")
+
+
+@pytest.mark.parametrize(
+    ("main", "refused"),
+    [
+        (None, "no file at {commit} under {root} matches ['models/*.sysml']"),
+        (
+            b"package P {\n\trequirement <'R-1'> r;\n\trequirement <'R-1'> s;\n}\n",
+            "requirement short names declared twice:",
+        ),
+    ],
+)
+def test_a_run_is_refused_when_another_recorded_ref_does_not_derive(
+    tmp_path, library, main, refused
+):
+    checkout = repository(
+        tmp_path / "checkout",
+        {
+            "weft.toml": SMALL_CONFIGURATION
+            + b'repository = "https://example.org/service-test.git"\n'
+            + b"\n[branch.main]\ncurrent = true\n\n[branch.feature]\n"
+            + b"\n[intent.verification-task]\n",
+            **({} if main is None else {"models/p.sysml": main}),
+        },
+    )
+    git(checkout, "checkout", "-q", "-b", "main")
+    git(checkout, "commit", "-q", "-m", "main")
+    commit = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "checkout", "-q", "-b", "feature")
+    (checkout / "models").mkdir(exist_ok=True)
+    (checkout / "models" / "p.sysml").write_bytes(b"package P {\n\trequirement <'R-1'> r;\n}\n")
+    git(checkout, "add", "-A")
+    git(checkout, "commit", "-q", "-m", "feature")
+    project = Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
+    request = {"intent": "verification-task", "ref": "feature", "focus": "R-1"}
+    assert refused.format(commit=commit, root=checkout) in refusal(project, "run_intent", request)
 
 
 NAMELESS = [

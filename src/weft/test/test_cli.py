@@ -458,6 +458,7 @@ def test_check_writes_the_tools_output_as_json(configured, library, capsys):
     assert written.pop("warnings") == []
     assert written == check(served(configured, library))
     assert written["passed"] is False and len(written["findings"]) == 1
+    assert written["notes"] == []
 
 
 def test_check_limits_the_findings_it_writes_to_the_paths_and_still_fails(configured, capsys):
@@ -1312,20 +1313,23 @@ def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatc
     assert capsys.readouterr().err == "weft: RuntimeError: an IRI \\x1b]0;title\\x07 here\n"
 
 
-PER_PACKAGE = (
-    "weft: requirement short-name collisions were checked within each library package only, "
+NOTE = (
+    "requirement short-name collisions were checked within each library package only, "
     "because the configuration could not be read: "
 )
+PER_PACKAGE = f"weft: {NOTE}"
 
 
 def test_the_notes_of_weft_escape_control_characters(configured, monkeypatch, capsys):
     cli.note_untracked(["a\x1b.sysml"])
     assert capsys.readouterr().err == "weft: a\\x1b.sysml is not tracked by git and was not read\n"
-    checked = {"passed": False, "findings": [], "untracked": []}
-    unread = FileNotFoundError(2, "No such file or directory", "c\x1b.toml")
-    monkeypatch.setattr(
-        "weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"], unread)
-    )
+    checked = {
+        "passed": False,
+        "findings": [],
+        "untracked": [],
+        "notes": [f"{NOTE}c\x1b.toml: No such file or directory"],
+    }
+    monkeypatch.setattr("weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"]))
     assert main(["check", "pump.sysml"]) == 1
     assert errors(capsys) == [
         f"{PER_PACKAGE}c\\x1b.toml: No such file or directory",
@@ -1550,6 +1554,7 @@ def test_check_runs_without_a_configuration_file_it_can_read(configured, capsys)
         "passed": True,
         "findings": [],
         "untracked": [],
+        "notes": [f"{NOTE}{configured / 'missing.toml'}: No such file or directory"],
         "warnings": [],
     }
     assert captured.err.startswith(PER_PACKAGE)
@@ -1568,10 +1573,15 @@ def test_check_says_collisions_were_checked_per_library_package_when_the_configu
     assert main(["check", "--sources", "*.sysml", "--profile"]) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == (
-        f"{PER_PACKAGE}{configured / 'weft.toml'}: project.base must be an absolute IRI ending "
-        "in '/' or '#', not 3\n"
+    reason = (
+        f"{configured / 'weft.toml'}: project.base must be an absolute IRI ending in '/' or '#', "
+        "not 3"
     )
+    assert captured.err == f"{PER_PACKAGE}{reason}\n"
+    assert main(["check", "--sources", "*.sysml", "--profile", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["notes"] == [f"{NOTE}{reason}"]
+    assert captured.err == f"{PER_PACKAGE}{reason}\n"
 
 
 @pytest.fixture
@@ -1604,10 +1614,15 @@ def test_a_recorded_ref_that_holds_no_model_is_skipped_and_named(modelless_main,
     assert captured.err.splitlines() == [skipped]
 
 
-@pytest.mark.parametrize("arguments", [["main"], ["feature", "--compare", "main"]])
-def test_a_named_ref_that_holds_no_model_fails_the_report(modelless_main, capsys, arguments):
+@pytest.mark.parametrize(
+    "arguments",
+    [["report", "main"], ["report", "feature", "--compare", "main"], ["docs", "main"]],
+)
+def test_a_named_ref_that_holds_no_model_fails_report_and_docs(modelless_main, capsys, arguments):
     project, main_commit = modelless_main
-    assert main(["report", *arguments]) == 1
+    if arguments[0] == "docs":
+        arguments = [*arguments, "--output", str(project.parent / "site")]
+    assert main(arguments) == 1
     assert errors(capsys) == [
         f"weft: refs/heads/main holds no model: no file at {main_commit} under {project} "
         "matches ['*.sysml']"
