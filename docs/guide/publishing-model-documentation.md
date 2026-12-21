@@ -44,9 +44,9 @@ A model with named elements outside every package also has `model/unpackaged`, w
 - the SysML v2 standard library, in the directory `weft library install` fills or the one `WEFT_SYSML_LIBRARY` names;
 - git, and the commit of every ref `weft.toml` records. A shallow clone that lacks the commit of a recorded tag is deepened with `git fetch --unshallow`.
 
-Neither `mdd-weft` nor the bindings is on PyPI. A build service that installs a project's dependencies by name from PyPI, as a Read the Docs build does, does not get them, so `weft docs` does not run in such a build today. No release exists yet, so the bindings are built from a checkout, which needs a Rust toolchain and maturin ([Installation](../installation.md)). A release will carry bindings wheels and the wheel of `mdd-weft` as assets, which a build installs by their URLs.
+Neither `mdd-weft` nor the bindings is on PyPI. A build service that installs a project's dependencies by name from PyPI, as a Read the Docs build does, does not get them. A release's assets hold the bindings wheels and the wheel of `mdd-weft`, which a build installs by their URLs ([Installing from a release](../installation.md#installing-from-a-release)); the Linux wheel installs where glibc is 2.28 or later. A build on a platform without a bindings wheel builds the bindings from a checkout, which needs a Rust toolchain and maturin.
 
-The route that works today is to generate the pages where the bindings are installed and to publish the generated Markdown:
+Another route is to generate the pages where the bindings are installed and to publish the generated Markdown:
 
 1. Run `weft docs` on a developer's machine, or in a CI job that installs the bindings as the `test` job of `.github/workflows/ci.yml` in zwelz3/weft does.
 2. Commit the output directory, or publish it from the CI job.
