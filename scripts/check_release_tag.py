@@ -1,4 +1,4 @@
-"""Check that a release tag names the version of the commit it is on.
+"""Check that a release tag is on the commit that puts its version on ``main``.
 
 Usage::
 
@@ -10,12 +10,13 @@ given. The check passes when all of these hold:
 - ``TAG`` is ``v`` followed by the ``__version__`` that ``src/weft/__init__.py`` holds at
   ``COMMIT``.
 - The first released heading of ``CHANGELOG.md`` at ``COMMIT``, ``## [x.y.z]``, is that version.
-- ``COMMIT`` is on the branch ``main`` of the remote ``origin``, which the script fetches.
+- That heading at the first parent of ``COMMIT`` is another version, or absent.
+- ``COMMIT`` is on the first-parent history of the branch ``main`` of the remote ``origin``,
+  which the script fetches. The commits of a merged branch are not on it.
 
 The script writes one line on standard error per condition that does not hold, as an error
-annotation in a GitHub Actions run, and exits with 1. It reads both files from the commit and
-not from the working tree. Requires git, and in a shallow checkout reports a commit whose
-history is absent as not on ``main``.
+annotation in a GitHub Actions run, and exits with 1. It reads the files from the commits and
+not from the working tree. Requires git and a checkout with full history.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+PACKAGE = "src/weft/__init__.py"
+CHANGELOG = "CHANGELOG.md"
 VERSION = re.compile(r'^__version__ = "(?P<version>[^"]+)"$', re.MULTILINE)
 RELEASED_HEADING = re.compile(r"^## \[(?P<version>\d[^\]]*)\]", re.MULTILINE)
 
@@ -48,27 +51,45 @@ def version_in(pattern: re.Pattern[str], commit: str, path: str) -> str | None:
     return found["version"] if found else None
 
 
+def resolved(revision: str) -> str:
+    """Return the hash of the commit ``revision`` names, exiting when the checkout lacks it."""
+    found = git("rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}", permitted=(0, 1))
+    if found.returncode:
+        sys.exit(f"{revision} names no commit in this checkout; the check needs full history")
+    return found.stdout.strip()
+
+
 def is_on_main(commit: str) -> bool:
-    """Return whether ``commit`` is the head of ``origin``'s ``main`` or an ancestor of it."""
+    """Return whether the hash ``commit`` is on the first-parent history of ``main``."""
     git("fetch", "--quiet", "origin", "main")
-    ancestry = git("merge-base", "--is-ancestor", commit, "FETCH_HEAD", permitted=(0, 1))
-    return ancestry.returncode == 0
+    return commit in git("rev-list", "--first-parent", "FETCH_HEAD").stdout.split()
 
 
 def problems(tag: str, commit: str) -> list[str]:
     """Return one message per condition of a release that ``tag`` on ``commit`` does not meet."""
+    commit = resolved(commit)
+    parent = resolved(f"{commit}^1")
+    version = version_in(VERSION, commit, PACKAGE)
+    if version is None:
+        return [f"no __version__ is found in {PACKAGE} at {commit}"]
     found = []
-    version = version_in(VERSION, commit, "src/weft/__init__.py")
-    released = version_in(RELEASED_HEADING, commit, "CHANGELOG.md")
+    released = version_in(RELEASED_HEADING, commit, CHANGELOG)
     if tag != f"v{version}":
         found.append(f"tag {tag} does not match __version__ {version}, whose tag is v{version}")
-    if released != version:
+    if released is None:
+        found.append(f"{CHANGELOG} has no released heading, and __version__ is {version}")
+    elif released != version:
         found.append(
-            f"the newest released heading of CHANGELOG.md is {released}, "
+            f"the newest released heading of {CHANGELOG} is {released}, "
             f"and __version__ is {version}"
         )
+    if version_in(RELEASED_HEADING, parent, CHANGELOG) == version:
+        found.append(
+            f"the commit {commit} does not release {version}, "
+            f"because {CHANGELOG} at its first parent already holds that release"
+        )
     if not is_on_main(commit):
-        found.append(f"the commit {commit} of tag {tag} is not on main")
+        found.append(f"the commit {commit} is not on the first-parent history of main")
     return found
 
 

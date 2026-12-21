@@ -15,6 +15,12 @@ if find_checkout() is None:
 pytestmark = needs_checkout
 
 
+def commit_all(directory, message):
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "--allow-empty", "-m", message)
+    return git(directory, "rev-parse", "HEAD")
+
+
 def commit_release(directory, version, heading):
     package = directory / "src" / "weft" / "__init__.py"
     package.parent.mkdir(parents=True, exist_ok=True)
@@ -23,9 +29,7 @@ def commit_release(directory, version, heading):
         f"# Changelog\n\n## [Unreleased]\n\n{heading}\n\nAdded §.\n\n## [0.0.1] - 2026-01-02\n",
         encoding="utf-8",
     )
-    git(directory, "add", ".")
-    git(directory, "commit", "-q", "-m", f"Release {version}")
-    return git(directory, "rev-parse", "HEAD")
+    return commit_all(directory, f"Release {version}")
 
 
 @pytest.fixture
@@ -61,6 +65,7 @@ def check(script, tmp_path, monkeypatch, capsys):
     clone = tmp_path / "clone"
     origin.mkdir()
     git(origin, "init", "-q", "-b", "main")
+    commit_release(origin, "0.0.1", "")
     commit_release(origin, "0.0.2", "## [0.0.2] - 2026-02-03")
     git(tmp_path, "clone", "-q", str(origin), str(clone))
     monkeypatch.setattr(script, "ROOT", clone)
@@ -89,8 +94,80 @@ def test_a_commit_that_is_not_on_main_is_refused(check):
     commit = commit_release(check.clone, "0.0.3", "## [0.0.3]")
     assert check("v0.0.3", commit) == (
         1,
-        [f"error: the commit {commit} of tag v0.0.3 is not on main"],
+        [f"error: the commit {commit} is not on the first-parent history of main"],
     )
+
+
+def test_the_merge_commit_of_a_release_branch_passes_and_the_head_of_the_branch_is_refused(check):
+    git(check.origin, "switch", "-q", "-c", "release")
+    head = commit_release(check.origin, "0.0.3", "## [0.0.3]")
+    git(check.origin, "switch", "-q", "main")
+    git(check.origin, "merge", "-q", "--no-ff", "-m", "Merge the release", "release")
+    git(check.clone, "pull", "-q", "--ff-only")
+    assert check("v0.0.3") == (0, [])
+    assert check("v0.0.3", head) == (
+        1,
+        [f"error: the commit {head} is not on the first-parent history of main"],
+    )
+
+
+def test_a_commit_after_the_release_is_refused(check):
+    later = commit_all(check.origin, "Fix")
+    git(check.clone, "pull", "-q", "--ff-only")
+    assert check("v0.0.2") == (
+        1,
+        [
+            f"error: the commit {later} does not release 0.0.2, "
+            "because CHANGELOG.md at its first parent already holds that release"
+        ],
+    )
+
+
+def test_a_release_that_is_reverted_and_made_again_passes(check):
+    git(check.origin, "revert", "--no-edit", "HEAD")
+    commit_all(check.origin, "Fix")
+    commit_release(check.origin, "0.0.2", "## [0.0.2] - 2026-02-04")
+    git(check.clone, "pull", "-q", "--ff-only")
+    assert check("v0.0.2") == (0, [])
+
+
+def test_a_first_release_whose_version_was_already_set_passes(check):
+    (check.origin / "CHANGELOG.md").write_text("## [Unreleased]\n", encoding="utf-8")
+    commit_all(check.origin, "No release")
+    (check.origin / "CHANGELOG.md").write_text("## [0.0.2]\n", encoding="utf-8")
+    commit_all(check.origin, "Release 0.0.2")
+    git(check.clone, "pull", "-q", "--ff-only")
+    assert check("v0.0.2") == (0, [])
+
+
+def test_a_package_without_a_version_is_refused_by_the_name_of_its_file(check):
+    (check.origin / "src/weft/__init__.py").write_text("", encoding="utf-8")
+    (check.origin / "CHANGELOG.md").write_text("## [Unreleased]\n", encoding="utf-8")
+    commit = commit_all(check.origin, "No version")
+    git(check.clone, "pull", "-q", "--ff-only")
+    assert check("vNone") == (
+        1,
+        [f"error: no __version__ is found in src/weft/__init__.py at {commit}"],
+    )
+
+
+def test_a_changelog_without_a_released_heading_is_refused(check):
+    (check.origin / "CHANGELOG.md").write_text("## [Unreleased]\n", encoding="utf-8")
+    commit_all(check.origin, "No release")
+    commit_all(check.origin, "Still no release")
+    git(check.clone, "pull", "-q", "--ff-only")
+    assert check("v0.0.2") == (
+        1,
+        ["error: CHANGELOG.md has no released heading, and __version__ is 0.0.2"],
+    )
+
+
+def test_a_checkout_without_the_first_parent_is_refused(check, script, tmp_path, monkeypatch):
+    shallow = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth", "1", check.origin.as_uri(), str(shallow))
+    monkeypatch.setattr(script, "ROOT", shallow)
+    with pytest.raises(SystemExit, match="needs full history"):
+        check("v0.0.2")
 
 
 def test_main_is_fetched_from_origin(check):
@@ -104,6 +181,7 @@ def test_main_is_fetched_from_origin(check):
     ("heading", "newest"), [("## [0.0.3] - 2026-02-03", "0.0.3"), ("", "0.0.1")]
 )
 def test_a_changelog_whose_newest_release_is_another_version_is_refused(check, heading, newest):
+    commit_release(check.origin, "0.0.4", "## [0.0.4]")
     commit_release(check.origin, "0.0.2", heading)
     git(check.clone, "pull", "-q", "--ff-only")
     assert check("v0.0.2") == (
@@ -124,10 +202,10 @@ def test_every_failed_condition_is_an_annotation_in_a_github_actions_run(check, 
     assert all(line.startswith("::error::") for line in errors)
 
 
-def test_a_commit_git_does_not_hold_exits_with_gits_message(check):
+def test_a_commit_the_checkout_does_not_hold_is_named(check):
     with pytest.raises(SystemExit) as exit_info:
         check("v0.0.2", "0" * 40)
-    assert "git show" in str(exit_info.value.code)
+    assert "0" * 40 in str(exit_info.value.code)
 
 
 def test_the_script_reads_the_version_and_heading_this_repository_writes(script):
