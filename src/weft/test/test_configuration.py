@@ -1,7 +1,9 @@
 """Reading a project's Weft configuration (decision 0009)."""
 
+import gc
 import shutil
 import subprocess
+import weakref
 
 import pytest
 
@@ -615,6 +617,24 @@ def test_a_key_kind_that_is_no_table_and_an_unknown_identifier_form_are_reported
         "weft.toml: key-kind.\"test\".identifier must be one of ['pytest-node-id'], "
         "not 'classname'",
     )
+
+
+def test_a_refused_configuration_keeps_no_frame_of_its_caller():
+    class Held:
+        pass
+
+    def refused():
+        held = Held()
+        with pytest.raises(ConfigurationError):
+            parse_configuration(("weft.toml", "[project]\nbase = 3\n"))
+        return weakref.ref(held)
+
+    gc.collect()
+    gc.disable()
+    try:
+        assert refused()() is None
+    finally:
+        gc.enable()
 
 
 def test_one_problem_is_the_whole_message():
