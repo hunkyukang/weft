@@ -49,6 +49,12 @@ and the source holons the model draws on (decision 0010)::
     path = "data/issues.csv"
     ref = "main"
 
+    [source.tickets-main]
+    adapter = "issues"
+    path = "data/tickets.csv"
+    ref = "main"
+    kind = "ticket"
+
     [source.results-ci-42]
     adapter = "test-results"
     path = "data/results.xml"
@@ -120,6 +126,7 @@ PATH_KEY = "path"
 REF_KEY = "ref"
 AT_KEY = "at"
 TESTED_COMMIT_KEY = "tested-commit"
+KIND_KEY = "kind"
 CLOSED_KEY = "closed"
 SOURCES_KEY = "sources"
 PROFILE_KEY = "profile"
@@ -135,6 +142,18 @@ PAIRED_ADAPTERS = (DICTIONARY_ADAPTER, TEST_INVENTORY_ADAPTER, ISSUES_ADAPTER)
 against the ref's normative graph, and the issue adapter, whose snapshot is read at
 the ref's commit."""
 ADAPTERS = (*PAIRED_ADAPTERS, TEST_RESULTS_ADAPTER)
+ISSUE_KIND = "issue"
+"""The key kind an issue snapshot's keys resolve under when its source states no ``kind``."""
+TEST_KIND = "test"
+"""The key kind a test is minted under."""
+COMMIT_KIND = "commit"
+"""The key kind a commit is minted under."""
+MINTED_KINDS: Mapping[str, tuple[str, ...]] = {
+    DICTIONARY_ADAPTER: ("command", "event", "telemetry"),
+    TEST_INVENTORY_ADAPTER: (TEST_KIND,),
+    TEST_RESULTS_ADAPTER: (TEST_KIND, COMMIT_KIND),
+}
+"""The key kinds each adapter other than ``issues`` mints its records under."""
 EXCLUDED_IRI_CHARACTERS = frozenset('<>"{}|\\^`')
 REF_NAME_EXCLUDED_CHARACTERS = frozenset("~^:?*[\\ \x7f") | {chr(code) for code in range(0x20)}
 REF_NAME_EXCLUDED_SEQUENCES = ("..", "@{", "//")
@@ -338,6 +357,13 @@ SCHEMA = (
                 "The commit the test run tested.",
                 required=f"for `{TEST_RESULTS_ADAPTER}`; refused for the other adapters",
             ),
+            Key(
+                KIND_KEY,
+                "name of a configured key kind",
+                "The key kind the keys of an issue snapshot resolve under.",
+                required=f"no; refused for adapters other than `{ISSUES_ADAPTER}`",
+                default=ISSUE_KIND,
+            ),
         ),
         entry="the source holon's name",
     ),
@@ -532,6 +558,9 @@ class ConfiguredSource:
     commit ``ref`` resolves to."""
     tested_commit: str | None = None
     """The full hash of the commit a test report's run tested; ``None`` for the other
+    adapters."""
+    kind: str | None = None
+    """The key kind an issue snapshot's keys resolve under; ``None`` for the other
     adapters."""
 
     def names(self, ref: RecordedRef) -> bool:
@@ -950,14 +979,16 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
 
     Raises:
         ConfigurationError: The name is empty; the entry is not a table, holds
-            a key other than ``adapter``, ``path``, ``ref``, ``at``, and
-            ``tested-commit``, or names an adapter outside :data:`ADAPTERS`; its
+            a key other than ``adapter``, ``path``, ``ref``, ``at``,
+            ``tested-commit``, and ``kind``, or names an adapter outside :data:`ADAPTERS`; its
             path is not one :func:`checked_path` accepts; a dictionary, test
             inventory, or issue snapshot names no ref, or a ref
             :func:`is_ref_reference` refuses;
             a test report names a ref, or has no ``at`` or ``tested-commit``;
-            another adapter has a ``tested-commit``; or an ``at`` or
-            ``tested-commit`` is not the full lowercase hash of a commit.
+            another adapter has a ``tested-commit``; an ``at`` or
+            ``tested-commit`` is not the full lowercase hash of a commit; or a
+            source whose adapter is not ``issues`` has a ``kind``, or an issue
+            snapshot's ``kind`` is not a string that matches ``KEY_KIND``.
     """
     prefix = f'{SOURCE_TABLE}."{name}"'
     if not name:
@@ -1000,8 +1031,21 @@ def configured_source(name: str, entry: Any, path: str) -> ConfiguredSource:
     if at is not None:
         with problems.collecting():
             checked_commit(at, source_setting(name, AT_KEY), path)
+    kind = entry.get(KIND_KEY)
+    if adapter == ISSUES_ADAPTER:
+        kind = ISSUE_KIND if kind is None else kind
+        if not isinstance(kind, str) or not KEY_KIND.fullmatch(kind):
+            problems.add(
+                f"{path}: {source_setting(name, KIND_KEY)} must name a key kind, which "
+                f"matches {KEY_KIND.pattern}, not {kind!r}"
+            )
+    elif kind is not None and adapter in ADAPTERS:
+        problems.add(
+            f"{path}: {source_setting(name, KIND_KEY)} is set for a {adapter}; only an "
+            f"{ISSUES_ADAPTER} source names the key kind of its keys"
+        )
     problems.check()
-    return ConfiguredSource(name, entry[ADAPTER_KEY], entry[PATH_KEY], ref, at, tested)
+    return ConfiguredSource(name, entry[ADAPTER_KEY], entry[PATH_KEY], ref, at, tested, kind)
 
 
 def configured_sources(document: Mapping[str, Any], path: str) -> list[ConfiguredSource]:
@@ -1154,6 +1198,56 @@ def merge_identifier_forms(forms: dict[str, str | None], kinds: Any, path: str) 
     problems.check()
 
 
+def checked_issue_kind(
+    source: ConfiguredSource,
+    sources: list[ConfiguredSource],
+    bases: Mapping[str, str],
+    forms: Mapping[str, str | None],
+    path: str,
+) -> None:
+    """Refuse an issue snapshot's key kind that its keys cannot resolve under as the
+    model's keys of that kind do, or under which another source mints its records.
+
+    Args:
+        source: A source holon; one whose ``kind`` is ``None`` or
+            :data:`ISSUE_KIND` is not checked.
+        sources: Every source holon of the configuration.
+        bases: The base of each key kind.
+        forms: The identifier form of each key kind, ``None`` for one without.
+        path: The name of the file that names ``source``.
+
+    Raises:
+        ConfigurationError: The kind has no base; its identifier form is
+            ``pytest-node-id``; or its base is the base
+            of a key kind of :data:`MINTED_KINDS` that another source's adapter
+            mints its records under.
+    """
+    kind = source.kind
+    if kind in (None, ISSUE_KIND):
+        return
+    setting = source_setting(source.name, KIND_KEY)
+    base = bases.get(kind)
+    if base is None:
+        raise ConfigurationError(
+            f"{path}: {setting} names the key kind {kind!r}, and "
+            f"{key_kind_setting(kind)} is not set"
+        )
+    if forms.get(kind) == PYTEST_NODE_ID:
+        raise ConfigurationError(
+            f"{path}: {setting} names the key kind {kind!r}, whose identifier is "
+            f"{PYTEST_NODE_ID}; an issue snapshot's keys resolve as written, and the model's "
+            "keys of that kind do not"
+        )
+    for other in sources:
+        for minted in MINTED_KINDS.get(other.adapter, ()):
+            if bases.get(minted) == base:
+                raise ConfigurationError(
+                    f"{path}: {setting} names the key kind {kind!r}, whose base {base} is the "
+                    f"base of the key kind {minted!r}, under which the {other.adapter} source "
+                    f"{other.name!r} mints its records"
+                )
+
+
 TABLES = frozenset(table.name for table in SCHEMA)
 PROJECT_FILE_TABLES = (*REF_TABLES, SOURCE_TABLE, INTENT_TABLE)
 
@@ -1182,8 +1276,10 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             ``[project]`` table, or records refs of which not
             exactly one is marked current; more than one document sets the
             project's base; two documents set different bases for one
-            library package or one key kind; or a key kind's ``identifier`` is
-            not one of :data:`IDENTIFIER_FORMS` or differs between two documents.
+            library package or one key kind; a key kind's ``identifier`` is
+            not one of :data:`IDENTIFIER_FORMS` or differs between two documents;
+            or an issue snapshot's ``kind`` names a key kind other than
+            :data:`ISSUE_KIND` that :func:`checked_issue_kind` refuses.
             The error holds every such problem of every document.
     """
     base: str | None = None
@@ -1195,6 +1291,7 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
     forms: dict[str, str | None] = {}
     refs: list[RecordedRef] = []
     sources: list[ConfiguredSource] = []
+    sourced_from: dict[str, str] = {}
     intents: list[ConfiguredIntent] = []
     project_seen = False
     problems = Problems()
@@ -1233,7 +1330,9 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             checked_current(file_refs, path)
             refs.extend(file_refs)
         with problems.collecting():
-            sources.extend(configured_sources(document, path))
+            file_sources = configured_sources(document, path)
+            sources.extend(file_sources)
+            sourced_from.update((source.name, path) for source in file_sources)
         with problems.collecting():
             intents.extend(configured_intents(document, path))
         with problems.collecting():
@@ -1250,6 +1349,9 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
         )
         if invalid:
             problems.add(f"{path}: key kinds {invalid} do not match {KEY_KIND.pattern}")
+    for source in sources:
+        with problems.collecting():
+            checked_issue_kind(source, sources, keys, forms, sourced_from[source.name])
     problems.check()
     return Configuration(
         base,

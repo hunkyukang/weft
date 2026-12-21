@@ -24,6 +24,7 @@ from weft.adapters import (
 from weft.configuration import (
     AT_KEY,
     DICTIONARY_ADAPTER,
+    ISSUE_KIND,
     ISSUES_ADAPTER,
     TEST_INVENTORY_ADAPTER,
     TEST_RESULTS_ADAPTER,
@@ -91,7 +92,7 @@ def read_source(
     if version is None:
         raise AdapterError(f"source {source.name!r} is a {source.adapter} paired with no ref")
     if source.adapter == ISSUES_ADAPTER:
-        snapshot = read_issues(document, version.configuration)
+        snapshot = read_issues(document, version.configuration, source.kind or ISSUE_KIND)
         return Source(
             source,
             snapshot.graph,

@@ -21,7 +21,13 @@ from typing import NamedTuple
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 
-from weft.configuration import Configuration, key_kind_setting
+from weft.configuration import (
+    COMMIT_KIND,
+    ISSUE_KIND,
+    TEST_KIND,
+    Configuration,
+    key_kind_setting,
+)
 from weft.normative import REQUIREMENT_METACLASSES, escape_name, resolve_key
 from weft.vocabulary import DICTIONARY, ISSUE, TEST, TOOLKIT_PROPERTY
 
@@ -49,17 +55,8 @@ INVENTORY_COLUMNS = ("test", "requirements")
 TAG_SEPARATOR = ";"
 DIGITS = re.compile(r"[0-9]+")
 
-TEST_KIND = "test"
-"""The key kind a test is minted under."""
-
-COMMIT_KIND = "commit"
-"""The key kind a commit is minted under."""
-
-ISSUE_KIND = "issue"
-"""The key kind an issue is minted under."""
-
 ISSUE_COLUMNS = (
-    "number",
+    "key",
     "state",
     "state_reason",
     "title",
@@ -68,6 +65,9 @@ ISSUE_COLUMNS = (
     "closed_at",
 )
 """The columns of an issue snapshot, in the order ``weft sync issues`` writes them."""
+
+NUMBER_COLUMN = "number"
+"""The older spelling of an issue snapshot's ``key`` column, whose keys are ASCII digits."""
 
 SYNCHRONIZED_AT = "# synchronized-at: "
 """What the first line of an issue snapshot holds before the synchronization time."""
@@ -478,12 +478,33 @@ def labels(cell: str) -> list[str]:
     return [name.strip() for name in names if name.strip()]
 
 
-def read_issues(path: Path | Document, configuration: Configuration) -> IssueSnapshot:
+def issue_key_column(table: Document) -> str:
+    """Return the column that holds an issue snapshot's keys: ``number`` when the
+    header names it, whatever other columns it names, and ``key`` otherwise.
+
+    Args:
+        table: The snapshot's CSV table, the lines after its two first lines.
+    """
+    try:
+        text = table.data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return ISSUE_COLUMNS[0]
+    header = {column.strip() for column in next(csv.reader(io.StringIO(text, newline="")), [])}
+    return NUMBER_COLUMN if NUMBER_COLUMN in header else ISSUE_COLUMNS[0]
+
+
+def read_issues(
+    path: Path | Document, configuration: Configuration, kind: str = ISSUE_KIND
+) -> IssueSnapshot:
     """Read an issue snapshot into the graph of its source holon.
 
     Each row is an issue or a pull request, minted as the target of the key
-    ``issue:{number}``, the number written without leading zeros, with its
-    state, title, and labels at the synchronization.
+    ``{kind}:{key}`` with its key, state, title, and labels at the
+    synchronization. A key is the ``key`` cell as :func:`rows` strips it, any
+    text but the empty one. A snapshot whose header names ``number`` names its
+    keys in ``number``, each ASCII digits, and an issue's key is that number
+    written without leading zeros; a ``key`` column it also names is not read.
+    An issue whose key is ASCII digits also carries the key as its number.
 
     Args:
         path: A snapshot as ``weft sync issues`` writes it, or its contents:
@@ -493,7 +514,9 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
             the columns of :data:`ISSUE_COLUMNS`, whose ``labels`` cell is
             read by :func:`labels`. A snapshot with no data row is one of an issue
             system that holds no issue.
-        configuration: The project's configuration, which gives the ``issue`` base.
+        configuration: The project's configuration, which gives the base of ``kind``.
+        kind: The key kind the snapshot's keys resolve under, the ``kind`` of
+            its ``[source.<name>]`` table.
 
     Returns:
         The graph, the synchronization time, and the issue system.
@@ -502,13 +525,12 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
         AdapterError: The snapshot is not UTF-8, has no first line that gives
             a time :func:`utc_time` reads, has no second line that names an
             issue system, names another issue system than the one whose
-            issues the configuration's ``issue`` base identifies, or lacks a
-            column or names one more than once; or a row has a number that is
-            not ASCII digits, a
-            state other than ``open`` and ``closed``, a ``pull_request`` other
-            than ``true`` and ``false``, a ``closed_at`` that is not such a
-            time, or the number of an earlier row.
-        weft.configuration.ConfigurationError: The ``issue`` kind has no configured base.
+            issues the base of ``kind`` identifies, or lacks a column or names
+            one more than once; or a row has an empty key, a number that is not ASCII
+            digits, a state other than ``open`` and ``closed``, a
+            ``pull_request`` other than ``true`` and ``false``, a
+            ``closed_at`` that is not such a time, or the key of an earlier row.
+        weft.configuration.ConfigurationError: ``kind`` has no configured base.
         OSError: The file cannot be read.
     """
     snapshot = document(path)
@@ -531,19 +553,25 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
             "of the issue system's issues, such as https://github.com/{owner}/{name}/issues/; "
             "weft sync issues writes the line"
         )
-    base = configuration.key_base(ISSUE_KIND)
+    base = configuration.key_base(kind)
     if synchronized_from != base:
         raise AdapterError(
             f"{snapshot.name}:2 holds the issues of {synchronized_from}, and "
-            f"{key_kind_setting(ISSUE_KIND)} is {base}; a snapshot is read only under the "
+            f"{key_kind_setting(kind)} is {base}; a snapshot is read only under the "
             "base of the issue system it was synchronized from"
         )
     graph = new_graph("iss")
-    for line, row in rows(Document(snapshot.name, table), ISSUE_COLUMNS, may_be_empty=True):
+    named = Document(snapshot.name, table)
+    column = issue_key_column(named)
+    for line, row in rows(named, (column, *ISSUE_COLUMNS[1:]), may_be_empty=True):
         where = f"{snapshot.name}:{line + 2}"
-        number, state, closed_at = row["number"], row["state"], row["closed_at"]
-        if not DIGITS.fullmatch(number):
-            raise AdapterError(f"{where} has the number {number!r}, which is not ASCII digits")
+        key, state, closed_at = row[column], row["state"], row["closed_at"]
+        if column == NUMBER_COLUMN:
+            if not DIGITS.fullmatch(key):
+                raise AdapterError(f"{where} has the number {key!r}, which is not ASCII digits")
+            key = str(int(key))
+        elif not key:
+            raise AdapterError(f"{where} has an empty key")
         if state not in ISSUE_STATES:
             raise AdapterError(f"{where} has the state {state!r}, not one of {list(ISSUE_STATES)}")
         if row["pull_request"] not in BOOLEANS:
@@ -553,10 +581,12 @@ def read_issues(path: Path | Document, configuration: Configuration) -> IssueSna
             )
         if closed_at and utc_time(closed_at) is None:
             raise AdapterError(f"{where} has the closed_at {closed_at!r}, which is not a UTC time")
-        record = resolve_key(f"{ISSUE_KIND}:{int(number)}", configuration, where)
+        record = resolve_key(f"{kind}:{key}", configuration, where)
         refuse_repeated(graph, record, where)
         graph.add((record, RDF.type, ISSUE.Issue))
-        graph.add((record, ISSUE.number, Literal(int(number))))
+        graph.add((record, ISSUE.key, Literal(key)))
+        if DIGITS.fullmatch(key):
+            graph.add((record, ISSUE.number, Literal(int(key))))
         graph.add((record, ISSUE.state, Literal(state)))
         graph.add((record, ISSUE.title, Literal(row["title"])))
         graph.add((record, ISSUE.isPullRequest, Literal(BOOLEANS[row["pull_request"]])))

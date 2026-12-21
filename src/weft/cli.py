@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 from weft import standard_library
 from weft.configuration import (
     CONFIGURATION_FILE,
+    ISSUE_KIND,
     ISSUES_ADAPTER,
     Configuration,
     ConfigurationError,
@@ -988,7 +989,9 @@ def run_sync(arguments: argparse.Namespace) -> str:
 
     The snapshot goes to the path, from the top level of the repository, of
     each ``[source.<name>]`` table of the project's configuration whose
-    adapter is ``issues`` and that names no ``at`` commit. The configuration
+    adapter is ``issues``, whose key kind is ``issue``, and that names no ``at``
+    commit. A snapshot of another key kind is written by the project's own
+    synchronization step, and the command leaves it as it is. The configuration
     and the root are found as for ``weft report``, and the configuration is
     combined with the profile's when ``--profile``, or else the ``[model]``
     table's ``profile`` key, states that the model uses it. A file that cannot
@@ -999,14 +1002,13 @@ def run_sync(arguments: argparse.Namespace) -> str:
             table names a path.
         weft.configuration.ConfigurationError: No configuration file is
             found, the configuration is invalid, sets no ``issue`` key-kind
-            base, or pairs two issue snapshots with one ref, which
-            ``weft.holons.configured_sources`` refuses.
+            base, or pairs two issue snapshots with one ref as
+            ``weft.holons.refuse_two_issue_snapshots`` refuses.
         weft.issues.SyncError: The ``issue`` key-kind base names no repository
             on github.com, or GitHub cannot be read.
         OSError: A configuration file cannot be read, or a snapshot cannot be written.
     """
     from weft import issues
-    from weft.adapters import ISSUE_KIND
     from weft.holons import refuse_two_issue_snapshots
 
     located = locate(arguments)
@@ -1020,16 +1022,16 @@ def run_sync(arguments: argparse.Namespace) -> str:
         {
             source.path
             for source in configuration.sources
-            if source.adapter == ISSUES_ADAPTER and source.at is None
+            if source.adapter == ISSUES_ADAPTER and source.kind == ISSUE_KIND and source.at is None
         }
     )
     if not paths:
         raise CommandError(
             f"{file} names no snapshot to write: no [source.<name>] table "
-            f'has adapter = "{ISSUES_ADAPTER}" and no "at"'
+            f'has adapter = "{ISSUES_ADAPTER}", the key kind "{ISSUE_KIND}", and no "at"'
         )
     refuse_two_issue_snapshots(
-        (source, ref)
+        (source, ref, configuration)
         for source in configuration.sources
         if (ref := configuration.recorded_ref(source)) is not None
     )

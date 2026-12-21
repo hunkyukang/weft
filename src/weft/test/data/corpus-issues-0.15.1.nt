@@ -1,0 +1,32 @@
+<https://github.com/zwelz3/weft/issues/13> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.org/weft/issue-vocab#Issue> .
+<https://github.com/zwelz3/weft/issues/13> <https://example.org/weft/issue-vocab#closedAt> "2026-12-05T13:27:48+00:00"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+<https://github.com/zwelz3/weft/issues/13> <https://example.org/weft/issue-vocab#isPullRequest> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<https://github.com/zwelz3/weft/issues/13> <https://example.org/weft/issue-vocab#label> "blocked" .
+<https://github.com/zwelz3/weft/issues/13> <https://example.org/weft/issue-vocab#number> "13"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<https://github.com/zwelz3/weft/issues/13> <https://example.org/weft/issue-vocab#state> "closed" .
+<https://github.com/zwelz3/weft/issues/13> <https://example.org/weft/issue-vocab#stateReason> "completed" .
+<https://github.com/zwelz3/weft/issues/13> <https://example.org/weft/issue-vocab#title> "Spike: Kotar round trip for graphical edits (OQ11)" .
+<https://github.com/zwelz3/weft/issues/151> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.org/weft/issue-vocab#Issue> .
+<https://github.com/zwelz3/weft/issues/151> <https://example.org/weft/issue-vocab#closedAt> "2026-12-12T14:07:47+00:00"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+<https://github.com/zwelz3/weft/issues/151> <https://example.org/weft/issue-vocab#isPullRequest> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<https://github.com/zwelz3/weft/issues/151> <https://example.org/weft/issue-vocab#number> "151"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<https://github.com/zwelz3/weft/issues/151> <https://example.org/weft/issue-vocab#state> "closed" .
+<https://github.com/zwelz3/weft/issues/151> <https://example.org/weft/issue-vocab#title> "Drop the spent holonic clause from rule 12" .
+<https://github.com/zwelz3/weft/issues/15> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.org/weft/issue-vocab#Issue> .
+<https://github.com/zwelz3/weft/issues/15> <https://example.org/weft/issue-vocab#isPullRequest> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<https://github.com/zwelz3/weft/issues/15> <https://example.org/weft/issue-vocab#label> "release-1.0" .
+<https://github.com/zwelz3/weft/issues/15> <https://example.org/weft/issue-vocab#number> "15"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<https://github.com/zwelz3/weft/issues/15> <https://example.org/weft/issue-vocab#state> "open" .
+<https://github.com/zwelz3/weft/issues/15> <https://example.org/weft/issue-vocab#title> "Choose the domain for Weft's own vocabulary" .
+<https://github.com/zwelz3/weft/issues/21> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.org/weft/issue-vocab#Issue> .
+<https://github.com/zwelz3/weft/issues/21> <https://example.org/weft/issue-vocab#closedAt> "2026-12-05T13:55:14+00:00"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+<https://github.com/zwelz3/weft/issues/21> <https://example.org/weft/issue-vocab#isPullRequest> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<https://github.com/zwelz3/weft/issues/21> <https://example.org/weft/issue-vocab#number> "21"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<https://github.com/zwelz3/weft/issues/21> <https://example.org/weft/issue-vocab#state> "closed" .
+<https://github.com/zwelz3/weft/issues/21> <https://example.org/weft/issue-vocab#stateReason> "completed" .
+<https://github.com/zwelz3/weft/issues/21> <https://example.org/weft/issue-vocab#title> "Write the Weft profile package and alignment file" .
+<https://github.com/zwelz3/weft/issues/32> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.org/weft/issue-vocab#Issue> .
+<https://github.com/zwelz3/weft/issues/32> <https://example.org/weft/issue-vocab#isPullRequest> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<https://github.com/zwelz3/weft/issues/32> <https://example.org/weft/issue-vocab#number> "32"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<https://github.com/zwelz3/weft/issues/32> <https://example.org/weft/issue-vocab#state> "open" .
+<https://github.com/zwelz3/weft/issues/32> <https://example.org/weft/issue-vocab#title> "Project status" .

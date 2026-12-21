@@ -33,6 +33,7 @@ package PlantRequirements {
 		doc /* The motor shall have a mass of no more than 25 kg. */
 		attribute :>> limit = 25 [kg];
 		@VerificationMethod { kind = VerificationMethodKind::analyze; }
+		@TraceLinks { trackedBy = "ticket:PROJ-7"; }
 		@Implementation { status = ImplementationKind::implemented; }
 	}
 

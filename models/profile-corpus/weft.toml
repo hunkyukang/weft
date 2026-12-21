@@ -19,6 +19,9 @@ identifier = "pytest-node-id"
 [key-kind.decision]
 base = "https://example.org/weft/decision/"
 
+[key-kind.ticket]
+base = "https://example.org/weft/profile-corpus/ticket/"
+
 [branch.main]
 current = true
 
@@ -26,6 +29,12 @@ current = true
 adapter = "issues"
 path = "models/profile-corpus/issues.csv"
 ref = "main"
+
+[source.tickets-main]
+adapter = "issues"
+path = "models/profile-corpus/tickets.csv"
+ref = "main"
+kind = "ticket"
 
 [source.test-inventory-main]
 adapter = "test-inventory"

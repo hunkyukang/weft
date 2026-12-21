@@ -17,11 +17,20 @@ iss:Issue
     rdfs:comment "An issue or a pull request of an issue system, identified by the IRI its issue key resolves to." ;
     vs:term_status "draft" .
 
+iss:key
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy iss: ;
+    rdfs:label "key" ;
+    rdfs:comment "The identifier of the issue's key in its issue system, such as \"42\" or \"PROJ-123\", which the issue's IRI escapes." ;
+    rdfs:domain iss:Issue ;
+    rdfs:range xsd:string ;
+    vs:term_status "draft" .
+
 iss:number
     a owl:DatatypeProperty ;
     rdfs:isDefinedBy iss: ;
     rdfs:label "number" ;
-    rdfs:comment "The issue's number in its issue system, the identifier of its issue key." ;
+    rdfs:comment "The issue's number in its issue system, the identifier of its issue key read as an integer; absent when the identifier is not ASCII digits." ;
     rdfs:domain iss:Issue ;
     rdfs:range xsd:integer ;
     vs:term_status "draft" .

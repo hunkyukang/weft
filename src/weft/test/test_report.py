@@ -1348,7 +1348,16 @@ def test_an_issue_snapshot_is_minted_with_the_bases_of_its_refs_configuration(
     assert f"{ISSUE}1 (trackedBy, open)" in capsys.readouterr().out
 
 
-def test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref(library, tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("kind", "table"),
+    [
+        ("issue", 'kind = "issue"\n'),
+        ("gh", f'kind = "gh"\n\n[key-kind.gh]\nbase = "{ISSUE}"\n'),
+    ],
+)
+def test_weft_report_refuses_two_issue_snapshots_of_one_base_paired_with_one_ref(
+    library, tmp_path, capsys, kind, table
+):
     directory = gap_repository(tmp_path)
     older = (GAPS / "issues.csv").read_text(encoding="utf-8")
     older = older.replace(SYNCHRONIZED_AT, "2026-12-01T00:00:00Z")
@@ -1360,7 +1369,7 @@ def test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref(library, tm
         configuration.write(
             '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
             '\n[source.issues-older]\nadapter = "issues"\npath = "older.csv"\n'
-            'ref = "refs/heads/main"\n'
+            f'ref = "refs/heads/main"\n{table}'
         )
     git(directory, "add", ".")
     git(directory, "commit", "-q", "-m", "Pair two issue snapshots with main")
@@ -1369,9 +1378,66 @@ def test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref(library, tm
     assert captured.out == ""
     assert captured.err == (
         "weft: the sources 'issues-main' and 'issues-older' are issue snapshots paired with "
-        "refs/heads/main; a ref pairs with one issue snapshot, so that a report shows one "
-        "state of an issue\n"
+        f"refs/heads/main whose key kinds 'issue' and {kind!r} resolve to one base, {ISSUE}; "
+        "a ref pairs with one issue snapshot of each base, so that a report shows one state "
+        "of an issue\n"
     )
+    committed = (directory / CONFIGURATION_FILE).read_text(encoding="utf-8")
+    uncommitted = committed.replace(
+        f'[key-kind.gh]\nbase = "{ISSUE}"', f'[key-kind.gh]\nbase = "{ISSUE}gh/"'
+    )
+    (directory / CONFIGURATION_FILE).write_text(uncommitted, encoding="utf-8")
+    assert main(report_arguments(directory, library)) == 1
+    assert "resolve to one base" in capsys.readouterr().err
+
+
+TICKET = "https://example.org/weft/gap-fixture/ticket/"
+TICKETS = f"""# synchronized-at: 2026-12-20T09:00:00Z
+# synchronized-from: {TICKET}
+key,state,state_reason,title,labels,pull_request,closed_at
+PROJ-3,closed,done,,,false,2026-12-19T16:00:00Z
+"""
+
+
+def test_weft_report_reads_issue_snapshots_of_two_key_kinds_paired_with_one_ref(
+    library, tmp_path, capsys
+):
+    directory = gap_repository(tmp_path)
+    model = directory / "gaps.sysml"
+    text = model.read_text(encoding="utf-8")
+    for number in (3, 8):
+        text = text.replace(
+            f'trackedBy = "issue:{number}";', f'trackedBy = "ticket:PROJ-{number}";'
+        )
+    model.write_text(text, encoding="utf-8")
+    (directory / "tickets.csv").write_text(TICKETS, encoding="utf-8", newline="")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            f'\n[key-kind.ticket]\nbase = "{TICKET}"\n'
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+            '\n[source.tickets-main]\nadapter = "issues"\npath = "tickets.csv"\nref = "main"\n'
+            'kind = "ticket"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Track two requirements in a second issue system")
+    assert main(report_arguments(directory, library)) == 0
+    output = capsys.readouterr().out
+    lines = output.splitlines()
+    assert lines[2].endswith("Source holons: issues-main, tickets-main.")
+    assert lines[3:5] == [
+        f"Issue state as synchronized at {SYNCHRONIZED_AT} (source holon issues-main).",
+        "Issue state as synchronized at 2026-12-20T09:00:00Z (source holon tickets-main).",
+    ]
+    assert f"| [ticket:PROJ-3](<{TICKET}PROJ-3>) (trackedBy, closed: done) |" in matrix_line(
+        output, "GAP-3"
+    )
+    assert "(trackedBy, not synchronized)" in matrix_line(output, "GAP-8")
+    expected = {
+        "unsynchronized-issue": "GAP-8 tracked by ticket:PROJ-8",
+        "closed-issues": "GAP-3",
+    }
+    for kind in ISSUE_GAP_KINDS:
+        assert f"| {kind.title} | 1 | {expected[kind.name]} |" in lines
 
 
 def test_weft_report_fails_on_a_source_file_it_cannot_read(library, tmp_path, capsys):
