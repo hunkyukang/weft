@@ -1,8 +1,9 @@
 # 0010. The model holon describes a model and the paths to the data its processes need
 
 - Status: accepted
-- Date: 2026-11-27, revised and accepted 2026-11-30, revised and accepted 2026-12-03 for holonic `4550710`, revised and accepted 2026-12-05 for holonic `e2ca387` and again for holonic `48e4778`, revised and accepted 2026-12-06 for holonic `d82da73`, amended 2026-12-06 with what [zwelz3/weft#101](https://github.com/zwelz3/weft/pull/101) builds, revised and accepted 2026-12-07 for holonic `4bb7e46`, amended 2026-12-08 by decision 0016 and with the maintainer's direction of 2026-12-07 (W2 and W3) as [zwelz3/weft#112](https://github.com/zwelz3/weft/issues/112) and [zwelz3/weft#113](https://github.com/zwelz3/weft/issues/113) state it, amended 2026-12-08 with the first part of what [zwelz3/weft#40](https://github.com/zwelz3/weft/issues/40) builds, revised 2026-12-11 for the holonic 0.9.0 release
+- Date: 2026-11-27, revised and accepted 2026-11-30, revised and accepted 2026-12-03 for holonic `4550710`, revised and accepted 2026-12-05 for holonic `e2ca387` and again for holonic `48e4778`, revised and accepted 2026-12-06 for holonic `d82da73`, amended 2026-12-06 with what [zwelz3/weft#101](https://github.com/zwelz3/weft/pull/101) builds, revised and accepted 2026-12-07 for holonic `4bb7e46`, amended 2026-12-08 by decision 0016 and with the maintainer's direction of 2026-12-07 (W2 and W3) as [zwelz3/weft#112](https://github.com/zwelz3/weft/issues/112) and [zwelz3/weft#113](https://github.com/zwelz3/weft/issues/113) state it, amended 2026-12-08 with the first part of what [zwelz3/weft#40](https://github.com/zwelz3/weft/issues/40) builds, revised 2026-12-11 for the holonic 0.9.0 release, amended 2026-12-21 for [zwelz3/weft#218](https://github.com/zwelz3/weft/issues/218) on the maintainer's ruling
 - Amended by: [0016](0016-report-projection-graph.md), which adds the report graph to each version holon's projection layer
+- Amends: [0017](0017-mcp-service.md), whose `list_intents` and `run_intent` outputs state whether an intent is shipped or the project's (Amendment of decision 0017)
 
 ## Context
 
@@ -105,6 +106,34 @@ A run of an intent proceeds in four steps.
 
 The working holon is created for one run and removed after it. A run registers no portal and writes to no source holon's boundary, so concurrent runs against one store do not see each other's state, and removing the working holon leaves the templates (behaviors 14 and 15). The working holon receives one traversal per input and is never refreshed, so the additive traversal and the rollback behaviors (2, 3, 6, 9) do not arise. The shape graph is copied rather than registered by IRI because no other holon registers the intent's shape graph, and `remove_holon` deletes a layer graph that only the removed holon registers (behavior 8).
 
+#### Project intents
+
+A project can define intents of its own, and each is an extension of Weft for the project's own validation, not a part of Weft. Weft reads, checks, offers, lists, and runs a project intent. Weft does not ship, version, or test a project intent's content. The maintainer accepted this amendment on 2026-12-21 on that condition ([zwelz3/weft#218](https://github.com/zwelz3/weft/issues/218)).
+
+A project intent has the definition format of an intent Weft ships: a directory named after the intent that holds `intent.toml` and `shape.ttl`, and a directory `queries` beside it that holds the project's queries. The `intents` key of the `[project]` table names the directory that holds the project's intent directories, as a path relative to the top level of the repository. The key is read from the working tree's configuration only, as the `[intent.<name>]` tables are. The tables name the intents the model offers, shipped and project intents alike. The `closed` key closes a project intent's input as it closes a shipped intent's (Guidance, not enforcement). A name that a shipped intent and a project intent share is refused when the intents are read, and no setting overrides the refusal, because the capability and the templates of an intent are minted from its name alone. A project intent's directory is not named `queries`.
+
+Weft reads a project intent from the working tree, from the files git tracks, on each call that reads the intents. A run on any recorded ref uses that one definition, as a run of a shipped intent uses the installed package's definition on every ref. The model holon offers one capability per intent, whose `cga:producesOutput` is one shape graph, and the intent's templates for every ref carry the same query, so a definition read at each ref's commit would give one shape graph IRI several contents. A run of a project intent on an earlier ref, a baseline included, therefore applies the definition the working tree holds. The run's provenance record names the commit `HEAD` resolves to and whether a file of the definition differs from that commit, as a version holon's context names the working tree's `weft.toml` (References to versions). `list_intents` and `run_intent` read the definition from the same files, so a listing and a run in one state of the working tree agree.
+
+A project intent's shape graph is `{project base}intent/{name}`, and its shapes are minted under `{project base}intent/{name}/`, with `{name}` escaped as every name in an IRI is. The project writes these IRIs in its `shape.ttl`, and Weft refuses a shape graph or a shape outside them. A project intent therefore mints nothing under Weft's namespace or another project's (AGENTS.md rule 4). Its shapes are minted under `/` and not under the `#` that a shipped intent's shapes use, because a project's base can end in `#` and an IRI holds at most one `#`.
+
+A project intent's `intent.toml` names each query in one of two forms. A string names a file of the project's `queries` directory. A table `{ shipped = "<file>" }` names a file of the queries Weft ships, so a project intent reuses a shipped query without copying it (R7.4). The two forms differ in their TOML type, so a file of the project's with the name of a shipped query never stands in for the shipped query, and a shipped query never stands in for the project's file. A change to a shipped query increments the graph contract's minor version (decision [0020](0020-contract-version-states-compatibility.md)), so a project intent that names one learns of the change from the contract's version.
+
+A project intent names its source-holon inputs by adapter, as a shipped intent does. It reads the source holons that the adapters Weft ships write, under the pairing rules of References to other sources, and a project defines no adapter of its own.
+
+Weft checks a project intent when it reads it, with every check it applies to an intent it ships: the keys of `intent.toml`, the rules for query files, and the walk from the focus shape (Built and deferred). It also refuses a project intent in which a property shape at Violation severity names, as a predicate of its path or as an `sh:hasValue` IRI, a term that no CONSTRUCT template of the intent's queries states. The test suite applies that check to the shipped intents (Consequences). A project's own test suite does not hold it, so the reader applies it to a project intent. The check is a necessary condition only, as Built and deferred states and [zwelz3/weft#139](https://github.com/zwelz3/weft/issues/139) addresses. A project intent that passes these checks and does not collect what its process needs has a defect in the project's definition, and the defect is the project's.
+
+A project intent stays outside the core of Weft:
+
+- No core command depends on a project intent. `check` and `validate` build no model holon and read no intent. `report` and `docs` build the model holon without the project's intents, because their output reads no capability and no template. A malformed project intent therefore fails only `list_intents`, `run_intent`, and the testing call below.
+- No intent Weft ships depends on a project intent. A run of a shipped intent reads no project intent, and a project intent can neither replace a shipped intent nor change the shipped intent's shape or queries.
+- `list_intents` and `run_intent` state, for each intent, whether Weft ships it or the project defines it (Amendment of decision 0017).
+- The package holds no project intent. A change to a project intent's shape or queries changes no term of the graph contract and does not increment the contract's version.
+- Weft's test suite runs the project intent of `models/profile-corpus/`, which exercises the reader, the checks, and the runner on a project intent (AGENTS.md rule 8). It runs no project intent of another repository.
+
+A project tests its intents in its own CI with a testing call. A public Python function and a command each run one intent on a recorded ref and a focus element of a project, such as a fixture project the repository keeps, without the MCP service. Each returns what `run_intent` returns: the findings, the content, the denial, and the provenance. The command ends with status 1 when the run is denied or its report has a Violation, as `weft validate` ends when its report has one. The testing call reads recorded refs only, as `run_intent` does (R9.3), so a fixture's model is read at the commit its recorded ref resolves to.
+
+The namespaces a project intent's shapes and queries name are those of Weft's vocabulary, which are drafts under `https://example.org/weft/` until [zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15) chooses their domain (R3.2). The maintainer's ruling of 2026-12-21 does not decide that domain. Deciding it changes every IRI a project intent names under those namespaces and increments the graph contract's minor version (decision 0020). A project that defines intents pins the Weft release it installs, whose graph contract states its version, and reads the contract's "Changes from" entries before it installs a release that increments the contract's minor version.
+
 ### Guidance, not enforcement
 
 At tier 0, portals and intents direct a consumer and do not control it; nothing prevents a reader of the checkout from opening a source directly. `cga:SealedPortal` and `cga:isTraversable` are declarations. holonic's `find_path` skips a portal that either declaration closes and `traverse` refuses it (behaviors 12 and 13, and behavior 18 for a subclass whose chain the registry or holonic's ontology graph states), and `traverse_template` refuses a template marked `cga:isTraversable false` (behavior 17).
@@ -114,6 +143,14 @@ Weft writes each declaration in a form that holonic honors in the declaring grap
 The project configuration can close a source-holon input of an intent, and no other input. The version holon of the selected ref holds the model at that ref, and an intent that cannot read it is an intent the model does not offer. An input that the configuration marks closed is suspended, not withheld. The model holon's boundary still offers the input's template, marked `cga:isTraversable false`, and the template keeps serving the intent's capability. Weft does not type a template `cga:SealedPortal` or a subclass of it: `cga:PortalTemplateShape` reports the first as a Violation, and reports the second as one only when the validated graph states the `rdfs:subClassOf` chain (behavior 17), so `cga:isTraversable false` is the only suspension Weft writes. A run of the intent reaches the template, `traverse_template` raises `SealedPortalError` naming it, and Weft's intent runner turns the error into a denial report that names the template and the input it serves. A withheld template would leave the run to fail validation with a missing property and no statement that the configuration closed the input.
 
 Enforcement by a service that mediates access is a tier 1 question, and [docs/plans/intent-enforcement-spike.md](../plans/intent-enforcement-spike.md) states the research spike that precedes any decision on it.
+
+### Amendment of decision 0017
+
+Decision 0017 fixes the outputs of `list_intents` and `run_intent` (its choices 27 to 32). This record changes what `list_intents` reads and adds one field to each output:
+
+- `list_intents` reads each `[intent.<name>]` table as the intent Weft ships under that name or the project intent of that name. Each entry of its `intents` gains `"origin": "shipped" | "project"`. Its errors gain a project intent that is malformed, absent, or not tracked by git, and a name that a shipped intent and a project intent share.
+- The output of `run_intent` gains `"origin": "shipped" | "project"`, the origin of the intent the run ran. Its errors gain the errors of `list_intents` for the intent the call names.
+- `run_intent` of a shipped intent reads no project intent.
 
 ## Consequences
 
@@ -137,6 +174,12 @@ holonic required four enhancements, each a holonic issue, and the holonic releas
 - a capability input stated as a portal template whose target is bound per run, so a run registers no portals on the source holons' boundaries ([#60](https://github.com/zwelz3/holonic/issues/60)).
 
 The IRIs of the model holon, the version holons, the portals the model holon owns, the portal templates, the capabilities, and the intent shape graphs join the graph contract ([docs/graph-contract.md](../graph-contract.md)), so a change to how they are minted is a data migration (AGENTS.md rule 3); the graph contract states the patterns, and the Weft terms among them wait on [zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15). Working holons exist for one run, so their IRIs stay outside the graph contract and thread links do not point at them. Provenance activities and their associations carry IRIs that holonic mints under `urn:prov:traversal:` and `urn:prov:association:`, namespaces Weft does not control, so they stay outside the graph contract too (rule 4).
+
+Project intents add to the graph contract, when they are built, the pattern of a project intent's shape graph and shapes, the `intents` key of the `[project]` table, and the terms with which a run's provenance names the commit `HEAD` resolves to and whether the definition differs from it. Each is additive (decision 0020): a configuration without the key is read as before, and no IRI or triple of a project without project intents changes. The build therefore increments the contract's patch version. A project intent's shapes and queries stay outside the contract, as Project intents states.
+
+A Weft that predates the `intents` key refuses a `weft.toml` that holds it, as a Weft that predates the `[model]` table refuses one that holds that table (decision [0021](0021-project-settings.md)). A project that defines intents therefore needs a Weft that implements this amendment for every command, `check` included.
+
+The reader checks that every term a project intent requires at Violation severity is constructed by one of its queries. Whether a project intent collects what its process needs is the project's test, made with the testing call, as R7.5 makes that test of each intent Weft ships.
 
 The statements that name the current ref, label a portal with its ref, and record a ref's resolved commit need terms in Weft's own vocabulary, whose domain waits on [zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15).
 
@@ -180,7 +223,7 @@ The following parts are not built:
 - The model's source patterns, which select its `.sysml` files, stay arguments of `derive_versions`, as [zwelz3/weft#101](https://github.com/zwelz3/weft/pull/101) left them for the command-line work of R10.
 - The model holon's boundary holds no shapes for its description.
 - The model holon has no projection layer and no context layer. Version membership is holonic's `cga:memberOf` in the registry, each version holon's context holds its ref and commit, and no derivation provenance is written.
-- A project defines no intent of its own; the intents are those Weft ships (OQ17).
+- Project intents (Project intents; R7.9 to R7.12 of [docs/SPEC.md](../SPEC.md)) are not built. Until they are, the `[intent.<name>]` tables name only intents Weft ships. How an intent is authored other than as SHACL written directly stays open (OQ17), and so does the domain of the vocabulary a project intent's shapes and queries name ([zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15)).
 
 ## Open points
 
@@ -229,3 +272,19 @@ Minting a source holon under the version holon it pairs with, `{version holon}/s
 Deriving a ref whose commit has no `weft.toml` with the configuration of the nearest ancestor that has one. Not chosen because the direction of 2026-12-07 falls back to the working tree, and an ancestor's configuration can name bases the ref's sources never used.
 
 Registering the intent's shape graph on the model holon instead of copying it. Rejected because every intent's shape would then join the model holon's validation, and a shape that targets a class the model holon's description uses, or names a node with `sh:targetNode`, would report on the model holon.
+
+Project intents published as an installable package that Weft reads. It keeps one reader path, the one for packaged intents. Rejected because the definition is then not read from the project's git, which departs from AGENTS.md rule 1 for the project's own data.
+
+No project intents until OQ17 settles how intents are authored. Rejected because SHACL written directly is available now, the intents an adopter needs use its own library's vocabulary and cannot ship in Weft, and the adopter is blocked until a project can define them.
+
+Reading a project intent at each recorded ref's commit, as the ref's policy shapes are read. Rejected because the model holon offers one capability per intent with one shape graph, whose IRI would then denote different contents on different refs, and because `list_intents` reads no ref.
+
+Reading a project intent at the commit the current ref resolves to. It reads only committed files. Not chosen because a change to an intent is then run only after it reaches the current ref, `list_intents` would read the definition from another place than the `[intent.<name>]` tables it lists, and the testing call could not run a definition a pull request changes.
+
+A project intent that replaces the shipped intent of the same name. Rejected because a project could then change what a shipped intent's name means while the listing and the capability still name it, and a shipped intent would depend on a project's files.
+
+Naming a shipped query with a prefix in a string, such as `weft:requirement.rq`. Rejected because a file name can hold any such prefix, so the string would be ambiguous with a file of the project's.
+
+Core commands that build the model holon with the project's intents. Not chosen because a defect in a project intent would then stop `report` and `docs`, whose output reads no capability and no template.
+
+A project intent's shapes minted under `{project base}intent/{name}#`, as a shipped intent's are under its graph's `#`. Rejected because a project base ending in `#` would give an IRI with two `#`.
