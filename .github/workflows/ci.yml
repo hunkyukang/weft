@@ -24,6 +24,21 @@ env:
   BINDINGS_MANYLINUX: "2_28"
 
 jobs:
+  release-tag:
+    # Reports a wrong tag at the start of its run. It is skipped in other runs,
+    # and GitHub skips the jobs that need a skipped job, so no job needs it. The
+    # other jobs of a wrong tag's run go on until the run is cancelled.
+    name: Release tag
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag against the package version, the changelog, and main
+        run: python3 scripts/check_release_tag.py "${GITHUB_REF_NAME}" "${GITHUB_SHA}"
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
