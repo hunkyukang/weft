@@ -362,6 +362,15 @@ tested-commit = "{"b" * 40}"
 adapter = "issues"
 path = "data/issues.csv"
 ref = "main"
+
+[source.tickets-main]
+adapter = "issues"
+path = "data/tickets.csv"
+ref = "main"
+kind = "ticket"
+
+[key-kind.ticket]
+base = "https://example.org/p/ticket/"
 """
 
 
@@ -372,14 +381,32 @@ def test_a_project_names_its_source_holons_and_its_policy_shapes(tmp_path):
         ConfiguredSource(
             "dictionary-main", "dictionary", "data/dictionary.csv", "refs/heads/main", HASH
         ),
-        ConfiguredSource("issues-main", "issues", "data/issues.csv", "main"),
+        ConfiguredSource("issues-main", "issues", "data/issues.csv", "main", kind="issue"),
         ConfiguredSource("results", "test-results", "data/results.xml", None, HASH, "b" * 40),
         ConfiguredSource("tests-v1", "test-inventory", "data/tests.csv", "v1"),
+        ConfiguredSource("tickets-main", "issues", "data/tickets.csv", "main", kind="ticket"),
     )
     main = RecordedRef("branch", "main", current=True)
     assert configuration.sources[0].names(main)
     assert not configuration.sources[3].names(main)
+    assert configuration.sources[4].names(main)
     assert read_configuration(write(tmp_path / "plain.toml", PROJECT)).sources == ()
+
+
+def source(**keys):
+    return PROJECT + "[source.s]\n" + "".join(f'{key} = "{value}"\n' for key, value in keys.items())
+
+
+def test_an_issue_snapshots_key_kind_may_take_its_base_from_another_file():
+    tickets = 'kind = "ticket"\n'
+    project = source(adapter="issues", path="i.csv", ref="main") + tickets
+    library = '[key-kind.ticket]\nbase = "https://example.org/p/ticket/"\n'
+    configuration = parse_configuration(("weft.toml", project), ("library.toml", library))
+    assert [source.kind for source in configuration.sources] == ["ticket"]
+    unconfigured = parse_configuration(
+        ("weft.toml", source(adapter="issues", path="i.csv", ref="main"))
+    )
+    assert [source.kind for source in unconfigured.sources] == ["issue"]
 
 
 INTENTS = f"""{SOURCES}
@@ -442,10 +469,6 @@ def test_a_document_read_from_git_is_named_in_its_errors():
     assert parse_configuration(("x", SOURCES)).project_base() == "https://example.org/p/"
 
 
-def source(**keys):
-    return PROJECT + "[source.s]\n" + "".join(f'{key} = "{value}"\n' for key, value in keys.items())
-
-
 INVENTORY = {"adapter": "test-inventory", "path": "data/tests.csv", "ref": "main"}
 RESULTS = {"adapter": "test-results", "path": "r.xml", "at": HASH, "tested-commit": HASH}
 
@@ -453,7 +476,26 @@ RESULTS = {"adapter": "test-results", "path": "r.xml", "at": HASH, "tested-commi
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        (source(**INVENTORY, kind="x"), r'source\."s" has unknown keys \[\'kind\'\]'),
+        (source(**INVENTORY, flavor="x"), r'source\."s" has unknown keys \[\'flavor\'\]'),
+        (
+            source(**INVENTORY, kind="issue"),
+            r'^.*weft\.toml: source\."s"\.kind is set for a test-inventory; only an issues '
+            r"source names the key kind of its keys$",
+        ),
+        (source(**RESULTS, kind="test"), r'source\."s"\.kind is set for a test-results'),
+        (
+            source(adapter="issues", path="i.csv", ref="main", kind="2nd"),
+            r'source\."s"\.kind must name a key kind, which matches .*, not \'2nd\'',
+        ),
+        (
+            PROJECT + '[source.s]\nadapter = "issues"\npath = "i.csv"\nref = "main"\nkind = 1\n',
+            r'source\."s"\.kind must name a key kind, which matches .*, not 1$',
+        ),
+        (
+            source(adapter="issues", path="i.csv", ref="main", kind="ticket"),
+            r'^.*weft\.toml: source\."s"\.kind names the key kind \'ticket\', and '
+            r'key-kind\."ticket"\.base is not set$',
+        ),
         (source(**{**INVENTORY, "adapter": "jira"}), r'source\."s"\.adapter must be one of'),
         (
             source(adapter="issues", path="data/issues.csv"),

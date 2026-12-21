@@ -278,25 +278,25 @@ def add_layer(
 
 
 def refuse_two_issue_snapshots(paired: Iterable[tuple[ConfiguredSource, RecordedRef]]) -> None:
-    """Refuse two issue snapshots paired with one ref.
+    """Refuse two issue snapshots of one key kind paired with one ref.
 
     Args:
         paired: Source holons, each with the recorded ref it pairs with.
 
     Raises:
         weft.configuration.ConfigurationError: Two sources whose adapter is
-            ``issues`` pair with one ref.
+            ``issues`` and whose ``kind`` is the same pair with one ref.
     """
-    snapshots: dict[RecordedRef, str] = {}
+    snapshots: dict[tuple[RecordedRef, str | None], str] = {}
     for source, ref in sorted(paired, key=lambda pair: pair[0].name):
         if source.adapter != ISSUES_ADAPTER:
             continue
-        earlier = snapshots.setdefault(ref, source.name)
+        earlier = snapshots.setdefault((ref, source.kind), source.name)
         if earlier != source.name:
             raise ConfigurationError(
-                f"the sources {earlier!r} and {source.name!r} are issue snapshots paired with "
-                f"{ref.full_name}; a ref pairs with one issue snapshot, so that a report shows "
-                "one state of an issue"
+                f"the sources {earlier!r} and {source.name!r} are issue snapshots of the key "
+                f"kind {source.kind!r} paired with {ref.full_name}; a ref pairs with one issue "
+                "snapshot of a key kind, so that a report shows one state of an issue"
             )
 
 
@@ -323,7 +323,8 @@ def configured_sources(
         weft.configuration.ConfigurationError: ``configuration`` pairs a source
             with a ref it does not record; a source names a branch and a tag
             that are both recorded; two refs' configurations name different
-            sources with one name; or two issue snapshots pair with one ref.
+            sources with one name; or two issue snapshots of one key kind
+            pair with one ref.
     """
     found: dict[str, tuple[ConfiguredSource, Version | None]] = {}
     for source in configuration.sources:

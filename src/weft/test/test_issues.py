@@ -86,11 +86,15 @@ PAGES = {
 }
 SNAPSHOT = f"""# synchronized-at: {SYNCHRONIZED_AT}
 # synchronized-from: {BASE}
-number,state,state_reason,title,labels,pull_request,closed_at
+key,state,state_reason,title,labels,pull_request,closed_at
 2,open,reopened,Issue 2,,false,
 5,closed,,Issue 5,,true,2026-11-30T10:00:00Z
 7,closed,completed,"Hold the ""dry"" mass, and the wet",mass;requirement,false,2026-12-01T09:00:00Z
 """
+NUMBERED_SNAPSHOT = SNAPSHOT.replace("\nkey,", "\nnumber,")
+"""The snapshot ``weft sync issues`` wrote before it named the key column ``key``."""
+TICKET = "https://example.org/pump/ticket/"
+TICKETS = Configuration("https://example.org/pump/", {}, {"issue": BASE, "ticket": TICKET})
 
 
 def responses(pages, requests):
@@ -105,7 +109,7 @@ def snapshot(
     *rows,
     first=f"# synchronized-at: {SYNCHRONIZED_AT}",
     second=f"# synchronized-from: {BASE}",
-    header="number,state,state_reason,title,labels,pull_request,closed_at",
+    header="key,state,state_reason,title,labels,pull_request,closed_at",
 ):
     lines = [first, second, header, *rows]
     return Document("0123:issues.csv", ("\n".join(lines) + "\n").encode())
@@ -341,6 +345,7 @@ def test_an_issue_is_minted_as_the_target_of_its_key_with_its_state():
     seven = URIRef(f"{BASE}7")
     assert set(graph.predicate_objects(seven)) == {
         (RDF.type, ISSUE.Issue),
+        (ISSUE.key, Literal("7")),
         (ISSUE.number, Literal(7)),
         (ISSUE.state, Literal("closed")),
         (ISSUE.stateReason, Literal("completed")),
@@ -384,9 +389,90 @@ def test_a_label_that_holds_the_separator_or_a_quote_is_read_as_it_was_synchroni
     assert set(graph.objects(URIRef(f"{BASE}1"), ISSUE.label)) == set(map(Literal, names))
 
 
+NUMBER_HEADER = "number,state,state_reason,title,labels,pull_request,closed_at"
+
+
 def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
-    graph = read_issues(snapshot("007,open,,Seven,,false,"), CONFIGURATION).graph
-    assert set(graph.subjects(RDF.type, ISSUE.Issue)) == {URIRef(f"{BASE}7")}
+    graph = read_issues(snapshot("007,open,,Seven,,false,", header=NUMBER_HEADER), CONFIGURATION)
+    assert set(graph.graph.subjects(RDF.type, ISSUE.Issue)) == {URIRef(f"{BASE}7")}
+    assert graph.graph.value(URIRef(f"{BASE}7"), ISSUE.key) == Literal("7")
+
+
+def n_triples(graph):
+    return set(graph.serialize(format="nt").splitlines()) - {""}
+
+
+def corpus_source(configuration, adapter, kind=None):
+    (source,) = [
+        source
+        for source in configuration.sources
+        if source.adapter == adapter and kind in (None, source.kind)
+    ]
+    return ROOT / source.path
+
+
+@needs_checkout
+def test_a_snapshot_written_before_the_key_column_gives_its_triples_and_each_issues_key(
+    corpus_configuration,
+):
+    path = corpus_source(corpus_configuration, "issues", "issue")
+    assert path.read_text(encoding="utf-8").splitlines()[2].startswith("number,")
+    graph = read_issues(path, corpus_configuration).graph
+    before = (Path(__file__).parent / "data" / "corpus-issues-0.15.1.nt").read_text("utf-8")
+    keys = Graph()
+    for issue, number in graph.subject_objects(ISSUE.number):
+        keys.add((issue, ISSUE.key, Literal(str(number))))
+    assert len(keys) == len(set(graph.subjects(RDF.type, ISSUE.Issue))) == 5
+    assert n_triples(graph) == set(before.splitlines()) | n_triples(keys)
+    numbered = read_issues(Document("0123:issues.csv", NUMBERED_SNAPSHOT.encode()), CONFIGURATION)
+    keyed = read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), CONFIGURATION)
+    assert n_triples(numbered.graph) == n_triples(keyed.graph)
+
+
+def test_a_header_that_names_number_reads_its_keys_from_number_beside_a_key_column():
+    both = snapshot("7,open,,Seven,,false,PROJ-7", header=f"{NUMBER_HEADER},key")
+    graph = read_issues(both, CONFIGURATION).graph
+    assert set(graph.subject_objects(ISSUE.key)) == {(URIRef(f"{BASE}7"), Literal("7"))}
+
+
+def test_a_key_that_is_not_a_number_resolves_under_the_key_kind_its_source_names():
+    rows = (
+        "PROJ-123,open,,Size the pump,,false,",
+        "PROJ 7/a,closed,,,,false,",
+        "0012,open,,,,false,",
+    )
+    read = read_issues(snapshot(*rows, second=f"# synchronized-from: {TICKET}"), TICKETS, "ticket")
+    graph = read.graph
+    project = URIRef(f"{TICKET}PROJ-123")
+    assert project == resolve_key("ticket:PROJ-123", TICKETS, "")
+    assert set(graph.predicate_objects(project)) == {
+        (RDF.type, ISSUE.Issue),
+        (ISSUE.key, Literal("PROJ-123")),
+        (ISSUE.state, Literal("open")),
+        (ISSUE.title, Literal("Size the pump")),
+        (ISSUE.isPullRequest, Literal(False)),
+    }
+    escaped = URIRef(f"{TICKET}PROJ%207%2Fa")
+    assert graph.value(escaped, ISSUE.key) == Literal("PROJ 7/a")
+    assert graph.value(escaped, ISSUE.title) == Literal("")
+    assert graph.value(escaped, ISSUE.number) is None
+    padded = URIRef(f"{TICKET}0012")
+    assert (graph.value(padded, ISSUE.key), graph.value(padded, ISSUE.number)) == (
+        Literal("0012"),
+        Literal(12),
+    )
+    assert read.synchronized_from == TICKET
+
+
+def test_a_snapshot_is_read_under_the_base_of_its_key_kind():
+    message = (
+        rf"^0123:issues\.csv:2 holds the issues of {re.escape(BASE)}, and "
+        rf'key-kind\."ticket"\.base is {re.escape(TICKET)}'
+    )
+    with pytest.raises(AdapterError, match=message):
+        read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), TICKETS, "ticket")
+    with pytest.raises(ConfigurationError, match=r'key-kind\."bug"\.base is not set'):
+        read_issues(Document("0123:issues.csv", SNAPSHOT.encode()), TICKETS, "bug")
 
 
 @pytest.mark.parametrize(
@@ -405,7 +491,14 @@ def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
         ),
         (snapshot(second="# synchronized-from: "), r"issues\.csv:2 is not"),
         (snapshot(header="number"), "the header has no column state"),
-        (snapshot("x1,open,,T,,false,"), r"issues\.csv:4 has the number 'x1'"),
+        (snapshot(header="title,state"), "the header has no column key, state_reason"),
+        (snapshot("x1,open,,T,,false,", header=NUMBER_HEADER), r"csv:4 has the number 'x1'"),
+        (snapshot(",open,,T,,false,"), r"^0123:issues\.csv:4 has an empty key$"),
+        (snapshot('"  ",open,,T,,false,'), r"^0123:issues\.csv:4 has an empty key$"),
+        (
+            snapshot("PROJ-1,open,,T,,false,", " PROJ-1 ,open,,T,,false,"),
+            r"issues\.csv:5 repeats the record https://github\.com/example/pump/issues/PROJ-1$",
+        ),
         (snapshot("1,merged,,T,,false,"), r"issues\.csv:4 has the state 'merged'"),
         (snapshot("1,open,,T,,no,"), r"issues\.csv:4 has the pull_request 'no'"),
         (snapshot("1,closed,,T,,false,today"), r"issues\.csv:4 has the closed_at 'today'"),
@@ -414,7 +507,7 @@ def test_a_number_with_leading_zeros_names_the_issue_its_key_names():
             r"issues\.csv:4 has the closed_at '2026-02-30T13:27:48Z'",
         ),
         (
-            snapshot("1,open,,T,,false,", "01,open,,T,,false,"),
+            snapshot("1,open,,T,,false,", "01,open,,T,,false,", header=NUMBER_HEADER),
             r"issues\.csv:5 repeats the record https://github\.com/example/pump/issues/1$",
         ),
     ],
@@ -563,9 +656,9 @@ def test_weft_sync_issues_refuses_two_snapshots_of_one_ref_before_any_request(
     monkeypatch.setattr(issues, "request_page", responses(PAGES, requests))
     assert main(sync_arguments(project)) == 1
     assert capsys.readouterr().err == (
-        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots paired with "
-        "refs/heads/main; a ref pairs with one issue snapshot, so that a report shows one "
-        "state of an issue\n"
+        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots of the key "
+        "kind 'issue' paired with refs/heads/main; a ref pairs with one issue snapshot of a "
+        "key kind, so that a report shows one state of an issue\n"
     )
     assert requests == []
     assert not (top / "data").exists()
@@ -577,9 +670,10 @@ def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_an_issue_base_on_
     monkeypatch.setattr(issues, "request_page", responses({}, []))
     top, project = repository_with(tmp_path, "")
     assert main(sync_arguments(project)) == 1
-    assert 'names no snapshot to write: no [source.<name>] table has adapter = "issues"' in (
-        capsys.readouterr().err
-    )
+    assert (
+        'names no snapshot to write: no [source.<name>] table has adapter = "issues", the key '
+        'kind "issue", and no "at"'
+    ) in capsys.readouterr().err
     gitlab = "https://gitlab.example.org/pump/skid/-/issues/"
     _, project = repository_with(tmp_path / "gitlab", ISSUE_TABLES, base=gitlab)
     assert main(sync_arguments(project)) == 1
@@ -588,6 +682,37 @@ def test_weft_sync_issues_fails_without_a_snapshot_to_write_or_an_issue_base_on_
         f'key-kind."issue".base names, and that base is {gitlab}, not '
         "https://github.com/{owner}/{name}/issues/\n"
     )
+
+
+TICKET_TABLES = f"""
+[key-kind.ticket]
+base = "{TICKET}"
+
+[source.tickets-main]
+adapter = "issues"
+path = "data/tickets.csv"
+ref = "main"
+kind = "ticket"
+"""
+
+
+def test_weft_sync_issues_writes_only_the_snapshots_of_the_issue_key_kind(
+    tmp_path, monkeypatch, capsys
+):
+    top, project = repository_with(tmp_path, ISSUE_TABLES + TICKET_TABLES)
+    requests: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(issues, "request_page", responses(PAGES, requests))
+    assert main(sync_arguments(project)) == 0, capsys.readouterr().err
+    assert [url for url, _ in requests] == [FIRST_URL, SECOND_URL]
+    assert capsys.readouterr().out.endswith(" to data/issues.csv\n")
+    assert (top / "data" / "issues.csv").read_text(encoding="utf-8").splitlines()[2] == (
+        "key,state,state_reason,title,labels,pull_request,closed_at"
+    )
+    assert not (top / "data" / "tickets.csv").exists()
+    _, alone = repository_with(tmp_path / "alone", TICKET_TABLES)
+    assert main(sync_arguments(alone)) == 1
+    assert 'the key kind "issue", and no "at"' in capsys.readouterr().err
+    assert len(requests) == 2
 
 
 def test_weft_sync_issues_reads_the_repository_whose_issues_the_issue_base_names(
@@ -626,19 +751,23 @@ def test_the_repositorys_models_name_a_source_of_every_adapter():
     assert named == set(ADAPTERS)
 
 
-def corpus_source(configuration, adapter):
-    (source,) = [source for source in configuration.sources if source.adapter == adapter]
-    return ROOT / source.path
-
-
 @needs_checkout
-def test_the_corpus_snapshot_holds_the_issue_the_model_tracks_and_uses_every_issue_term(
+def test_the_corpus_snapshots_hold_the_issues_the_model_tracks_and_use_every_issue_term(
     corpus_graph, corpus_configuration
 ):
-    read = read_issues(corpus_source(corpus_configuration, "issues"), corpus_configuration)
-    graph = read.graph
+    graph = Graph()
+    for source in corpus_configuration.sources:
+        if source.adapter == "issues":
+            graph += read_issues(ROOT / source.path, corpus_configuration, source.kind).graph
+    assert {source.kind for source in corpus_configuration.sources} >= {"issue", "ticket"}
     tracked = set(corpus_graph.objects(None, TRACKED_BY))
     assert tracked and tracked <= set(graph.subjects(RDF.type, ISSUE.Issue))
+    keys = {str(key) for key in graph.objects(None, ISSUE.key)}
+    assert {"21", "PROJ-7"} <= keys
+    ticket = resolve_key("ticket:PROJ-7", corpus_configuration, "")
+    assert ticket in tracked
+    assert graph.value(ticket, ISSUE.number) is None
+    assert Literal("") in set(graph.objects(None, ISSUE.title))
     declared = adapter_vocabulary(ISSUE)
     properties = set(declared.subjects(RDF.type, OWL.DatatypeProperty))
     assert not set(declared.subjects(RDF.type, OWL.ObjectProperty))
@@ -719,7 +848,7 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
     interior = Graph()
     for graph in info.interior_graphs:
         interior += dataset.backend.get_graph(graph)
-    (snapshot,) = [source.path for source in configuration.sources if source.adapter == "issues"]
+    (snapshot,) = [source.path for source in configuration.sources if source.kind == "issue"]
     rows = list(csv.DictReader(git(top, "show", f"HEAD:{snapshot}").splitlines()[2:]))
     assert rows
     assert set(interior.subjects(RDF.type, ISSUE.Issue)) == {
@@ -733,5 +862,10 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
     lines = render_report(report(dataset, base, configuration.current_ref())).splitlines()
     time = synchronized.toPython().strftime("%Y-%m-%dT%H:%M:%SZ")
     assert f"Issue state as synchronized at {time} (source holon issues-main)." in lines
+    assert "Issue state as synchronized at 2026-12-20T09:00:00Z (source holon tickets-main)." in (
+        lines
+    )
     (row,) = [line for line in lines if line.startswith("| SYS-001 |")]
     assert f"{configuration.key_base('issue')}21 (trackedBy, closed: completed)" in row
+    (row,) = [line for line in lines if line.startswith("| SYS-002 |")]
+    assert f"{configuration.key_base('ticket')}PROJ-7 (trackedBy, open)" in row
