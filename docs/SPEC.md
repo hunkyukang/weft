@@ -569,6 +569,16 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a focus element that lacks a property the intent requires at Violation severity, when the Python function runs the intent, then the result holds a finding that names the property's path and no content, and when the command runs it, then it ends with status 1 and names the path.
   - acceptance: Given a configuration that marks a source-holon input of the intent closed, when the command runs the intent, then it ends with status 1 and names the template of the closed input.
 
+- R7.13 A project intent MUST state, in the key `contract` of its `intent.toml`, the version of the graph contract it was written against, and Weft MUST read the intent only when that version has the installed contract's major and minor version and a patch version not later than the installed one. Weft MUST otherwise refuse the intent when it reads it, with a message that names the file, the stated version, and the installed contract's version, and MUST refuse a `contract` key in an intent Weft ships (decision 0010, Project intents; decision 0020).
+  - priority: MUST
+  - implementation: not-started
+  - constrains: IntentRunner
+  - acceptance: Given a project intent that states the installed contract's version, or an earlier patch version of the same major and minor version, when the intent is read, then it is read.
+  - acceptance: Given a project intent that states an earlier minor version, a later minor version, or a later patch version of the installed contract's major and minor version, when the intent is read, then it is refused and the message names `intent.toml`, the stated version, and the installed contract's version.
+  - acceptance: Given a project intent with no `contract` key, or with a value that is not three non-negative integers joined by `.`, when the intent is read, then it is refused and the message names the file and the key.
+  - acceptance: Given an intent Weft ships, when the shipped intents are read, then no definition holds a `contract` key, and a copy of one with the key added is refused.
+  - acceptance: Given the installed package, when the contract version test runs, then the version the package holds is the version `docs/graph-contract.md` states.
+
 ## R8 Reports
 
 - R8.1 Weft MUST render a requirements traceability matrix with one row per requirement, listing its parent, derived requirements, satisfying elements with the verdict of each claim, verification cases, issues, commits, and tests.
