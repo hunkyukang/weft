@@ -374,8 +374,8 @@ The model's description, a version holon's context, and an issue source holon's 
 |---|---|---|---|
 | `mdl:project` | Object property | None declared | From the model holon to the project, `{project base}project` |
 | `mdl:repository` | Object property | None declared | From the model holon to the configured repository |
-| `mdl:recordedRef` | Object property | `cga:Holon` | From the model holon to the version holon of each recorded ref |
-| `mdl:currentRef` | Object property | `cga:Holon` | From the model holon to the version holon of the ref marked current |
+| `mdl:recordedRef` | Object property | `cga:Holon` | From the model holon to the version holon of each recorded ref, except a ref `weft report` and `weft docs` skip (above) |
+| `mdl:currentRef` | Object property | `cga:Holon` | From the model holon to the version holon of the ref marked current, and absent when `weft report` or `weft docs` skips that ref (above) |
 | `mdl:resolvedAgainst` | Object property | `cga:Holon` | From a source holon to the version holon it is paired with, in the model holon's interior |
 | `mdl:refName` | Datatype property | `xsd:string` | A version holon's ref, by its full name (`refs/heads/main`), in the model holon's interior and the version holon's context |
 | `mdl:commit` | Datatype property | `xsd:string` | The full hash of the commit the version holon's ref resolved to, in the same two graphs |

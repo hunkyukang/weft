@@ -1930,6 +1930,7 @@ def test_a_comparison_states_its_scope():
     comparison = compare(first, first._replace(ref="refs/heads/main"))
     assert report.COMPARISON_SCOPE in render_comparison(comparison).splitlines()
     assert as_data(comparison)["scope"] == report.COMPARISON_SCOPE
+    assert as_data(comparison)["incomparable"] == []
     assert report.COMPARISON_SCOPE == (
         "The comparison covers requirements, components, and gaps. It does not cover other "
         "architecture elements, such as ports, interfaces, and connections."

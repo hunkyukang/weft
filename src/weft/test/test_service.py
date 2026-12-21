@@ -455,6 +455,24 @@ def test_check_runs_without_a_configuration_it_can_read(tmp_path, library, confi
     assert output(unread, "check") == {"passed": True, "findings": [], "untracked": []}
 
 
+def test_validate_and_describe_element_give_a_requirement_short_name_two_requirements_declare(
+    tmp_path, library
+):
+    project = small(
+        tmp_path,
+        library,
+        {"a.sysml": b"package P {\n\trequirement <'R-1'> r;\n\trequirement <'R-1'> s;\n}\n"},
+    )
+    message = (
+        "requirement short names declared twice:\nmodels/a.sysml:3:22: error: the requirement "
+        "short name 'R-1' of P::s is declared by P::r at models/a.sysml:2:22 too, and both "
+        "would be minted as requirement/R-1"
+    )
+    assert refusal(project, "validate").endswith(message)
+    [note] = output(project, "describe_element", {"element": "P::s"})["notes"]
+    assert note.endswith(message)
+
+
 UNPARSABLE = b"package A { part def X \n"
 
 
