@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 import pytest
@@ -24,6 +25,9 @@ from weft.configuration import ModelSettings, RecordedRef, read_configuration
 from weft.standard_library import VARIABLE
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import FPRIME_CONFIGURATION, clone, git
+
+if TYPE_CHECKING:
+    from weft.service import CheckOutput, RulesNotRun, ValidationOutput
 
 BASE = "https://example.org/weft/cli-test/"
 REPOSITORY = "https://example.org/cli-test.git"
@@ -555,6 +559,17 @@ def test_validate_writes_no_shape_line_for_a_shape_without_an_iri(configured, ca
     assert "None" not in "\n".join(lines)
 
 
+def test_validate_escapes_a_lone_surrogate_in_a_message(configured, capsys):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(
+        UNNAMED_POLICY.replace("A requirement is named mass.", "lone \\uD800 x"),
+        encoding="utf-8",
+    )
+    assert main(["validate"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:3] == ["Violation (1)", "  R-1: lone \\ud800 x"]
+
+
 def test_validate_sets_the_untargeted_nodes_apart_from_the_info_results(configured, capsys):
     assert main(["validate"]) == 0
     last = capsys.readouterr().out.splitlines()[-1]
@@ -646,6 +661,41 @@ def test_a_subcommand_runs_with_the_collector_thresholds_and_restores_them(comma
     assert main([command]) == 0
     assert seen == [(100_000, 50, 100)]
     assert gc.get_threshold() == before
+
+
+@pytest.mark.parametrize(
+    ("traceback", "raised"),
+    [
+        ([], RuntimeError("stop")),
+        (["--traceback"], RuntimeError("stop")),
+        ([], SystemExit(3)),
+        (["--traceback"], SystemExit(3)),
+    ],
+)
+def test_the_collector_thresholds_are_restored_when_a_subcommand_raises(
+    traceback, raised, monkeypatch, capsys
+):
+    earlier = (700, 10, 10)
+    before = gc.get_threshold()
+    seen = []
+
+    def raising(arguments):
+        seen.append(gc.get_threshold())
+        raise raised
+
+    monkeypatch.setitem(cli.COMMANDS, "check", raising)
+    gc.set_threshold(*earlier)
+    try:
+        if traceback or isinstance(raised, SystemExit):
+            with pytest.raises(type(raised)):
+                main([*traceback, "check"])
+        else:
+            assert main(["check"]) == 2
+        assert gc.get_threshold() == earlier
+    finally:
+        gc.set_threshold(*before)
+    assert seen == [cli.COLLECTOR_THRESHOLDS]
+    capsys.readouterr()
 
 
 def test_importing_weft_leaves_the_collector_thresholds():
@@ -801,7 +851,7 @@ def test_a_command_without_the_bindings_writes_one_line_and_no_traceback(
     [
         (["check"], 2, "weft.service.checking"),
         (["validate"], 2, "weft.service.validation"),
-        (["report", "main"], 1, "weft.versions.derive_refs"),
+        (["report", "main"], 1, "weft.versions.derive_models"),
     ],
 )
 def test_an_exception_main_does_not_name_writes_one_line_and_no_traceback(
@@ -1262,15 +1312,25 @@ def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatc
     assert capsys.readouterr().err == "weft: RuntimeError: an IRI \\x1b]0;title\\x07 here\n"
 
 
+PER_PACKAGE = (
+    "weft: requirement short-name collisions were checked within each library package only, "
+    "because the configuration could not be read: "
+)
+
+
 def test_the_notes_of_weft_escape_control_characters(configured, monkeypatch, capsys):
     cli.note_untracked(["a\x1b.sysml"])
     assert capsys.readouterr().err == "weft: a\\x1b.sysml is not tracked by git and was not read\n"
     checked = {"passed": False, "findings": [], "untracked": []}
-    monkeypatch.setattr("weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"]))
-    assert main(["check", "pump.sysml"]) == 1
-    assert capsys.readouterr().err == (
-        "weft: the findings are in sources outside the paths given: b\\x1b.sysml\n"
+    unread = FileNotFoundError(2, "No such file or directory", "c\x1b.toml")
+    monkeypatch.setattr(
+        "weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"], unread)
     )
+    assert main(["check", "pump.sysml"]) == 1
+    assert errors(capsys) == [
+        f"{PER_PACKAGE}c\\x1b.toml: No such file or directory",
+        "weft: the findings are in sources outside the paths given: b\\x1b.sysml",
+    ]
 
 
 def test_the_unresolved_key_note_escapes_control_characters(configured, monkeypatch, capsys):
@@ -1291,6 +1351,94 @@ def test_the_unresolved_key_note_escapes_control_characters(configured, monkeypa
     assert errors(capsys) == [
         "weft: tests\\x1b: the key 'K-1' of urn:x:record names 0 elements and links none",
         "weft: RuntimeError: stop",
+    ]
+
+
+BIDIRECTIONAL_CONTROLS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
+
+def test_escaped_writes_each_bidirectional_control_and_keeps_the_joiners():
+    assert cli.escaped(f"a{BIDIRECTIONAL_CONTROLS}\u200c\u200d\tb") == (
+        "a\\u061c\\u200e\\u200f\\u202a\\u202b\\u202c\\u202d\\u202e"
+        "\\u2066\\u2067\\u2068\\u2069\u200c\u200d\tb"
+    )
+
+
+def test_escaped_writes_the_line_and_paragraph_separators():
+    assert cli.escaped("a\u2028b\u2029c\x85d") == "a\\u2028b\\u2029c\\x85d"
+
+
+def test_an_untracked_path_with_a_line_separator_is_named_escaped(configured, capsys):
+    (configured / "a\u2028b.sysml").write_text("package Untracked;\n", encoding="utf-8")
+    assert main(["check"]) == 0
+    assert capsys.readouterr().err == (
+        "weft: a\\u2028b.sysml is not tracked by git and was not read\n"
+    )
+
+
+def test_a_warning_line_escapes_a_right_to_left_override(dependency, capsys):
+    logger, _ = dependency
+    with records_as_lines("validate"):
+        logger.warning("shape urn:x:\u202eabc")
+    assert capsys.readouterr().err == (
+        "weft: warning from weft-test.dependency: shape urn:x:\\u202eabc\n"
+    )
+
+
+def test_the_findings_of_check_escape_what_the_project_files_give():
+    checked = {
+        "findings": [
+            {
+                "span": {"path": "a\u202e.sysml", "start": {"line": 3, "column": 1}},
+                "severity": "error",
+                "message": "name \x1b[31mx\u2067\x1b[0m\nsecond line",
+            }
+        ]
+    }
+    assert cli.render_check(cast("CheckOutput", checked)) == (
+        "a\\u202e.sysml:3:1: error: name \\x1b[31mx\\u2067\\x1b[0m (and 1 more)"
+    )
+
+
+def test_the_results_of_validate_escape_what_the_project_files_give():
+    from rdflib import Graph, Literal, URIRef
+
+    from weft.service import Validation
+    from weft.vocabulary import TOOLKIT_PROPERTY
+
+    normative = Graph()
+    focus = "urn:x:element"
+    normative.add((URIRef(focus), TOOLKIT_PROPERTY.declaredShortName, Literal("p\x1b\u200dq\nr")))
+    output = {
+        "commit": None,
+        "passed": False,
+        "health": "intact",
+        "conforms": False,
+        "results": [
+            {
+                "severity": "Violation",
+                "shape": "urn:x:\u202eshape",
+                "focus_node": focus,
+                "path": None,
+                "value": "v\x9b",
+                "message": "\x1b]0;title\x07 message",
+            }
+        ],
+        "infos": ["info \u2066x"],
+        "untargeted": {"count": 0, "severity": "Info"},
+    }
+    rules = {"count": 1, "shapes": ["urn:x:\u202erule"]}
+    validated = Validation(cast("ValidationOutput", output), normative, cast("RulesNotRun", rules))
+    rendered = cli.render_validation(validated, None)
+    assert rendered.splitlines() == [
+        "working tree: failed (health intact, conforms false)",
+        "SHACL rules not run: 1 sh:rule value, declared by urn:x:\\u202erule",
+        "Violation (1)",
+        "  p\\x1b\u200dq (and 1 more): \\x1b]0;title\\x07 message",
+        "    shape: urn:x:\\u202eshape",
+        "    value: v\\x9b",
+        "Info (1)",
+        "  info \\u2066x",
     ]
 
 
@@ -1349,6 +1497,167 @@ def test_a_standard_output_closed_at_start_gives_the_cannot_run_status_in_one_li
     running = run_main(configured, "validate", stdout=None, preexec_fn=lambda: os.close(1))
     _, error = running.communicate()
     assert (running.returncode, error.decode()) == (2, "weft: standard output is closed\n")
+
+
+def test_check_reports_a_requirement_short_name_two_requirements_share(configured, capsys):
+    (configured / "shared.sysml").write_text(
+        "package Shared {\n\trequirement def <'R-1'> Limit;\n}\n", encoding="utf-8"
+    )
+    git(configured, "add", "-A")
+    assert main(["check"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "shared.sysml:2:26: error: the requirement short name 'R-1' of Shared::Limit is "
+        "declared by Pump::mass at pump.sysml:6:22 too, and both would be minted as "
+        "requirement/R-1"
+    ]
+    assert main(["check", "--json"]) == 1
+    (finding,) = json.loads(capsys.readouterr().out)["findings"]
+    assert (finding["severity"], finding["stage"], finding["rule"]) == (
+        "error",
+        "context",
+        "weft-requirement-short-name",
+    )
+    assert finding["span"]["start"] == {"line": 2, "column": 26}
+
+
+def test_check_reports_a_short_name_a_library_package_under_the_project_base_shares(
+    configured, capsys
+):
+    (configured / "library.sysml").write_text(
+        "library package Lib {\n\trequirement <'R-1'> r;\n}\n", encoding="utf-8"
+    )
+    with (configured / "weft.toml").open("a", encoding="utf-8") as file:
+        file.write(f'\n[library-package.Lib]\nbase = "{BASE}"\n')
+    git(configured, "add", "-A")
+    assert main(["check"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "pump.sysml:6:22: error: the requirement short name 'R-1' of Pump::mass is declared "
+        "by Lib::r at library.sysml:2:22 too, and both would be minted as requirement/R-1"
+    ]
+
+
+def test_check_runs_without_a_configuration_file_it_can_read(configured, capsys):
+    arguments = ["check", "--configuration", "missing.toml", "--root", ".", "--sources", "*.sysml"]
+    assert main([*arguments, "--profile"]) == 0
+    assert capsys.readouterr() == (
+        "",
+        f"{PER_PACKAGE}{configured / 'missing.toml'}: No such file or directory\n",
+    )
+    assert main([*arguments, "--profile", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "passed": True,
+        "findings": [],
+        "untracked": [],
+        "warnings": [],
+    }
+    assert captured.err.startswith(PER_PACKAGE)
+
+
+def test_check_says_collisions_were_checked_per_library_package_when_the_configuration_is_invalid(
+    configured, capsys
+):
+    (configured / "library.sysml").write_text(
+        "library package Lib {\n\trequirement <'R-1'> r;\n}\n"
+        "library package Other {\n\trequirement <'R-1'> r;\n}\n",
+        encoding="utf-8",
+    )
+    (configured / "weft.toml").write_text("[project]\nbase = 3\n", encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["check", "--sources", "*.sysml", "--profile"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"{PER_PACKAGE}{configured / 'weft.toml'}: project.base must be an absolute IRI ending "
+        "in '/' or '#', not 3\n"
+    )
+
+
+@pytest.fixture
+def modelless_main(configured):
+    """The project with ``main`` at a commit that holds the configuration and no model, and
+    the branch ``feature``, checked out, that adds the model and records itself."""
+    (configured / "pump.sysml").rename(configured.parent / "pump.sysml")
+    commit(configured, "Add the configuration")
+    git(configured, "checkout", "-q", "-b", "feature")
+    (configured.parent / "pump.sysml").rename(configured / "pump.sysml")
+    with (configured / "weft.toml").open("a", encoding="utf-8") as file:
+        file.write("\n[branch.feature]\n")
+    commit(configured)
+    return configured, git(configured, "rev-parse", "main")
+
+
+def test_a_recorded_ref_that_holds_no_model_is_skipped_and_named(modelless_main, capsys):
+    project, main_commit = modelless_main
+    skipped = (
+        f"weft: refs/heads/main holds no model and was skipped: no file at {main_commit} "
+        f"under {project} matches ['*.sysml']"
+    )
+    assert main(["report", "feature"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("# Traceability of refs/heads/feature\n")
+    assert captured.err.splitlines() == [skipped]
+    assert main(["docs", "feature", "--output", str(project.parent / "site")]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("wrote ")
+    assert captured.err.splitlines() == [skipped]
+
+
+@pytest.mark.parametrize("arguments", [["main"], ["feature", "--compare", "main"]])
+def test_a_named_ref_that_holds_no_model_fails_the_report(modelless_main, capsys, arguments):
+    project, main_commit = modelless_main
+    assert main(["report", *arguments]) == 1
+    assert errors(capsys) == [
+        f"weft: refs/heads/main holds no model: no file at {main_commit} under {project} "
+        "matches ['*.sysml']"
+    ]
+
+
+def test_the_model_holon_holds_no_version_holon_for_a_skipped_ref(modelless_main, capsys):
+    from rdflib.compare import isomorphic
+
+    from weft.holons import version_holon
+    from weft.report import model_description
+    from weft.vocabulary import MODEL
+
+    project, _ = modelless_main
+    arguments = parser().parse_args(["report", "feature"])
+    derived = cli.derived_project(arguments, ["feature"])
+    feature, recorded_main = (
+        RecordedRef("branch", "feature"),
+        RecordedRef("branch", "main", current=True),
+    )
+    assert [version.ref for version in derived.versions] == [feature]
+    assert derived.dataset.get_holon(version_holon(BASE, recorded_main)) is None
+    description = model_description(derived.dataset, BASE)
+    assert not [
+        triple
+        for triple in description
+        if version_holon(BASE, recorded_main) in (str(triple[0]), str(triple[2]))
+    ]
+    assert {str(node) for node in description.objects(predicate=MODEL.recordedRef)} == {
+        version_holon(BASE, feature)
+    }
+    text = (project / "weft.toml").read_text(encoding="utf-8")
+    (project / "weft.toml").write_text(
+        text.replace("[branch.main]\ncurrent = true\n", "").replace(
+            "[branch.feature]\n", "[branch.feature]\ncurrent = true\n"
+        ),
+        encoding="utf-8",
+    )
+    alone = cli.derived_project(arguments, ["feature"])
+    holon = version_holon(BASE, feature)
+    for layer in ("interior_graphs", "projection_graphs", "boundary_graphs", "context_graphs"):
+        graphs = [
+            getattr(dataset.get_holon(holon), layer) for dataset in (derived.dataset, alone.dataset)
+        ]
+        assert graphs[0] == graphs[1]
+        for graph in graphs[0]:
+            assert isomorphic(
+                derived.dataset.backend.get_graph(graph), alone.dataset.backend.get_graph(graph)
+            )
+    capsys.readouterr()
 
 
 def test_a_report_names_the_working_tree_file_that_gave_a_refs_model_settings(

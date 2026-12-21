@@ -421,18 +421,23 @@ def checked_inputs(
     configuration: Configuration,
     versions: Sequence[Version],
     sources: Sequence[Source],
+    skipped: Sequence[RecordedRef] = (),
 ) -> None:
     """Refuse versions and sources that do not describe one model.
 
     Raises:
         weft.configuration.ConfigurationError: The sources the configurations
             name are malformed as :func:`configured_sources` states.
-        ValueError: The versions are not one per recorded ref, a version gives
+        ValueError: The versions are not one per recorded ref that ``skipped``
+            does not hold, a version gives
             neither ``configured_at`` nor ``working_tree``, or the
             sources are not exactly those :func:`configured_sources` returns,
             each resolved against the ref it names.
     """
-    recorded = sorted((ref.kind, ref.name) for ref in configuration.refs)
+    left_out = {(ref.kind, ref.name) for ref in skipped}
+    recorded = sorted(
+        (ref.kind, ref.name) for ref in configuration.refs if (ref.kind, ref.name) not in left_out
+    )
     given = sorted((version.ref.kind, version.ref.name) for version in versions)
     if recorded != given:
         raise ValueError(f"the versions {given} are not one per recorded ref {recorded}")
@@ -497,6 +502,7 @@ def build_holons(
     sources: Sequence[Source],
     policy: Graph | None = None,
     definitions: Mapping[str, IntentDefinition] | None = None,
+    skipped: Sequence[RecordedRef] = (),
 ) -> HolonicDataset:
     """Build the version holons, the source holons, and the model holon of one project.
 
@@ -511,8 +517,8 @@ def build_holons(
             tree, which names the project's base and repository, records the
             refs, names the source holons that pair with no ref, and names
             the intents the model offers.
-        versions: One derived version per recorded ref, such as
-            ``weft.versions.derive_versions`` returns.
+        versions: One derived version per recorded ref that ``skipped`` does
+            not hold, such as ``weft.versions.derive_versions`` returns.
         sources: The source holons :func:`configured_sources` names, each
             once, such as ``weft.sources.read_sources`` returns.
         policy: The policy shapes of the boundary graph every version holon
@@ -520,6 +526,10 @@ def build_holons(
             default.
         definitions: The intent definitions the configuration's intents are
             read from, by name; the intents Weft ships by default.
+        skipped: Recorded refs that have no version. The model holon holds no
+            version holon, portal, template, ``mdl:recordedRef``, or
+            ``mdl:currentRef`` for such a ref, and no source holon is paired
+            with it.
 
     Returns:
         A new dataset on holonic's in-memory backend holding the holons.
@@ -537,7 +547,7 @@ def build_holons(
     base = configuration.project_base()
     repository = configuration.repository_iri()
     current = configuration.current_ref()
-    checked_inputs(configuration, versions, sources)
+    checked_inputs(configuration, versions, sources, skipped)
     intents = offered_intents(
         configuration,
         sorted((source.configured for source in sources), key=lambda source: source.name),
@@ -549,7 +559,8 @@ def build_holons(
     description = Graph()
     description.add((URIRef(model), MODEL.project, URIRef(project_node(base))))
     description.add((URIRef(model), MODEL.repository, URIRef(repository)))
-    description.add((URIRef(model), MODEL.currentRef, URIRef(version_holon(base, current))))
+    if current not in skipped:
+        description.add((URIRef(model), MODEL.currentRef, URIRef(version_holon(base, current))))
     with dataset.batch():
         for holon_type in MODEL_HOLON_TYPES:
             dataset.add_holon(model, f"Model of {base}", holon_type=holon_type)

@@ -9,6 +9,7 @@ import pytest
 from rdflib.compare import isomorphic
 
 from weft import profile
+from weft.configuration import read_configuration
 from weft.normative import derive
 from weft.test._model import MODEL, model_sources
 
@@ -138,6 +139,93 @@ def test_an_unresolved_reference_fails(library, tmp_path):
         toolkit.ToolkitError, match=r"model\.sysml:1:\d+: unresolved reference `Missing`"
     ):
         toolkit.full_json(tmp_path, [source], library)
+
+
+SHARED_SHORT_NAME = (
+    "package P {\n"
+    "\trequirement def <'R-1'> Limit;\n"
+    "\trequirement <'R-1'> limit : Limit;\n"
+    "\tlibrary package L { requirement <'R-1'> elsewhere; }\n"
+    "}\n"
+)
+
+
+def test_a_requirement_short_name_two_requirements_share_fails_with_both_located(library, tmp_path):
+    source = Path(tmp_path / "model.sysml")
+    source.write_text(SHARED_SHORT_NAME, encoding="utf-8")
+    with pytest.raises(toolkit.ToolkitError) as raised:
+        toolkit.full_json(tmp_path, [source], library)
+    assert str(raised.value) == (
+        "requirement short names declared twice:\n"
+        "model.sysml:3:22: error: the requirement short name 'R-1' of P::limit is declared "
+        "by P::Limit at model.sysml:2:26 too, and both would be minted as requirement/R-1"
+    )
+
+
+ONE_BASE = "https://example.org/one/"
+OTHER_BASE = "https://example.org/other/"
+TWO_LIBRARY_PACKAGES = (
+    "library package L1 { requirement <'R1'> r; }\nlibrary package L2 { requirement <'R1'> r; }\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "bases", "expected"),
+    [
+        (
+            TWO_LIBRARY_PACKAGES,
+            {"L1": ONE_BASE, "L2": ONE_BASE},
+            "model.sysml:2:41: error: the requirement short name 'R1' of L2::r is declared "
+            "by L1::r at model.sysml:1:41 too, and both would be minted as requirement/R1",
+        ),
+        (
+            "library package L { requirement <'R1'> r; }\npackage P { requirement <'R1'> q; }\n",
+            {"L": ONE_BASE},
+            "model.sysml:2:32: error: the requirement short name 'R1' of P::q is declared "
+            "by L::r at model.sysml:1:40 too, and both would be minted as requirement/R1",
+        ),
+    ],
+    ids=["two library packages with one base", "a library package with the project's base"],
+)
+def test_requirements_minted_under_one_base_collide_across_library_packages(
+    library, tmp_path, text, bases, expected
+):
+    configuration = tmp_path / "weft.toml"
+    configuration.write_text(
+        f'[project]\nbase = "{ONE_BASE}"\n'
+        + "".join(
+            f'\n[library-package.{package}]\nbase = "{base}"\n' for package, base in bases.items()
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(toolkit.ToolkitError) as raised:
+        toolkit.export_texts(
+            [("model.sysml", text)], library, configuration=read_configuration(configuration)
+        )
+    assert str(raised.value) == f"requirement short names declared twice:\n{expected}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        TWO_LIBRARY_PACKAGES,
+        "package P { requirement <'R1'> r; part <'R1'> p; }\n",
+        "package P { requirement <'R1'> r; alias <'R2'> a for r; }\n",
+    ],
+    ids=["two library packages with two bases", "a requirement and a part", "an alias"],
+)
+def test_requirements_minted_under_two_bases_do_not_collide(library, tmp_path, text):
+    configuration = tmp_path / "weft.toml"
+    configuration.write_text(
+        f'[project]\nbase = "{ONE_BASE}"\n'
+        f'\n[library-package.L1]\nbase = "{ONE_BASE}"\n'
+        f'\n[library-package.L2]\nbase = "{OTHER_BASE}"\n',
+        encoding="utf-8",
+    )
+    exported = toolkit.export_texts(
+        [("model.sysml", text)], library, configuration=read_configuration(configuration)
+    )
+    assert exported.elements
 
 
 def test_a_source_that_does_not_parse_fails(library, tmp_path):

@@ -27,6 +27,10 @@ class RefError(ValueError):
     """
 
 
+class NoSources(RefError):
+    """No source pattern selects a file at a commit."""
+
+
 def git(root: Path, *arguments: str, index: Path | None = None) -> bytes:
     """Return the standard output of ``git -C root <arguments>``.
 
@@ -235,14 +239,14 @@ def sources_at(root: Path, commit: str, patterns: Sequence[str]) -> list[tuple[s
     Raises:
         RefError: A pattern contains ``**``; ``root`` is not in a git working
             tree; the commit cannot be read; the path or the contents of a
-            selected file is not UTF-8; a selected file is a symbolic link;
-            or no pattern selects a file.
+            selected file is not UTF-8; or a selected file is a symbolic link.
+        NoSources: No pattern selects a file.
     """
     prefix = root_prefix(root)
     modes = tree_modes(root, commit)
     names = source_names(modes, prefix, patterns)
     if not names:
-        raise RefError(f"no file at {commit} under {root} matches {list(patterns)}")
+        raise NoSources(f"no file at {commit} under {root} matches {list(patterns)}")
     for name in names:
         utf8(name.encode("utf-8", "surrogateescape"), f"the path {name!r} at {commit}")
         if modes[f"{prefix}{name}"] == SYMBOLIC_LINK_MODE:

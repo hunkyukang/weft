@@ -20,11 +20,20 @@ by its SHA-256 in ``toolkit/licenses.toml``.
 Usage::
 
     python scripts/build_toolkit.py [--install] [--out DIR] [--local-version LABEL]
+                                    [--manylinux VERSION]
     python scripts/build_toolkit.py --library DIR
 
 ``--local-version`` gives the wheel's version the local version label
 ``LABEL``, so ``--local-version weft.4`` turns ``0.13.0`` into
 ``0.13.0+weft.4``. Without it the wheel keeps the toolkit's version.
+
+``--manylinux VERSION`` links the extension with zig against glibc
+``VERSION`` and tags the wheel ``manylinux_VERSION``, so ``--manylinux 2_28``
+gives a wheel that installs on glibc 2.28 or later. It requires the Python
+package ``ziglang`` in the environment that runs maturin, and it is refused
+on a system other than Linux. Without it the wheel is tagged for the oldest
+manylinux policy that covers the glibc symbol versions the extension refers
+to on the machine that builds it.
 
 ``--install`` installs the wheel into the running interpreter's environment,
 with ``python -m pip`` when that environment has pip and with ``uv pip`` when
@@ -264,6 +273,8 @@ LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice|unlicense|copyright)", re
 WITHOUT_LICENSE_FILE = frozenset({"r-efi"})
 LICENSE_TERM = re.compile(r"\(|\)|\bAND\b|\bOR\b|[^\s()]+(?: WITH [^\s()]+)?")
 LOCAL_VERSION_LABEL = re.compile(r"[A-Za-z0-9]+(\.[A-Za-z0-9]+)*")
+MANYLINUX_VERSION = re.compile(r"[0-9]+_[0-9]+")
+ON_LINUX = sys.platform.startswith("linux")
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 STANDARD_LIBRARY_NOTICES = "COPYRIGHT-library.html"
 
@@ -722,6 +733,17 @@ def local_version_label(label: str) -> str:
     return label
 
 
+def manylinux_version(version: str) -> str:
+    """Return ``version`` when it is a glibc version written as in a manylinux tag, ``2_28``.
+
+    Raises:
+        argparse.ArgumentTypeError: It is not one.
+    """
+    if not MANYLINUX_VERSION.fullmatch(version):
+        raise argparse.ArgumentTypeError(f"{version!r} is not a manylinux version such as 2_28")
+    return version
+
+
 def installer() -> list[str]:
     """Return the command prefix that installs a wheel into the running interpreter's environment.
 
@@ -746,7 +768,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--install", action="store_true")
     parser.add_argument("--library", type=Path, metavar="DIR")
     parser.add_argument("--local-version", type=local_version_label, metavar="LABEL")
+    parser.add_argument("--manylinux", type=manylinux_version, metavar="VERSION")
     args = parser.parse_args(argv)
+    if args.manylinux and not ON_LINUX:
+        parser.error("--manylinux applies only to a build on Linux")
 
     pins = tomllib.loads((ROOT / "toolkit" / "pins.toml").read_text(encoding="utf-8"))
     if args.library:
@@ -760,8 +785,20 @@ def main(argv: list[str] | None = None) -> int:
 
     manifest = source / "crates" / "sysmlv2-py" / "Cargo.toml"
     out = args.out.resolve()
+    compatibility = (
+        ["--zig", "--compatibility", f"manylinux_{args.manylinux}"] if args.manylinux else []
+    )
     subprocess.run(
-        ["maturin", "build", "--release", "--manifest-path", str(manifest), "--out", str(out)],
+        [
+            "maturin",
+            "build",
+            "--release",
+            "--manifest-path",
+            str(manifest),
+            "--out",
+            str(out),
+            *compatibility,
+        ],
         check=True,
         cwd=source,
     )
