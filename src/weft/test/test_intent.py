@@ -1035,6 +1035,21 @@ def test_a_query_that_reads_a_graph_from_outside_its_input_is_refused(
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "LOAD <https://example.org/outside>",
+        "CONSTRUCT { ?s ?p ?o } WHERE {",
+        "CONSTRUCT { ?s absent:p ?o } WHERE { ?s ?p ?o }",
+    ],
+)
+def test_a_file_rdflib_does_not_read_as_a_query_is_refused_by_name(tmp_path, monkeypatch, text):
+    monkeypatch.setattr(intent, "QUERIES", tmp_path)
+    (tmp_path / "broken.rq").write_text(text, encoding="utf-8")
+    with pytest.raises(IntentError, match=r"names broken\.rq, which rdflib does not read as a"):
+        read_query("broken.rq", "version", tmp_path)
+
+
+@pytest.mark.parametrize(
     "query",
     [
         'CONSTRUCT { ?s ?p "FROM <x> SERVICE <y> { }" } WHERE { ?s ?p ?o }',

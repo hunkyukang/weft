@@ -311,7 +311,11 @@ def check_query(text: str, named: str) -> None:
         raise IntentError(
             f"{named}, which holds a # outside the IRI of a PREFIX or BASE line: {stray[0]!r}"
         )
-    if prepareQuery(text).algebra.name != "ConstructQuery":
+    try:
+        form = prepareQuery(text).algebra.name
+    except Exception as error:
+        raise IntentError(f"{named}, which rdflib does not read as a query: {error}") from error
+    if form != "ConstructQuery":
         raise IntentError(f"{named}, which is not a CONSTRUCT query")
     outside = outside_reads(text)
     if outside:
