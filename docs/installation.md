@@ -82,7 +82,7 @@ pip install ".[mcp]"
 
 `python scripts/build_toolkit.py --out DIR` builds the wheel into `DIR` without installing it.
 
-Without further options, the wheel is tagged for the newest glibc symbol version the extension refers to on the machine that builds it. `--manylinux 2_28` links the extension with zig against glibc 2.28 and tags the wheel `manylinux_2_28`, so that it installs on Linux on x86-64 with glibc 2.28 or later. That option needs the Python package `ziglang` in the environment that runs maturin, and the script refuses it on a system other than Linux. CI builds the release's Linux wheel this way, with the version `BINDINGS_MANYLINUX` in `.github/workflows/ci.yml` sets.
+Without further options, the wheel is tagged for the oldest manylinux policy that covers the glibc symbol versions the extension refers to on the machine that builds it. `--manylinux 2_28` links the extension with zig against glibc 2.28 and tags the wheel `manylinux_2_28`, so that it installs on Linux on x86-64 with glibc 2.28 or later. That option needs the Python package `ziglang` in the environment that runs maturin, and the script refuses it on a system other than Linux. CI builds the release's Linux wheel this way, with the version `BINDINGS_MANYLINUX` in `.github/workflows/ci.yml` sets.
 
 ## The standard library
 

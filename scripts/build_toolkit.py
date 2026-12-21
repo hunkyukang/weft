@@ -31,8 +31,9 @@ Usage::
 ``VERSION`` and tags the wheel ``manylinux_VERSION``, so ``--manylinux 2_28``
 gives a wheel that installs on glibc 2.28 or later. It requires the Python
 package ``ziglang`` in the environment that runs maturin, and it is refused
-on a system other than Linux. Without it the wheel is tagged for the newest
-glibc symbol version the extension refers to on the machine that builds it.
+on a system other than Linux. Without it the wheel is tagged for the oldest
+manylinux policy that covers the glibc symbol versions the extension refers
+to on the machine that builds it.
 
 ``--install`` installs the wheel into the running interpreter's environment,
 with ``python -m pip`` when that environment has pip and with ``uv pip`` when
