@@ -221,6 +221,7 @@ CONTRACT = {
                 }
             ],
             "untracked": ["string"],
+            "notes": ["string"],
         },
     ),
     "describe_element": (
@@ -378,7 +379,12 @@ def test_lint_is_not_offered_until_its_binding_exists(fprime):
 
 
 def test_check_finds_nothing_in_the_stand_in_model(fprime):
-    assert output(fprime, "check") == {"passed": True, "findings": [], "untracked": []}
+    assert output(fprime, "check") == {
+        "passed": True,
+        "findings": [],
+        "untracked": [],
+        "notes": [],
+    }
 
 
 def test_check_reports_a_known_error_with_its_span(fprime_copy):
@@ -419,7 +425,7 @@ def test_check_fails_on_a_finding_outside_the_paths_given(tmp_path, library):
         {"a.sysml": b"package A { part a : Nope; }\n", "b.sysml": b"package B;\n"},
     )
     checked = output(project, "check", {"paths": ["models/b.sysml"]})
-    assert checked == {"passed": False, "findings": [], "untracked": []}
+    assert checked == {"passed": False, "findings": [], "untracked": [], "notes": []}
 
 
 def test_check_counts_columns_in_code_points(tmp_path, library):
@@ -437,11 +443,41 @@ def test_check_lists_untracked_sources_and_does_not_read_them(tmp_path, library)
     (checkout / ".gitignore").write_text("models/ignored.sysml\n")
     (checkout / "models" / "notes.txt").write_text("not a source\n")
     checked = output(project, "check")
-    assert checked == {"passed": True, "findings": [], "untracked": ["models/new.sysml"]}
+    assert checked == {
+        "passed": True,
+        "findings": [],
+        "untracked": ["models/new.sysml"],
+        "notes": [],
+    }
 
 
-@pytest.mark.parametrize("configuration", ["missing.toml", "weft.toml"])
-def test_check_runs_without_a_configuration_it_can_read(tmp_path, library, configuration):
+PER_PACKAGE = (
+    "requirement short-name collisions were checked within each library package only, "
+    "because the configuration could not be read: "
+)
+
+
+def checked_output(project, tool, arguments):
+    """Return a tool's structured output after validating it against the tool's
+    ``outputSchema`` from ``tools/list``."""
+    described = output(project, tool, arguments)
+    [schema] = [
+        listed_tool.output_schema for listed_tool in listed(project) if listed_tool.name == tool
+    ]
+    jsonschema.validate(described, schema)
+    return described
+
+
+@pytest.mark.parametrize(
+    ("configuration", "reason"),
+    [
+        ("missing.toml", "No such file or directory"),
+        ("weft.toml", "project.base must be an absolute IRI ending in '/' or '#', not 3"),
+    ],
+)
+def test_check_notes_that_collisions_were_checked_per_package_without_a_configuration(
+    tmp_path, library, configuration, reason
+):
     project = small(
         tmp_path,
         library,
@@ -452,7 +488,13 @@ def test_check_runs_without_a_configuration_it_can_read(tmp_path, library, confi
     )
     (project.root / "weft.toml").write_bytes(b"[project]\nbase = 3\n")
     unread = Project(project.root, project.root / configuration, project.patterns, library)
-    assert output(unread, "check") == {"passed": True, "findings": [], "untracked": []}
+    note = f"{PER_PACKAGE}{unread.configuration_file}: {reason}"
+    assert checked_output(unread, "check", {}) == {
+        "passed": True,
+        "findings": [],
+        "untracked": [],
+        "notes": [note],
+    }
 
 
 def test_validate_and_describe_element_give_a_requirement_short_name_two_requirements_declare(
@@ -639,17 +681,6 @@ def test_describe_element_describes_an_element_while_a_reference_does_not_resolv
     assert holding["typed_by"] == []
     assert holding["notes"][1:] == ["is typed by A::NotYetDefined, which does not resolve"]
     assert described["notes"][1:] == []
-
-
-def checked_output(project, tool, arguments):
-    """Return a tool's structured output after validating it against the tool's
-    ``outputSchema`` from ``tools/list``."""
-    described = output(project, tool, arguments)
-    [schema] = [
-        listed_tool.output_schema for listed_tool in listed(project) if listed_tool.name == tool
-    ]
-    jsonschema.validate(described, schema)
-    return described
 
 
 SPECIALIZING = b"package A {\n\tpart def X;\n\tpart def Y { part w; }\n}\n"
@@ -1316,7 +1347,7 @@ def test_the_service_runs_one_call_at_a_time_on_one_thread(fprime, monkeypatch):
         running.append(True)
         time.sleep(0.2)
         running.pop()
-        return {"passed": True, "findings": [], "untracked": []}
+        return {"passed": True, "findings": [], "untracked": [], "notes": []}
 
     monkeypatch.setattr(service, "check", checking)
 

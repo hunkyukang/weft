@@ -223,6 +223,7 @@ class CheckOutput(TypedDict):
     passed: bool
     findings: list[CheckFinding]
     untracked: list[str]
+    notes: list[str]
 
 
 class TraceLink(TypedDict):
@@ -708,15 +709,28 @@ class Check(NamedTuple):
     """The output of ``check``."""
     elsewhere: tuple[str, ...]
     """The paths of the project's sources that hold a finding ``paths`` leaves out, sorted."""
-    unread: ConfigurationError | OSError | None = None
-    """The error the project's configuration could not be read with, when the requirement
-    short-name collisions were grouped by library package because of it, and ``None``
-    otherwise."""
 
 
 SHORT_NAME_RULE = "weft-requirement-short-name"
 """The rule of the finding :func:`checking` adds for a requirement short name two
 requirements declare (``weft.toolkit.requirement_collisions``)."""
+
+
+PER_PACKAGE = (
+    "requirement short-name collisions were checked within each library package only, "
+    "because the configuration could not be read: "
+)
+"""The start of the note :func:`checking` gives before the reason the configuration could
+not be read."""
+
+
+def unread_reason(error: ConfigurationError | OSError) -> str:
+    """Return the problems ``error`` states, joined by ``; ``, and an unreadable file's
+    problem as ``path: reason``.
+    """
+    if isinstance(error, OSError):
+        return f"{error.filename}: {error.strerror}" if error.filename else str(error)
+    return "; ".join(error.problems)
 
 
 def project_configuration(project: Project) -> Configuration:
@@ -730,22 +744,20 @@ def project_configuration(project: Project) -> Configuration:
     return read_configuration(project.configuration_file, *libraries)
 
 
-def collided(
-    tree: WorkingTree, project: Project
-) -> tuple[list[Collision], ConfigurationError | OSError | None]:
+def collided(tree: WorkingTree, project: Project) -> tuple[list[Collision], str | None]:
     """Return the requirements of ``tree`` whose short names collide, as
     ``weft.toolkit.requirement_collisions`` returns them under the project's
     configuration, or under none when the configuration is invalid or cannot be
-    read, with the error it could not be read with, or ``None``.
+    read, with the reason it could not be read (:func:`unread_reason`), or ``None``.
 
     Raises:
         sysmlv2.Error: The standard library cannot be loaded.
     """
-    unread: ConfigurationError | OSError | None = None
+    unread: str | None = None
     try:
         configuration: Configuration | None = project_configuration(project)
     except (ConfigurationError, OSError) as error:
-        configuration, unread = None, error.with_traceback(None)
+        configuration, unread = None, unread_reason(error)
     session = sysmlv2.Session.from_sources(tree.texts())
     session.load_library(str(project.library))
     return requirement_collisions(session, configuration), unread
@@ -809,8 +821,9 @@ def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
         "passed": not findings and not collisions,
         "findings": reported,
         "untracked": untracked_sources(project.root, working_model(project).sources),
+        "notes": [] if unread is None else [PER_PACKAGE + unread],
     }
-    return Check(output, tuple(sorted(elsewhere)), unread)
+    return Check(output, tuple(sorted(elsewhere)))
 
 
 def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
@@ -823,6 +836,12 @@ def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:
     short name an earlier requirement declares
     (``weft.toolkit.requirement_collisions``), at the later one.
     ``passed`` is true when the project has no finding at all.
+    ``notes`` holds statements about how the check ran, which are not
+    findings and do not change ``passed``. It is empty unless every source
+    parses and the configuration is invalid or cannot be read; it then holds
+    one note, :data:`PER_PACKAGE` followed by the problems of the
+    configuration, because each library package groups only its own
+    requirements.
 
     Raises:
         ServiceError: A path in ``paths`` names no source.

@@ -731,6 +731,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_service.py::test_the_tools_and_their_schemas_are_the_contract
   - verifiedBy: src/weft/test/test_service.py::test_check_finds_nothing_in_the_stand_in_model
   - verifiedBy: src/weft/test/test_service.py::test_check_reports_a_known_error_with_its_span
+  - verifiedBy: src/weft/test/test_service.py::test_check_notes_that_collisions_were_checked_per_package_without_a_configuration
   - verifiedBy: src/weft/test/test_service.py::test_a_rename_changes_only_the_element_and_its_references
   - verifiedBy: src/weft/test/test_service.py::test_weft_mcp_serves_the_tools_over_standard_input_and_output
   - verifiedBy: src/weft/test/test_service.py::test_every_tool_runs_on_a_model_in_this_repository
