@@ -37,7 +37,7 @@ import os
 import re
 import tomllib
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -289,7 +289,7 @@ def outside_reads(text: str) -> list[str]:
             elif node.name == "ServiceGraphPattern":
                 found.add("a SERVICE pattern")
             pending.extend(node.values())
-        elif isinstance(node, Sequence) and not isinstance(node, str):
+        elif isinstance(node, Iterable) and not isinstance(node, str):
             pending.extend(node)
     return sorted(found)
 
