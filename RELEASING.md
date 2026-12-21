@@ -15,6 +15,7 @@ A statement marked "observed" describes what GitHub did in the releases 0.0.3 an
 3. Have the release commit reviewed by sessions or people with no part in it. Give each reviewer a question of its own, such as whether each changelog statement is true of the code, whether the entry omits a merged change, and whether `docs/installation.md` works as written.
 4. Open the release pull request, and merge it as AGENTS.md rule 19 states.
 5. Wait until the pull request is merged. Until then `main` holds the previous version, and a tag for the new version is on the wrong commit.
+   A fix merged after the release pull request is not in the tagged commit; "The release commit needs a fix" below covers it.
 6. Find the merge commit. The command prints nothing while the pull request is not merged:
 
    ```sh
@@ -23,7 +24,7 @@ A statement marked "observed" describes what GitHub did in the releases 0.0.3 an
 
 ## The tag
 
-1. Check the tag against the merge commit before creating it. The script fetches `main` and makes the checks of the `release-tag` job:
+1. Check the tag against the merge commit before creating it. The script fetches `main` and makes the checks of the `release-tag` job. It passes on the commit of `main` that adds the version's heading to `CHANGELOG.md`, which is the release pull request's merge commit. It refuses the head of the release branch and a later commit of `main`. It needs a checkout with full history:
 
    ```sh
    git fetch origin main
@@ -39,13 +40,24 @@ A statement marked "observed" describes what GitHub did in the releases 0.0.3 an
 
    The workflow runs for tags that match `v*`. The tag `V0.0.3` started no run (observed).
 
-3. Do not create or publish the release by hand before the run finishes. Publishing a release for a tag that does not exist makes GitHub create the tag, by default on the head of the default branch, whatever that commit is. The release is then public without its assets until the run ends.
+3. Do not create or publish the release in GitHub's interface before the run finishes. Publishing a release for a tag that does not exist makes GitHub create the tag, by default on the head of the default branch, whatever that commit is. The release is then public without its assets until the run ends.
+
+   Observed in the two releases, with times in UTC:
+
+   | Tag | Commit | Release published | Tag's run created |
+   |---|---|---|---|
+   | `v0.0.3`, first | `194a693` | No record found | 2026-12-18 00:52:23 (Lint failed) |
+   | `v0.0.3`, second | `e4ef006` | 2026-12-18 02:48:37 | 2026-12-18 02:48:39 |
+   | `v0.0.4`, first | `582b9a3` | No record found | 2026-12-21 19:46:43 (`release-assets` failed) |
+   | `v0.0.4`, second | `5de388c` | 2026-12-21 21:15:04 | 2026-12-21 21:15:05 |
+
+   It is an inference that publishing the release created the second tag of each version on the head of `main`. It rests on the publication preceding the run by one or two seconds and on both releases having the `target_commitish` `main`; the repository's activity log records the deletion of tags and not their creation. Both releases were public without assets for about 55 minutes.
 
 ## The tag's run
 
 Open the run from the repository's Actions page, or with `gh run list --repo zwelz3/weft --branch v0.0.5` and `gh run watch <run id> --repo zwelz3/weft`.
 
-The `release-tag` job (Release tag) reports first. It fails when the tag is not `v` followed by `__version__`, when the newest released heading of `CHANGELOG.md` is another version, or when the commit is not on `main`. The run's other jobs do not wait on it and go on after it fails, so a failure there is followed by "The tag is on the wrong commit" below.
+The `release-tag` job (Release tag) reports first. It fails when the tag is not `v` followed by `__version__`, when the newest released heading of `CHANGELOG.md` is another version, when the commit's first parent already holds that heading, or when the commit is not on the first-parent history of `main`. A failure there skips `release-assets` and `release`. The run's other jobs do not wait on it and go on after it fails, so a wrong tag is followed by "The tag is on the wrong commit" below.
 
 The run then builds the bindings wheels without the cache, runs every check, and gathers the assets in the `release-assets` job, which repeats the comparison with the version and `main`. The `release` job (Attach the assets to the tag's release) runs last. The successful runs of `v0.0.3` and `v0.0.4` took 56 and 53 minutes, and the assets were attached in the last minute of each.
 
@@ -54,7 +66,7 @@ What the `release` job does depends on whether `gh release view` finds a release
 - When it finds none, the job creates a draft with the tag as its title and empty notes, and uploads the assets to it.
 - When it finds one, the job uploads the assets to it and replaces an asset of the same name. It does not change the release's title or notes, or whether it is a draft. A release that is already public gains its assets at that moment.
 
-When any check fails or is cancelled, `release-assets` and `release` are skipped, and the run neither creates nor changes a release.
+When any other job of the tag's run fails or is cancelled, `release-assets` and `release` are skipped. When `release-assets` fails, `release` is skipped. In both cases the run neither creates nor changes a release.
 
 ## Publishing the release
 
@@ -103,15 +115,22 @@ When any check fails or is cancelled, `release-assets` and `release` are skipped
 
 ### The tag is on the wrong commit
 
-These steps apply while the tag's release holds no assets.
+When the tag's release is published and holds assets, those assets may already be installed. The maintainer then chooses between two courses before any step below:
 
-1. Cancel the tag's run if it is still going: `gh run cancel <run id> --repo zwelz3/weft`.
+- Leave the tag and its release as they are, and release the right content under a new patch version.
+- Follow the steps below. They delete the published assets, and the next run attaches different files under the same names.
+
+When the release is a draft, or holds no assets, follow the steps.
+
+1. Cancel the tag's run if it is still going: `gh run cancel <run id> --repo zwelz3/weft`. Deleting the tag does not stop its run. The first `v0.0.4` tag was deleted 105 seconds after its run was created, and the run went on for an hour to its end (observed).
 2. Remove the tag from GitHub. Which command does so depends on whether a release exists for the tag:
    - When a release exists, copy its notes if they are to be kept, then delete the release and its tag together. Deleting both leaves no release for the next run to find, so that run creates a draft:
 
      ```sh
      gh release delete v0.0.5 --repo zwelz3/weft --cleanup-tag
      ```
+
+     When the tag is already gone, the command deletes the release and then reports an error for the tag.
 
    - When none exists, delete the tag alone:
 
@@ -122,9 +141,16 @@ These steps apply while the tag's release holds no assets.
 3. Delete the local tag with `git tag --delete v0.0.5`, when it exists.
 4. Follow "The tag" above from its first step, with the right commit.
 
-A release that is kept is found by the next run, which uploads the assets to it as described above. If it is public, it has no assets until that run ends.
+A release that is kept is found by the next run, which uploads the assets to it as described above. If it is public, it has no assets of the new run until that run ends.
 
-When the tagged commit itself needs a fix, the fix is merged to `main` first, and the tag goes on the merge commit of the fix. The version stays the same. `v0.0.3` was moved this way after the Lint job of its first run failed.
+### The release commit needs a fix
+
+A fix that must follow the release commit is a pull request of its own. The check refuses the merge commit of that fix, because the changelog heading reached `main` before it. The maintainer chooses between two courses, and no rule of the repository prefers one:
+
+- Redo the release commit: revert the release pull request, merge the fix, and merge a new release pull request for the same version. Its merge commit adds the heading again, and the check passes on it.
+- Release a new patch version that holds the fix, and leave the earlier version without a tag.
+
+0.0.3 was released from a commit the check refuses. Its release pull request merged as `194a693`, the Lint job of that tag's run failed, and the second tag went on `e4ef006`, the merge commit of the next pull request.
 
 ### A job fails or is cancelled
 
