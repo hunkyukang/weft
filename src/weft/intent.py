@@ -23,8 +23,8 @@ result of a run names the path of a property shape of the focus shape. A query
 file holds no ``#`` except in the IRI of a line that holds only a
 ``PREFIX`` or ``BASE`` declaration, because its text is emitted as a template's
 ``cga:constructQuery``. A query holds no ``FROM`` clause, ``FROM NAMED`` clause, or
-``SERVICE`` pattern, because rdflib reads the graph each of them names from outside
-the run's inputs.
+``SERVICE`` pattern, because rdflib loads the graph a dataset clause names and sends a
+``SERVICE`` pattern to the endpoint it names, and both are outside the run's inputs.
 
 A project's intents are the directories under the directory its configuration
 names (decision 0010, Project intents). :func:`intent_directories` lists them, and
@@ -37,11 +37,10 @@ import os
 import re
 import tomllib
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from pyparsing import ParseResults
 from rdflib import OWL, RDF, RDFS, XSD, BNode, Graph, Literal, Namespace, URIRef
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.plugins.sparql.parser import parseQuery
@@ -73,7 +72,7 @@ DEFINITION_KEYS = frozenset({"label", "focus", "version", "sources"})
 CONTRACT_KEY = "contract"
 PROJECT_DEFINITION_KEYS = DEFINITION_KEYS | {CONTRACT_KEY}
 """The keys of the ``intent.toml`` of a project's intent."""
-VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 VS = Namespace("http://www.w3.org/2003/06/sw-vocab-status/ns#")
 DECLARATION = re.compile(r"\s*(?:PREFIX\s+[^\s<>#]*:|BASE)\s*<[^<>\s]*>\s*", re.IGNORECASE)
 
@@ -208,7 +207,7 @@ def contract_version(value: object) -> tuple[int, int, int]:
 
     Raises:
         IntentError: ``value`` is not a string of three non-negative integers
-            joined by ``.``, each in ASCII digits without a leading zero.
+            joined by ``.``, each of at most nine ASCII digits without a leading zero.
     """
     stated = VERSION_NUMBER.fullmatch(value) if isinstance(value, str) else None
     if stated is None:
@@ -290,7 +289,7 @@ def outside_reads(text: str) -> list[str]:
             elif node.name == "ServiceGraphPattern":
                 found.add("a SERVICE pattern")
             pending.extend(node.values())
-        elif isinstance(node, (list, ParseResults)):
+        elif isinstance(node, Sequence) and not isinstance(node, str):
             pending.extend(node)
     return sorted(found)
 
