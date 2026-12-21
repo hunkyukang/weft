@@ -19,6 +19,9 @@ env:
   # their version takes (`weft.8` gives `0.13.0+weft.8`; empty gives none).
   RELEASE_BINDINGS: "true"
   BINDINGS_LOCAL_VERSION: "weft.8"
+  # The glibc version, as a manylinux tag writes it, that the Linux bindings
+  # wheel is linked against and installs on or later.
+  BINDINGS_MANYLINUX: "2_28"
 
 jobs:
   lint:
@@ -56,7 +59,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: wheelhouse
-          key: sysmlv2-wheel-${{ runner.os }}-${{ hashFiles('toolkit/pins.toml', 'toolkit/patches/*.patch', 'toolkit/licenses.toml', 'toolkit/licenses/*.txt', 'scripts/build_toolkit.py') }}-${{ env.BINDINGS_LOCAL_VERSION }}
+          key: sysmlv2-wheel-${{ runner.os }}-${{ hashFiles('toolkit/pins.toml', 'toolkit/patches/*.patch', 'toolkit/licenses.toml', 'toolkit/licenses/*.txt', 'scripts/build_toolkit.py') }}-${{ env.BINDINGS_LOCAL_VERSION }}-${{ env.BINDINGS_MANYLINUX }}
 
       - name: Install Rust
         if: steps.cache.outputs.cache-hit != 'true'
@@ -69,9 +72,11 @@ jobs:
       - name: Build the patched bindings
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
+        env:
+          MANYLINUX: ${{ runner.os == 'Linux' && env.BINDINGS_MANYLINUX || '' }}
         run: |
-          python -m pip install "maturin>=1.5,<2"
-          python scripts/build_toolkit.py --out wheelhouse ${BINDINGS_LOCAL_VERSION:+--local-version "${BINDINGS_LOCAL_VERSION}"}
+          python -m pip install "maturin>=1.5,<2" ${MANYLINUX:+"ziglang==0.15.2"}
+          python scripts/build_toolkit.py --out wheelhouse ${BINDINGS_LOCAL_VERSION:+--local-version "${BINDINGS_LOCAL_VERSION}"} ${MANYLINUX:+--manylinux "${MANYLINUX}"}
           cd build/toolkit/sysml-toolkit
           channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           rustc --version | grep -F "rustc ${channel} "
@@ -368,7 +373,7 @@ jobs:
           expected=("^mdd_weft-${version}-py3-none-any\\.whl\$" "^mdd_weft-${version}\\.tar\\.gz\$")
           if [[ "${RELEASE_BINDINGS}" == "true" ]]; then
             expected+=(
-              "${wheel}manylinux_[0-9]+_[0-9]+_x86_64(\\.manylinux[0-9_]*_x86_64)*\\.whl\$"
+              "${wheel}manylinux_${BINDINGS_MANYLINUX}_x86_64\\.whl\$"
               "${wheel}win_amd64\\.whl\$"
               "${wheel}macosx_[0-9]+_[0-9]+_arm64\\.whl\$"
             )
