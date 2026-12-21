@@ -450,7 +450,9 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     Each source holon is read as the configuration that pairs it with a ref
     names it, and a test report as the working tree's configuration names it
     (``weft.holons.configured_sources``). A trace key of a source holon that
-    links no element is named on standard error.
+    links no element is named on standard error. The model holon offers the
+    intents Weft ships that the configuration names and none of the project's own,
+    whose definitions are not read (decision 0010, Project intents).
 
     Args:
         arguments: The command's arguments, with the project options.
@@ -463,7 +465,9 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
             or configured, the configuration names no repository, and a ref
             of ``refs`` is not recorded; or a ref of ``refs`` holds no model.
         weft.configuration.ConfigurationError: A configuration at a commit is
-            invalid, or its sources are malformed.
+            invalid, or its sources are malformed; or an ``[intent.<name>]``
+            table names no intent Weft ships and is refused, or the
+            ``intents`` value is, as ``weft.intent.project_intents`` states.
         weft.refs.RefError: A ref, a configuration, or a source file cannot be
             read from the checkout.
         weft.toolkit.ToolkitError: The toolkit cannot export the sources.
@@ -473,6 +477,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     """
     from weft.adapters import SourceGraph
     from weft.holons import build_holons
+    from weft.intent import project_intents, shipped_intents
     from weft.sources import read_sources
     from weft.versions import derive_models
 
@@ -493,6 +498,12 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     if library is None or located is None or checks.problems:
         raise checks.error()
     configuration, _ = read_project(located.configuration_file, selected)
+    offered = {intent.name for intent in configuration.intents}
+    left_out = (
+        []
+        if offered <= set(shipped_intents())
+        else project_intents(located.root, configuration, str(located.configuration_file))
+    )
     versions, skipped = derive_models(
         located.root, configuration, located.configuration_file, selected, library
     )
@@ -519,7 +530,13 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
                     ),
                     file=sys.stderr,
                 )
-    dataset = build_holons(configuration, versions, sources, skipped=[item.ref for item in skipped])
+    dataset = build_holons(
+        configuration,
+        versions,
+        sources,
+        skipped=[item.ref for item in skipped],
+        left_out=left_out,
+    )
     return Derived(located, selected, library, configuration, versions, dataset)
 
 

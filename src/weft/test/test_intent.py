@@ -1295,7 +1295,7 @@ def derivable(shapes, kind, node, predicate, value):
 def refusal_of(shapes):
     """The error ``read_shapes`` raises for ``shapes``, or ``None`` when it reads them."""
     try:
-        read_shapes(shapes, TASK_GRAPH, FOCUS)
+        read_shapes(shapes, TASK_GRAPH, FOCUS, str(TASK_SHAPES))
     except IntentError as error:
         return str(error)
     return None

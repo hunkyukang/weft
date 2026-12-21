@@ -12,11 +12,11 @@ import uuid
 from typing import NamedTuple
 
 from holonic import HolonicDataset, MembraneHealth, MembraneResult, SealedPortalError
-from rdflib import Graph, Namespace, URIRef
+from rdflib import Graph, Literal, Namespace, URIRef
 
 from weft.configuration import Configuration, RecordedRef
 from weft.holons import add_layer, agent, capability, model_holon, version_holon
-from weft.intent import SH, IntentDefinition, fragment
+from weft.intent import SH, IntentDefinition, Origin, fragment
 from weft.vocabulary import MODEL
 
 CGA = Namespace("urn:holonic:ontology:")
@@ -55,6 +55,8 @@ class IntentRun(NamedTuple):
 
     intent: str
     """The intent's name."""
+    origin: Origin
+    """Whether Weft ships the intent or the project defines it."""
     ref: RecordedRef
     """The selected ref."""
     commit: str
@@ -65,7 +67,8 @@ class IntentRun(NamedTuple):
     """The IRI of the agent the run's provenance names."""
     provenance: Graph
     """The PROV-O record of the run's traversals and validation, with the commit each
-    holon it read was derived from or read at."""
+    holon it read was derived from or read at, and the state of a project intent's
+    definition."""
     report: MembraneResult | None
     """The working holon's membrane validation, or ``None`` for a denied run."""
     findings: list[Finding]
@@ -138,15 +141,38 @@ def findings(definition: IntentDefinition, report: MembraneResult) -> list[Findi
     return found
 
 
-def provenance(dataset: HolonicDataset, working: str, model: Graph, read: set[URIRef]) -> Graph:
+def definition_state(definition: IntentDefinition) -> Graph:
+    """Return what a run's provenance records of the definition of a project's intent.
+
+    The subject of each triple is the IRI of the intent's shape graph. The
+    graph is empty for an intent Weft ships.
+    """
+    state = Graph()
+    if definition.working_tree is not None:
+        head, differs = definition.working_tree
+        shapes = URIRef(definition.iri)
+        state.add((shapes, MODEL.definitionHeadNamesCommit, Literal(head is not None)))
+        state.add((shapes, MODEL.definitionDiffersFromHead, Literal(differs)))
+        if head is not None:
+            state.add((shapes, MODEL.definitionHead, Literal(head)))
+    return state
+
+
+def provenance(
+    dataset: HolonicDataset,
+    working: str,
+    model: Graph,
+    read: set[URIRef],
+    definition: IntentDefinition,
+) -> Graph:
     """Return the working holon's PROV-O record with the commit of each holon in ``read``.
 
     The record is the working holon's context graph without holonic's
-    ``cga:lastProjectionHash``, and each holon read with its ``mdl:refName``
+    ``cga:lastProjectionHash``, each holon read with its ``mdl:refName``
     and ``mdl:commit`` or its ``mdl:sourceCommit`` from the model holon's
-    description.
+    description, and the triples :func:`definition_state` returns.
     """
-    record = Graph()
+    record = definition_state(definition)
     context = f"{working}/context"
     if dataset.backend.graph_exists(context):
         for triple in dataset.backend.get_graph(context):
@@ -243,11 +269,12 @@ def run_intent(
             if report.health != MembraneHealth.COMPROMISED:
                 interior = dataset.backend.get_graph(f"{working}/interior")
                 content = fragment(interior, definition.paths.values(), URIRef(focus))
-        record = provenance(dataset, working, model, traversed)
+        record = provenance(dataset, working, model, traversed, definition)
     finally:
         dataset.remove_holon(working)
     return IntentRun(
         definition.name,
+        definition.origin,
         selected,
         str(model.value(version, MODEL.commit)),
         focus,

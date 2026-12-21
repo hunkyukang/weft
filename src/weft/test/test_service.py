@@ -297,6 +297,7 @@ CONTRACT = {
             "intents": [
                 {
                     "name": "string",
+                    "origin": enum("shipped", "project"),
                     "label": "string",
                     "shape_graph": "string",
                     "focus_shape": "string",
@@ -318,6 +319,7 @@ CONTRACT = {
         {"intent": "string", "ref": "string", "focus?": nullable("string")},
         {
             "intent": "string",
+            "origin": enum("shipped", "project"),
             "ref": "string",
             "commit": "string",
             "focus": "string",

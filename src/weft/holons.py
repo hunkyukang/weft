@@ -10,7 +10,7 @@ triples it writes.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import NamedTuple
 
 from holonic import HolonicDataset
@@ -381,6 +381,7 @@ def offered_intents(
     configuration: Configuration,
     sources: Sequence[ConfiguredSource],
     definitions: Mapping[str, IntentDefinition],
+    left_out: Collection[str] = (),
 ) -> list[OfferedIntent]:
     """Return the intents ``configuration`` names, each with the source holons it names.
 
@@ -389,9 +390,11 @@ def offered_intents(
         sources: The project's source holons, as :func:`configured_sources`
             returns them.
         definitions: The intent definitions, by name.
+        left_out: The names of the tables that give no offered intent.
 
     Returns:
-        One offered intent per ``[intent.<name>]`` table, in name order.
+        One offered intent per ``[intent.<name>]`` table whose name is not in
+        ``left_out``, in name order.
 
     Raises:
         weft.configuration.ConfigurationError: An intent has no definition, or
@@ -400,6 +403,8 @@ def offered_intents(
     """
     offered = []
     for configured in configuration.intents:
+        if configured.name in left_out:
+            continue
         definition = definitions.get(configured.name)
         if definition is None:
             raise ConfigurationError(
@@ -503,14 +508,15 @@ def build_holons(
     policy: Graph | None = None,
     definitions: Mapping[str, IntentDefinition] | None = None,
     skipped: Sequence[RecordedRef] = (),
+    left_out: Collection[str] = (),
 ) -> HolonicDataset:
     """Build the version holons, the source holons, and the model holon of one project.
 
-    The model holon offers each intent the configuration names as one
-    capability and, in its boundary, one portal template per recorded ref and
-    one per source holon the intent names (:func:`offered_intents`). A
-    template whose source holon the configuration closes for the intent is
-    suspended.
+    The model holon offers each intent the configuration names, except those
+    ``left_out`` names, as one capability and, in its boundary, one portal
+    template per recorded ref and one per source holon the intent names
+    (:func:`offered_intents`). A template whose source holon the
+    configuration closes for the intent is suspended.
 
     Args:
         configuration: The project's configuration, read from the working
@@ -530,6 +536,9 @@ def build_holons(
             version holon, portal, template, ``mdl:recordedRef``, or
             ``mdl:currentRef`` for such a ref, and no source holon is paired
             with it.
+        left_out: The names of the configured intents the model holon does not
+            offer, such as those of the project's intents whose definitions
+            the caller does not read (decision 0010, Project intents).
 
     Returns:
         A new dataset on holonic's in-memory backend holding the holons.
@@ -552,6 +561,7 @@ def build_holons(
         configuration,
         sorted((source.configured for source in sources), key=lambda source: source.name),
         shipped_definitions() if definitions is None else definitions,
+        left_out,
     )
     policy = profile.shapes() if policy is None else policy
     dataset = HolonicDataset()

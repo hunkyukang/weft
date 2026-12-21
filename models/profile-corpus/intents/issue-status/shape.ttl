@@ -1,0 +1,48 @@
+@prefix : <https://example.org/weft/profile-corpus/intent/issue-status/> .
+@prefix iss: <https://example.org/weft/issue-vocab#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix proj: <https://example.org/weft/projection-vocab#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<https://example.org/weft/profile-corpus/intent/issue-status>
+    a owl:Ontology ;
+    rdfs:label "Status of a requirement's issues" ;
+    rdfs:comment "What a reviewer of a requirement holds: the requirement and the title and state of each issue whose labels include the requirement's short name." .
+
+:RequirementShape
+    a sh:NodeShape ;
+    sh:property
+        :RequirementTypeShape ,
+        :RequirementTextShape ,
+        :LabeledIssueShape ,
+        :IssueStateShape ,
+        :IssueTitleShape .
+
+:RequirementTypeShape
+    a sh:PropertyShape ;
+    sh:path rdf:type ;
+    sh:hasValue proj:Requirement ;
+    sh:message "The focus element is not a requirement." .
+
+:RequirementTextShape
+    a sh:PropertyShape ;
+    sh:path proj:text ;
+    sh:minCount 1 ;
+    sh:severity sh:Warning ;
+    sh:message "The requirement has no text." .
+
+:LabeledIssueShape
+    a sh:PropertyShape ;
+    sh:path ( proj:shortName [ sh:inversePath iss:label ] ) ;
+    sh:minCount 1 ;
+    sh:message "No issue is labeled with the requirement's short name." .
+
+:IssueStateShape
+    a sh:PropertyShape ;
+    sh:path ( proj:shortName [ sh:inversePath iss:label ] iss:state ) .
+
+:IssueTitleShape
+    a sh:PropertyShape ;
+    sh:path ( proj:shortName [ sh:inversePath iss:label ] iss:title ) .

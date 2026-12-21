@@ -8,7 +8,7 @@
 mdl:
     a owl:Ontology ;
     rdfs:label "Weft model vocabulary" ;
-    rdfs:comment "The terms of the model holon's description and of a version or source holon's context (docs/graph-contract.md, Holons; decision 0010). The namespace is a draft until zwelz3/weft#15 chooses the domain of Weft's own vocabulary." ;
+    rdfs:comment "The terms of the model holon's description, of a version or source holon's context, and of the provenance record of an intent run (docs/graph-contract.md, Holons and Intents; decision 0010). The namespace is a draft until zwelz3/weft#15 chooses the domain of Weft's own vocabulary." ;
     vs:term_status "draft" .
 
 mdl:project
@@ -177,4 +177,31 @@ mdl:synchronizedFrom
     rdfs:label "synchronized from" ;
     rdfs:comment "The system outside git from which the state a source holon holds was read, in the source holon's context. An issue system is named by the base of the IRIs of its issues." ;
     rdfs:domain cga:Holon ;
+    vs:term_status "draft" .
+
+mdl:definitionHead
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy mdl: ;
+    rdfs:label "definition HEAD" ;
+    rdfs:comment "The full hash of the commit HEAD named in the working tree a project intent's definition was read from, in the provenance record of a run of the intent, on the intent's shape graph. Present when mdl:definitionHeadNamesCommit is true." ;
+    rdfs:domain owl:Ontology ;
+    rdfs:range xsd:string ;
+    vs:term_status "draft" .
+
+mdl:definitionHeadNamesCommit
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy mdl: ;
+    rdfs:label "definition HEAD names a commit" ;
+    rdfs:comment "Whether HEAD named a commit in the working tree a project intent's definition was read from, in the provenance record of a run of the intent, on the intent's shape graph." ;
+    rdfs:domain owl:Ontology ;
+    rdfs:range xsd:boolean ;
+    vs:term_status "draft" .
+
+mdl:definitionDiffersFromHead
+    a owl:DatatypeProperty ;
+    rdfs:isDefinedBy mdl: ;
+    rdfs:label "definition differs from HEAD" ;
+    rdfs:comment "False when the tree of the commit HEAD names holds each file of a project intent's definition with the mode and object id git add would give the working tree's file, and true otherwise, including when HEAD names no commit. In the provenance record of a run of the intent, on the intent's shape graph." ;
+    rdfs:domain owl:Ontology ;
+    rdfs:range xsd:boolean ;
     vs:term_status "draft" .

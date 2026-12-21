@@ -1,0 +1,7 @@
+contract = "0.15.4"
+label = "Status of a requirement's issues"
+focus = "RequirementShape"
+version = { shipped = "requirement.rq" }
+
+[sources]
+issues = "labeled-issues.rq"
