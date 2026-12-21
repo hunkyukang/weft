@@ -24,8 +24,9 @@ of each ref holds that short name. A node neither pass pairs matches no node
 of the other ref. Rows, components, and the nodes gaps name are matched by
 this one pairing, so an element whose toolkit identifier changes between two
 refs, as every element of a renamed source file does, is matched by its short
-name, and an element whose short name changes or is removed is matched by its
-IRI. A comparison states what it covers (``COMPARISON_SCOPE``). The issue
+name, and an element whose short name changes or is removed, and whose IRI
+stays the same, is matched by its IRI. A comparison states what it covers
+(``COMPARISON_SCOPE``). The issue
 states, and the inventory states and tags of tests, are not compared when
 only one of the two refs has an issue snapshot, or a test inventory, paired
 with it, and the comparison states so.

@@ -1080,6 +1080,34 @@ def test_an_unpaired_node_is_paired_by_a_short_name_one_unpaired_node_of_each_re
     assert comparison.changed_components == ()
 
 
+def test_a_changed_row_paired_by_its_short_name_is_rendered_with_its_changes():
+    def requirement_row(iri, text):
+        unset = [()] * (len(report.Row._fields) - 3)
+        return report.Row(report.Labeled(iri, "R-1"), None, (text,), *unset)
+
+    old, new = "urn:x:a/requirement/R-1", "urn:x:b/requirement/R-1"
+    base = Report(
+        "refs/tags/v1",
+        "a" * 40,
+        (),
+        (requirement_row(old, "old"),),
+        (),
+        (),
+        short_names=((old, "R-1"),),
+    )
+    other = Report(
+        "refs/heads/main",
+        "b" * 40,
+        (),
+        (requirement_row(new, "new"),),
+        (),
+        (),
+        short_names=((new, "R-1"),),
+    )
+    lines = render_comparison(compare(base, other)).splitlines()
+    assert "| changed | R-1 | Text: +new, -old |" in lines
+
+
 def test_only_the_unpaired_nodes_that_hold_a_short_name_are_counted():
     first, second = component("urn:x:a/first", "CMP-1"), component("urn:x:b/second", "CMP-1")
     comparison = compared_components(
