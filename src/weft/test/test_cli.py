@@ -795,7 +795,7 @@ def test_the_other_commands_still_exit_with_1_when_they_cannot_run(configured, c
     assert main(["report", "v9"]) == 1
     assert main(INIT) == 1
     assert main(["sync", "issues"]) == 1
-    assert errors(capsys)[-1].endswith('has adapter = "issues" and no "at"')
+    assert errors(capsys)[-1].endswith('has adapter = "issues", the key kind "issue", and no "at"')
 
 
 @pytest.mark.parametrize("command", ["check", "validate"])

@@ -99,13 +99,28 @@ identifier = "pytest-node-id"
 
 A `[source.<name>]` table with the adapter `test-results` names a JUnit XML report and the commit its run tested. `weft report` then shows, beside each test a requirement links to, whether the paired inventory holds it and its latest result with that commit, and lists the test keys that resolve to no inventoried test.
 
-`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`, and the snapshot is committed with the model. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues` and whose key kind is `issue`, and the snapshot is committed with the model. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
 
 ```sh
 weft sync issues
 ```
 
-`weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with one issue snapshot, and a snapshot is read only under the `issue` key-kind base it was synchronized from.
+`weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with at most one issue snapshot whose key kind resolves to a given base, and a snapshot is read only under the base of its key kind, which is the base it was synchronized from.
+
+A project whose issues are in another issue system writes the snapshot with its own synchronization step, in the same form, with keys such as `PROJ-123` in its `key` column. Its `[source.<name>]` table names the key kind of the model's keys for that system, and the report shows the state of each issue a key of that kind names:
+
+```toml
+[key-kind.ticket]
+base = "https://tracker.example.org/browse/"
+
+[source.tickets-main]
+adapter = "issues"
+path = "data/tickets.csv"
+ref = "main"
+kind = "ticket"
+```
+
+`docs/graph-contract.md` (Issue snapshots) states the snapshot's form.
 
 ## Model documentation
 

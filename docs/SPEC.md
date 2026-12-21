@@ -355,15 +355,21 @@ This specification states what Weft builds, as requirements with acceptance crit
   - priority: SHOULD
   - implementation: verified
   - constrains: IssueAdapter
-  - acceptance: Given a recorded issue snapshot, when the adapter runs, then each issue's key, status, and resolution are in the source holon, and the snapshot's synchronization time is in the source holon's context.
+  - acceptance: Given a recorded issue snapshot and the key kind its source names, when the adapter runs, then each issue is minted as the target of its key of that kind, which need not be a number, each issue's key, status, and resolution are in the source holon, and the snapshot's synchronization time is in the source holon's context.
   - verifiedBy: src/weft/test/test_issues.py::test_a_synchronization_pages_through_every_issue_and_pull_request
   - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_writes_the_snapshot_the_configuration_names
   - verifiedBy: src/weft/test/test_issues.py::test_an_issue_is_minted_as_the_target_of_its_key_with_its_state
   - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_reads_the_repository_whose_issues_the_issue_base_names
   - verifiedBy: src/weft/test/test_issues.py::test_a_snapshot_is_refused_under_the_base_of_another_issue_system
   - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_state
-  - verifiedBy: src/weft/test/test_report.py::test_weft_report_refuses_two_issue_snapshots_paired_with_one_ref
-  - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_snapshot_holds_the_issue_the_model_tracks_and_uses_every_issue_term
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_refuses_two_issue_snapshots_of_one_base_paired_with_one_ref
+  - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_snapshots_hold_the_issues_the_model_tracks_and_use_every_issue_term
+  - verifiedBy: src/weft/test/test_issues.py::test_a_key_that_is_not_a_number_resolves_under_the_key_kind_its_source_names
+  - verifiedBy: src/weft/test/test_issues.py::test_a_snapshot_written_before_the_key_column_gives_its_triples_and_each_issues_key
+  - verifiedBy: src/weft/test/test_issues.py::test_a_snapshot_is_read_under_the_base_of_its_key_kind
+  - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_writes_only_the_snapshots_of_the_issue_key_kind
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_reads_issue_snapshots_of_two_key_kinds_paired_with_one_ref
+  - verifiedBy: src/weft/test/test_configuration.py::test_an_issue_snapshots_key_kind_may_take_its_base_from_another_file
   - verifiedBy: src/weft/test/test_holons.py::test_an_issue_snapshots_source_holon_states_its_synchronization_time_in_its_context
   - verifiedBy: src/weft/test/test_report.py::test_weft_report_shows_each_linked_issues_state_without_a_network_request
   - verifiedBy: src/weft/test/test_cli.py::test_validation_and_a_report_neither_synchronize_issues_nor_make_a_network_request

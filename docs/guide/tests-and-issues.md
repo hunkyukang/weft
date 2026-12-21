@@ -76,7 +76,7 @@ Each test a requirement links to is shown with its latest result for each tested
 
 ## Issues
 
-`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. It writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues`. The repository is the one the `issue` key-kind base names, which has the form `https://github.com/{owner}/{name}/issues/`. The issues of this guide's project are not on GitHub, so the command refuses:
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. It writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues` and whose `kind` is `issue`, which it is when the table states none. The repository is the one the `issue` key-kind base names, which has the form `https://github.com/{owner}/{name}/issues/`. The issues of this guide's project are not on GitHub, so the command refuses:
 
 ```{literalinclude} example/5-tests/issues-source.toml
 :language: toml
