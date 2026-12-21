@@ -708,6 +708,10 @@ class Check(NamedTuple):
     """The output of ``check``."""
     elsewhere: tuple[str, ...]
     """The paths of the project's sources that hold a finding ``paths`` leaves out, sorted."""
+    unread: ConfigurationError | OSError | None = None
+    """The error the project's configuration could not be read with, when the requirement
+    short-name collisions were grouped by library package because of it, and ``None``
+    otherwise."""
 
 
 SHORT_NAME_RULE = "weft-requirement-short-name"
@@ -726,21 +730,25 @@ def project_configuration(project: Project) -> Configuration:
     return read_configuration(project.configuration_file, *libraries)
 
 
-def collided(tree: WorkingTree, project: Project) -> list[Collision]:
+def collided(
+    tree: WorkingTree, project: Project
+) -> tuple[list[Collision], ConfigurationError | OSError | None]:
     """Return the requirements of ``tree`` whose short names collide, as
     ``weft.toolkit.requirement_collisions`` returns them under the project's
-    configuration, or under none when the configuration is invalid or cannot be read.
+    configuration, or under none when the configuration is invalid or cannot be
+    read, with the error it could not be read with, or ``None``.
 
     Raises:
         sysmlv2.Error: The standard library cannot be loaded.
     """
+    unread: ConfigurationError | OSError | None = None
     try:
         configuration: Configuration | None = project_configuration(project)
-    except (ConfigurationError, OSError):
-        configuration = None
+    except (ConfigurationError, OSError) as error:
+        configuration, unread = None, error
     session = sysmlv2.Session.from_sources(tree.texts())
     session.load_library(str(project.library))
-    return requirement_collisions(session, configuration)
+    return requirement_collisions(session, configuration), unread
 
 
 def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
@@ -775,8 +783,10 @@ def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
                 "span": span(source, at, at),
             }
         )
-    collisions = (
-        [] if any(finding.stage == PARSE for finding in findings) else collided(tree, project)
+    collisions, unread = (
+        ([], None)
+        if any(finding.stage == PARSE for finding in findings)
+        else collided(tree, project)
     )
     for collision in collisions:
         source = tree.by_name.get(collision.second.unit)
@@ -800,7 +810,7 @@ def checking(project: Project, paths: Sequence[str] | None = None) -> Check:
         "findings": reported,
         "untracked": untracked_sources(project.root, working_model(project).sources),
     }
-    return Check(output, tuple(sorted(elsewhere)))
+    return Check(output, tuple(sorted(elsewhere)), unread)
 
 
 def check(project: Project, paths: Sequence[str] | None = None) -> CheckOutput:

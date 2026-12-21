@@ -718,6 +718,54 @@ def warnings_written() -> list[str]:
     return list(COMMAND_THREADS.get(threading.get_ident(), []))
 
 
+PER_PACKAGE = (
+    "weft: requirement short-name collisions were checked within each library package only, "
+    "because the configuration could not be read: "
+)
+"""The start of the line ``weft check`` writes on standard error before the reason the
+configuration could not be read."""
+
+
+def reported_failures() -> tuple[type[Exception], ...]:
+    """Return the exceptions :func:`main` writes as one line each.
+
+    Returns:
+        ``ValueError``, and the toolkit's exceptions when its bindings are installed.
+    """
+    try:
+        import sysmlv2
+
+        from weft.toolkit import ToolkitError
+    except ImportError:
+        return (ValueError,)
+    return (ValueError, ToolkitError, sysmlv2.Error)
+
+
+BINDINGS = "sysmlv2"
+"""The import name of sysml-toolkit's Python bindings."""
+
+
+def unnamed_failure(error: Exception) -> str:
+    """Return the problem :func:`main` writes for an exception it does not name."""
+    if isinstance(error, ModuleNotFoundError) and error.name == BINDINGS:
+        return (
+            f"the sysml-toolkit bindings (the Python package {BINDINGS}) are not installed; "
+            "build and install them with scripts/build_toolkit.py --install in a checkout of Weft"
+        )
+    return f"{type(error).__name__}: {error}"
+
+
+def problems_of(error: Exception) -> Sequence[str]:
+    """Return the problems :func:`main` writes for an exception a subcommand raises."""
+    if isinstance(error, OSError):
+        return [f"{error.filename}: {error.strerror}" if error.filename else str(error)]
+    if isinstance(error, CommandError | ConfigurationError):
+        return error.problems
+    if isinstance(error, reported_failures()):
+        return [str(error)]
+    return [unnamed_failure(error)]
+
+
 def run_check(arguments: argparse.Namespace) -> Outcome:
     """Return the output and the exit status of ``weft check``.
 
@@ -725,6 +773,9 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
     (``weft.service.checking``). The status is 0 when it passes and 1 when it
     finds anything, in a source the paths select or in another. When every
     finding is in another source, a line on standard error names those sources.
+    When the configuration cannot be read, a line on standard error says that
+    requirement short-name collisions were checked within each library package
+    only, and gives the reason, with ``--json`` too.
 
     Raises:
         CommandError: As :func:`served_project` states.
@@ -734,8 +785,11 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
     """
     from weft.service import checking
 
-    checked, elsewhere = checking(served_project(arguments), arguments.paths or None)
+    checked, elsewhere, unread = checking(served_project(arguments), arguments.paths or None)
     status = 0 if checked["passed"] else FOUND
+    if unread is not None:
+        reason = one_line("; ".join(problems_of(unread)))
+        print(escaped(PER_PACKAGE + reason), file=sys.stderr)
     if arguments.json:
         return Outcome(json.dumps({**checked, "warnings": warnings_written()}, indent=2), status)
     note_untracked(checked["untracked"])
@@ -1015,46 +1069,6 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
 }
 """The function that runs each subcommand and returns its output, with its exit
 status when that is not 0."""
-
-
-def reported_failures() -> tuple[type[Exception], ...]:
-    """Return the exceptions :func:`main` writes as one line each.
-
-    Returns:
-        ``ValueError``, and the toolkit's exceptions when its bindings are installed.
-    """
-    try:
-        import sysmlv2
-
-        from weft.toolkit import ToolkitError
-    except ImportError:
-        return (ValueError,)
-    return (ValueError, ToolkitError, sysmlv2.Error)
-
-
-BINDINGS = "sysmlv2"
-"""The import name of sysml-toolkit's Python bindings."""
-
-
-def unnamed_failure(error: Exception) -> str:
-    """Return the problem :func:`main` writes for an exception it does not name."""
-    if isinstance(error, ModuleNotFoundError) and error.name == BINDINGS:
-        return (
-            f"the sysml-toolkit bindings (the Python package {BINDINGS}) are not installed; "
-            "build and install them with scripts/build_toolkit.py --install in a checkout of Weft"
-        )
-    return f"{type(error).__name__}: {error}"
-
-
-def problems_of(error: Exception) -> Sequence[str]:
-    """Return the problems :func:`main` writes for an exception a subcommand raises."""
-    if isinstance(error, OSError):
-        return [f"{error.filename}: {error.strerror}" if error.filename else str(error)]
-    if isinstance(error, CommandError | ConfigurationError):
-        return error.problems
-    if isinstance(error, reported_failures()):
-        return [str(error)]
-    return [unnamed_failure(error)]
 
 
 REPLACED: dict[str, Any] = globals().get("REPLACED", {})

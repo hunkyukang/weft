@@ -1312,15 +1312,25 @@ def test_an_error_line_of_weft_escapes_control_characters(configured, monkeypatc
     assert capsys.readouterr().err == "weft: RuntimeError: an IRI \\x1b]0;title\\x07 here\n"
 
 
+PER_PACKAGE = (
+    "weft: requirement short-name collisions were checked within each library package only, "
+    "because the configuration could not be read: "
+)
+
+
 def test_the_notes_of_weft_escape_control_characters(configured, monkeypatch, capsys):
     cli.note_untracked(["a\x1b.sysml"])
     assert capsys.readouterr().err == "weft: a\\x1b.sysml is not tracked by git and was not read\n"
     checked = {"passed": False, "findings": [], "untracked": []}
-    monkeypatch.setattr("weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"]))
-    assert main(["check", "pump.sysml"]) == 1
-    assert capsys.readouterr().err == (
-        "weft: the findings are in sources outside the paths given: b\\x1b.sysml\n"
+    unread = FileNotFoundError(2, "No such file or directory", "c\x1b.toml")
+    monkeypatch.setattr(
+        "weft.service.checking", lambda *arguments: (checked, ["b\x1b.sysml"], unread)
     )
+    assert main(["check", "pump.sysml"]) == 1
+    assert errors(capsys) == [
+        f"{PER_PACKAGE}c\\x1b.toml: No such file or directory",
+        "weft: the findings are in sources outside the paths given: b\\x1b.sysml",
+    ]
 
 
 def test_the_unresolved_key_note_escapes_control_characters(configured, monkeypatch, capsys):
@@ -1528,9 +1538,40 @@ def test_check_reports_a_short_name_a_library_package_under_the_project_base_sha
 
 
 def test_check_runs_without_a_configuration_file_it_can_read(configured, capsys):
-    arguments = ["--configuration", "missing.toml", "--root", ".", "--sources", "*.sysml"]
-    assert main(["check", *arguments, "--profile"]) == 0
-    assert capsys.readouterr().err == ""
+    arguments = ["check", "--configuration", "missing.toml", "--root", ".", "--sources", "*.sysml"]
+    assert main([*arguments, "--profile"]) == 0
+    assert capsys.readouterr() == (
+        "",
+        f"{PER_PACKAGE}{configured / 'missing.toml'}: No such file or directory\n",
+    )
+    assert main([*arguments, "--profile", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "passed": True,
+        "findings": [],
+        "untracked": [],
+        "warnings": [],
+    }
+    assert captured.err.startswith(PER_PACKAGE)
+
+
+def test_check_says_collisions_were_checked_per_library_package_when_the_configuration_is_invalid(
+    configured, capsys
+):
+    (configured / "library.sysml").write_text(
+        "library package Lib {\n\trequirement <'R-1'> r;\n}\n"
+        "library package Other {\n\trequirement <'R-1'> r;\n}\n",
+        encoding="utf-8",
+    )
+    (configured / "weft.toml").write_text("[project]\nbase = 3\n", encoding="utf-8")
+    git(configured, "add", "-A")
+    assert main(["check", "--sources", "*.sysml", "--profile"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"{PER_PACKAGE}{configured / 'weft.toml'}: project.base must be an absolute IRI ending "
+        "in '/' or '#', not 3\n"
+    )
 
 
 @pytest.fixture
