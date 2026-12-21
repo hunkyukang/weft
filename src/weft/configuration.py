@@ -1210,7 +1210,7 @@ def checked_issue_kind(
 
     Args:
         source: A source holon; one whose ``kind`` is ``None`` or
-            :data:`ISSUE_KIND` is not checked, so a file 0.15.1 read is read as before.
+            :data:`ISSUE_KIND` is not checked.
         sources: Every source holon of the configuration.
         bases: The base of each key kind.
         forms: The identifier form of each key kind, ``None`` for one without.

@@ -1382,6 +1382,13 @@ def test_weft_report_refuses_two_issue_snapshots_of_one_base_paired_with_one_ref
         "a ref pairs with one issue snapshot of each base, so that a report shows one state "
         "of an issue\n"
     )
+    committed = (directory / CONFIGURATION_FILE).read_text(encoding="utf-8")
+    uncommitted = committed.replace(
+        f'[key-kind.gh]\nbase = "{ISSUE}"', f'[key-kind.gh]\nbase = "{ISSUE}gh/"'
+    )
+    (directory / CONFIGURATION_FILE).write_text(uncommitted, encoding="utf-8")
+    assert main(report_arguments(directory, library)) == 1
+    assert "resolve to one base" in capsys.readouterr().err
 
 
 TICKET = "https://example.org/weft/gap-fixture/ticket/"

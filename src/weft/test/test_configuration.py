@@ -417,6 +417,15 @@ def test_an_issue_snapshots_key_kind_is_refused_only_beside_a_source_that_mints_
         ("weft.toml", alone + '[key-kind.test]\nbase = "https://example.org/p/test/"\n')
     )
     assert [found.kind for found in configuration.sources] == ["test"]
+    hashes = (
+        source(adapter="issues", path="i.csv", ref="main", kind="change")
+        + '[key-kind.change]\nbase = "https://example.org/p/commit/"\n'
+        + '[key-kind.commit]\nbase = "https://example.org/p/commit/"\n'
+        + '[source.results]\nadapter = "test-results"\npath = "r.xml"\n'
+        + f'at = "{HASH}"\ntested-commit = "{HASH}"\n'
+    )
+    with pytest.raises(ConfigurationError, match="is the base of the key kind 'commit'"):
+        parse_configuration(("weft.toml", hashes))
 
 
 def test_an_issue_snapshots_key_kind_may_take_its_base_from_another_file():
