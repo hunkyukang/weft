@@ -2,7 +2,7 @@
 spec_id: weft-001
 title: Weft, a SysML v2 digital thread with git as the record
 spec_base: https://zwelz3.github.io/weft/spec.ttl#
-version: 0.0.3
+version: 0.0.4
 status: draft
 authors: [zwelz3]
 ---
