@@ -21,7 +21,13 @@ from typing import NamedTuple
 
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 
-from weft.configuration import ISSUE_KIND, Configuration, key_kind_setting
+from weft.configuration import (
+    COMMIT_KIND,
+    ISSUE_KIND,
+    TEST_KIND,
+    Configuration,
+    key_kind_setting,
+)
 from weft.normative import REQUIREMENT_METACLASSES, escape_name, resolve_key
 from weft.vocabulary import DICTIONARY, ISSUE, TEST, TOOLKIT_PROPERTY
 
@@ -48,12 +54,6 @@ DICTIONARY_COLUMNS = ("kind", "name", "id")
 INVENTORY_COLUMNS = ("test", "requirements")
 TAG_SEPARATOR = ";"
 DIGITS = re.compile(r"[0-9]+")
-
-TEST_KIND = "test"
-"""The key kind a test is minted under."""
-
-COMMIT_KIND = "commit"
-"""The key kind a commit is minted under."""
 
 ISSUE_COLUMNS = (
     "key",

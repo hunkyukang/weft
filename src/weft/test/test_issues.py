@@ -656,9 +656,10 @@ def test_weft_sync_issues_refuses_two_snapshots_of_one_ref_before_any_request(
     monkeypatch.setattr(issues, "request_page", responses(PAGES, requests))
     assert main(sync_arguments(project)) == 1
     assert capsys.readouterr().err == (
-        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots of the key "
-        "kind 'issue' paired with refs/heads/main; a ref pairs with one issue snapshot of a "
-        "key kind, so that a report shows one state of an issue\n"
+        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots paired with "
+        "refs/heads/main whose key kinds 'issue' and 'issue' resolve to one base, "
+        f"{BASE}; a ref pairs with one issue snapshot of each base, so that a report shows "
+        "one state of an issue\n"
     )
     assert requests == []
     assert not (top / "data").exists()

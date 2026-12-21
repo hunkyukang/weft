@@ -144,6 +144,16 @@ the ref's commit."""
 ADAPTERS = (*PAIRED_ADAPTERS, TEST_RESULTS_ADAPTER)
 ISSUE_KIND = "issue"
 """The key kind an issue snapshot's keys resolve under when its source states no ``kind``."""
+TEST_KIND = "test"
+"""The key kind a test is minted under."""
+COMMIT_KIND = "commit"
+"""The key kind a commit is minted under."""
+MINTED_KINDS: Mapping[str, tuple[str, ...]] = {
+    DICTIONARY_ADAPTER: ("command", "event", "telemetry"),
+    TEST_INVENTORY_ADAPTER: (TEST_KIND,),
+    TEST_RESULTS_ADAPTER: (TEST_KIND, COMMIT_KIND),
+}
+"""The key kinds each adapter other than ``issues`` mints its records under."""
 EXCLUDED_IRI_CHARACTERS = frozenset('<>"{}|\\^`')
 REF_NAME_EXCLUDED_CHARACTERS = frozenset("~^:?*[\\ \x7f") | {chr(code) for code in range(0x20)}
 REF_NAME_EXCLUDED_SEQUENCES = ("..", "@{", "//")
@@ -1188,6 +1198,56 @@ def merge_identifier_forms(forms: dict[str, str | None], kinds: Any, path: str) 
     problems.check()
 
 
+def checked_issue_kind(
+    source: ConfiguredSource,
+    sources: list[ConfiguredSource],
+    bases: Mapping[str, str],
+    forms: Mapping[str, str | None],
+    path: str,
+) -> None:
+    """Refuse an issue snapshot's key kind that its keys cannot resolve under as the
+    model's keys of that kind do, or under which another source mints its records.
+
+    Args:
+        source: A source holon; one whose ``kind`` is ``None`` or
+            :data:`ISSUE_KIND` is not checked, so a file 0.15.1 read is read as before.
+        sources: Every source holon of the configuration.
+        bases: The base of each key kind.
+        forms: The identifier form of each key kind, ``None`` for one without.
+        path: The name of the file that names ``source``.
+
+    Raises:
+        ConfigurationError: The kind has no base; its identifier form is
+            ``pytest-node-id``; or its base is the base
+            of a key kind of :data:`MINTED_KINDS` that another source's adapter
+            mints its records under.
+    """
+    kind = source.kind
+    if kind in (None, ISSUE_KIND):
+        return
+    setting = source_setting(source.name, KIND_KEY)
+    base = bases.get(kind)
+    if base is None:
+        raise ConfigurationError(
+            f"{path}: {setting} names the key kind {kind!r}, and "
+            f"{key_kind_setting(kind)} is not set"
+        )
+    if forms.get(kind) == PYTEST_NODE_ID:
+        raise ConfigurationError(
+            f"{path}: {setting} names the key kind {kind!r}, whose identifier is "
+            f"{PYTEST_NODE_ID}; an issue snapshot's keys resolve as written, and the model's "
+            "keys of that kind do not"
+        )
+    for other in sources:
+        for minted in MINTED_KINDS.get(other.adapter, ()):
+            if bases.get(minted) == base:
+                raise ConfigurationError(
+                    f"{path}: {setting} names the key kind {kind!r}, whose base {base} is the "
+                    f"base of the key kind {minted!r}, under which the {other.adapter} source "
+                    f"{other.name!r} mints its records"
+                )
+
+
 TABLES = frozenset(table.name for table in SCHEMA)
 PROJECT_FILE_TABLES = (*REF_TABLES, SOURCE_TABLE, INTENT_TABLE)
 
@@ -1219,7 +1279,7 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
             library package or one key kind; a key kind's ``identifier`` is
             not one of :data:`IDENTIFIER_FORMS` or differs between two documents;
             or an issue snapshot's ``kind`` names a key kind other than
-            :data:`ISSUE_KIND` that no document gives a base.
+            :data:`ISSUE_KIND` that :func:`checked_issue_kind` refuses.
             The error holds every such problem of every document.
     """
     base: str | None = None
@@ -1290,11 +1350,8 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
         if invalid:
             problems.add(f"{path}: key kinds {invalid} do not match {KEY_KIND.pattern}")
     for source in sources:
-        if source.kind not in (None, ISSUE_KIND) and source.kind not in keys:
-            problems.add(
-                f"{sourced_from[source.name]}: {source_setting(source.name, KIND_KEY)} names "
-                f"the key kind {source.kind!r}, and {key_kind_setting(source.kind)} is not set"
-            )
+        with problems.collecting():
+            checked_issue_kind(source, sources, keys, forms, sourced_from[source.name])
     problems.check()
     return Configuration(
         base,

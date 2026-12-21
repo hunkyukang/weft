@@ -5,7 +5,9 @@ import subprocess
 
 import pytest
 
+from weft.adapters import DICTIONARY_CLASSES
 from weft.configuration import (
+    MINTED_KINDS,
     Configuration,
     ConfigurationError,
     ConfiguredIntent,
@@ -397,6 +399,26 @@ def source(**keys):
     return PROJECT + "[source.s]\n" + "".join(f'{key} = "{value}"\n' for key, value in keys.items())
 
 
+def test_the_key_kinds_a_dictionary_mints_under_are_its_kind_column_values():
+    assert set(MINTED_KINDS["dictionary"]) == set(DICTIONARY_CLASSES)
+
+
+def test_an_issue_snapshots_key_kind_is_refused_only_beside_a_source_that_mints_under_its_base():
+    text = (
+        source(adapter="issues", path="i.csv", ref="main", kind="test")
+        + '[key-kind.test]\nbase = "https://example.org/p/test/"\n'
+        + '[source.results]\nadapter = "test-results"\npath = "r.xml"\n'
+        + f'at = "{HASH}"\ntested-commit = "{HASH}"\n'
+    )
+    with pytest.raises(ConfigurationError, match="under which the test-results source"):
+        parse_configuration(("weft.toml", text))
+    alone = source(adapter="issues", path="i.csv", ref="main", kind="test")
+    configuration = parse_configuration(
+        ("weft.toml", alone + '[key-kind.test]\nbase = "https://example.org/p/test/"\n')
+    )
+    assert [found.kind for found in configuration.sources] == ["test"]
+
+
 def test_an_issue_snapshots_key_kind_may_take_its_base_from_another_file():
     tickets = 'kind = "ticket"\n'
     project = source(adapter="issues", path="i.csv", ref="main") + tickets
@@ -490,6 +512,23 @@ RESULTS = {"adapter": "test-results", "path": "r.xml", "at": HASH, "tested-commi
         (
             PROJECT + '[source.s]\nadapter = "issues"\npath = "i.csv"\nref = "main"\nkind = 1\n',
             r'source\."s"\.kind must name a key kind, which matches .*, not 1$',
+        ),
+        (
+            source(adapter="issues", path="i.csv", ref="main", kind="test")
+            + '[key-kind.test]\nbase = "https://example.org/p/test/"\n'
+            + 'identifier = "pytest-node-id"\n',
+            r'^.*weft\.toml: source\."s"\.kind names the key kind \'test\', whose identifier is '
+            r"pytest-node-id; an issue snapshot's keys resolve as written, and the model's keys "
+            r"of that kind do not$",
+        ),
+        (
+            source(adapter="issues", path="i.csv", ref="main", kind="check")
+            + '[key-kind.check]\nbase = "https://example.org/p/test/"\n'
+            + '[key-kind.test]\nbase = "https://example.org/p/test/"\n'
+            + '[source.tests]\nadapter = "test-inventory"\npath = "t.csv"\nref = "main"\n',
+            r'^.*weft\.toml: source\."s"\.kind names the key kind \'check\', whose base '
+            r"https://example\.org/p/test/ is the base of the key kind 'test', under which the "
+            r"test-inventory source 'tests' mints its records$",
         ),
         (
             source(adapter="issues", path="i.csv", ref="main", kind="ticket"),

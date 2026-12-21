@@ -1149,8 +1149,15 @@ def test_an_issue_snapshot_is_minted_with_the_bases_of_its_refs_configuration(
     assert f"{ISSUE}1 (trackedBy, open)" in capsys.readouterr().out
 
 
-def test_weft_report_refuses_two_issue_snapshots_of_one_key_kind_paired_with_one_ref(
-    library, tmp_path, capsys
+@pytest.mark.parametrize(
+    ("kind", "table"),
+    [
+        ("issue", 'kind = "issue"\n'),
+        ("gh", f'kind = "gh"\n\n[key-kind.gh]\nbase = "{ISSUE}"\n'),
+    ],
+)
+def test_weft_report_refuses_two_issue_snapshots_of_one_base_paired_with_one_ref(
+    library, tmp_path, capsys, kind, table
 ):
     directory = gap_repository(tmp_path)
     older = (GAPS / "issues.csv").read_text(encoding="utf-8")
@@ -1163,7 +1170,7 @@ def test_weft_report_refuses_two_issue_snapshots_of_one_key_kind_paired_with_one
         configuration.write(
             '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
             '\n[source.issues-older]\nadapter = "issues"\npath = "older.csv"\n'
-            'ref = "refs/heads/main"\nkind = "issue"\n'
+            f'ref = "refs/heads/main"\n{table}'
         )
     git(directory, "add", ".")
     git(directory, "commit", "-q", "-m", "Pair two issue snapshots with main")
@@ -1171,9 +1178,10 @@ def test_weft_report_refuses_two_issue_snapshots_of_one_key_kind_paired_with_one
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots of the key "
-        "kind 'issue' paired with refs/heads/main; a ref pairs with one issue snapshot of a "
-        "key kind, so that a report shows one state of an issue\n"
+        "weft: the sources 'issues-main' and 'issues-older' are issue snapshots paired with "
+        f"refs/heads/main whose key kinds 'issue' and {kind!r} resolve to one base, {ISSUE}; "
+        "a ref pairs with one issue snapshot of each base, so that a report shows one state "
+        "of an issue\n"
     )
 
 

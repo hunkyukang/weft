@@ -362,7 +362,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_issues.py::test_weft_sync_issues_reads_the_repository_whose_issues_the_issue_base_names
   - verifiedBy: src/weft/test/test_issues.py::test_a_snapshot_is_refused_under_the_base_of_another_issue_system
   - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_state
-  - verifiedBy: src/weft/test/test_report.py::test_weft_report_refuses_two_issue_snapshots_of_one_key_kind_paired_with_one_ref
+  - verifiedBy: src/weft/test/test_report.py::test_weft_report_refuses_two_issue_snapshots_of_one_base_paired_with_one_ref
   - verifiedBy: src/weft/test/test_issues.py::test_the_corpus_snapshots_hold_the_issues_the_model_tracks_and_use_every_issue_term
   - verifiedBy: src/weft/test/test_issues.py::test_a_key_that_is_not_a_number_resolves_under_the_key_kind_its_source_names
   - verifiedBy: src/weft/test/test_issues.py::test_a_snapshot_written_before_the_key_column_gives_its_triples_and_each_issues_key

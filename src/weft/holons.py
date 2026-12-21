@@ -20,6 +20,7 @@ from weft import __version__, profile
 from weft.adapters import SourceGraph
 from weft.configuration import (
     CLOSED_KEY,
+    ISSUE_KIND,
     ISSUES_ADAPTER,
     REF_KEY,
     Configuration,
@@ -277,27 +278,36 @@ def add_layer(
     return dataset.register_layer(holon, graph_iri, layer)
 
 
-def refuse_two_issue_snapshots(paired: Iterable[tuple[ConfiguredSource, RecordedRef]]) -> None:
-    """Refuse two issue snapshots of one key kind paired with one ref.
+def refuse_two_issue_snapshots(
+    paired: Iterable[tuple[ConfiguredSource, RecordedRef, Configuration]],
+) -> None:
+    """Refuse two issue snapshots paired with one ref whose key kinds resolve to one base.
 
     Args:
-        paired: Source holons, each with the recorded ref it pairs with.
+        paired: Source holons, each with the recorded ref it pairs with and the
+            configuration that ref is derived with, which gives each key kind's base.
 
     Raises:
         weft.configuration.ConfigurationError: Two sources whose adapter is
-            ``issues`` and whose ``kind`` is the same pair with one ref.
+            ``issues`` pair with one ref, and their key kinds have one base in
+            that ref's configuration, or are one key kind that has no base there.
     """
-    snapshots: dict[tuple[RecordedRef, str | None], str] = {}
-    for source, ref in sorted(paired, key=lambda pair: pair[0].name):
+    snapshots: dict[tuple[RecordedRef, str | None, str | None], ConfiguredSource] = {}
+    for source, ref, configuration in sorted(paired, key=lambda pair: pair[0].name):
         if source.adapter != ISSUES_ADAPTER:
             continue
-        earlier = snapshots.setdefault((ref, source.kind), source.name)
-        if earlier != source.name:
-            raise ConfigurationError(
-                f"the sources {earlier!r} and {source.name!r} are issue snapshots of the key "
-                f"kind {source.kind!r} paired with {ref.full_name}; a ref pairs with one issue "
-                "snapshot of a key kind, so that a report shows one state of an issue"
-            )
+        kind = source.kind or ISSUE_KIND
+        base = configuration.key_bases.get(kind)
+        earlier = snapshots.setdefault((ref, base, None if base else kind), source)
+        if earlier.name == source.name:
+            continue
+        kinds = f"key kinds {earlier.kind or ISSUE_KIND!r} and {kind!r}"
+        shared = f"resolve to one base, {base}" if base else "have no base"
+        raise ConfigurationError(
+            f"the sources {earlier.name!r} and {source.name!r} are issue snapshots paired with "
+            f"{ref.full_name} whose {kinds} {shared}; a ref pairs with one issue snapshot "
+            "of each base, so that a report shows one state of an issue"
+        )
 
 
 def configured_sources(
@@ -323,8 +333,8 @@ def configured_sources(
         weft.configuration.ConfigurationError: ``configuration`` pairs a source
             with a ref it does not record; a source names a branch and a tag
             that are both recorded; two refs' configurations name different
-            sources with one name; or two issue snapshots of one key kind
-            pair with one ref.
+            sources with one name; or two issue snapshots pair with one ref
+            as :func:`refuse_two_issue_snapshots` refuses.
     """
     found: dict[str, tuple[ConfiguredSource, Version | None]] = {}
     for source in configuration.sources:
@@ -348,7 +358,9 @@ def configured_sources(
                     "in the model"
                 )
     refuse_two_issue_snapshots(
-        (source, version.ref) for source, version in found.values() if version is not None
+        (source, version.ref, version.configuration)
+        for source, version in found.values()
+        if version is not None
     )
     return [found[name] for name in sorted(found)]
 

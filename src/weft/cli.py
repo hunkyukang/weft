@@ -907,8 +907,8 @@ def run_sync(arguments: argparse.Namespace) -> str:
             table names a path.
         weft.configuration.ConfigurationError: No configuration file is
             found, the configuration is invalid, sets no ``issue`` key-kind
-            base, or pairs two issue snapshots of one key kind with one ref,
-            which ``weft.holons.configured_sources`` refuses.
+            base, or pairs two issue snapshots with one ref as
+            ``weft.holons.refuse_two_issue_snapshots`` refuses.
         weft.issues.SyncError: The ``issue`` key-kind base names no repository
             on github.com, or GitHub cannot be read.
         OSError: A configuration file cannot be read, or a snapshot cannot be written.
@@ -936,7 +936,7 @@ def run_sync(arguments: argparse.Namespace) -> str:
             f'has adapter = "{ISSUES_ADAPTER}", the key kind "{ISSUE_KIND}", and no "at"'
         )
     refuse_two_issue_snapshots(
-        (source, ref)
+        (source, ref, configuration)
         for source in configuration.sources
         if (ref := configuration.recorded_ref(source)) is not None
     )
