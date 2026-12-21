@@ -1014,39 +1014,96 @@ def test_a_closed_issue_gap_from_a_gap_that_is_not_compared_is_not_compared(
     assert (comparison["opened"], comparison["closed"]) == ([], [])
 
 
-def test_a_component_is_matched_by_a_short_name_its_ref_holds_once_and_else_by_iri():
-    def component(iri, name):
-        return report.Component(report.Labeled(iri, name), (), ())
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("part <'CMP-3'> sparePump", "part sparePump"),
+        ("part <'CMP-1'> mainPump", "part <'CMP-9'> mainPump"),
+    ],
+)
+def test_a_component_whose_short_name_changes_is_matched_by_its_iri(
+    library, tmp_path, capsys, before, after
+):
+    directory = gap_repository(tmp_path)
+    commit = git(directory, "rev-parse", "HEAD")
+    git(directory, "tag", "v1")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(f'\n[tag.v1]\ncommit = "{commit}"\n')
+    source = directory / "gaps.sysml"
+    source.write_text(source.read_text(encoding="utf-8").replace(before, after), encoding="utf-8")
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Change the short name of a component")
+    assert main(report_arguments(directory, library, "--compare", "v1", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    unmatched = set(UNMATCHED) - {"changed"}
+    assert {key: comparison[key] for key in unmatched} == dict.fromkeys(unmatched, [])
 
+
+def component(iri, label):
+    return report.Component(report.Labeled(iri, label), (), ())
+
+
+def compared_components(base_components, base_names, other_components, other_names):
+    """Compare a ref holding ``base_components`` and the short names ``base_names`` with a
+    ref holding ``other_components`` and ``other_names``."""
+    base = Report("refs/tags/v1", "a" * 40, (), (), base_components, (), short_names=base_names)
+    other = Report(
+        "refs/heads/main", "b" * 40, (), (), other_components, (), short_names=other_names
+    )
+    return compare(base, other)
+
+
+def test_a_node_is_paired_by_its_iri_before_its_short_name():
+    kept, taken = component("urn:x:kept", "CMP-9"), component("urn:x:taken", "CMP-1")
+    comparison = compared_components(
+        (component("urn:x:kept", "CMP-1"),),
+        (("urn:x:kept", "CMP-1"),),
+        (kept, taken),
+        (("urn:x:kept", "CMP-9"), ("urn:x:taken", "CMP-1")),
+    )
+    assert comparison.added_components == (taken,)
+    assert comparison.removed_components == ()
+
+
+def test_an_unpaired_node_is_paired_by_a_short_name_one_unpaired_node_of_each_ref_holds():
     named, moved = component("urn:x:a/named", "CMP-9"), component("urn:x:b/named", "CMP-9")
     unnamed, renamed = component("urn:x:a/unnamed", "U"), component("urn:x:b/unnamed", "U")
     twice = component("urn:x:b/twice", "CMP-8")
-    base = Report(
-        "refs/tags/v1",
-        "a" * 40,
-        (),
-        (),
+    comparison = compared_components(
         (named, unnamed),
-        (),
-        short_names=(("urn:x:a/named", "CMP-9"), ("urn:x:a/twice", "CMP-8")),
-    )
-    other = Report(
-        "refs/heads/main",
-        "b" * 40,
-        (),
-        (),
+        (("urn:x:a/named", "CMP-9"), ("urn:x:a/twice", "CMP-8")),
         (moved, renamed, twice),
-        (),
-        short_names=(
-            ("urn:x:b/also-twice", "CMP-8"),
-            ("urn:x:b/named", "CMP-9"),
-            ("urn:x:b/twice", "CMP-8"),
-        ),
+        (("urn:x:b/also-twice", "CMP-8"), ("urn:x:b/named", "CMP-9"), ("urn:x:b/twice", "CMP-8")),
     )
-    comparison = compare(base, other)
     assert comparison.added_components == (renamed, twice)
     assert comparison.removed_components == (unnamed,)
     assert comparison.changed_components == ()
+
+
+def test_only_the_unpaired_nodes_that_hold_a_short_name_are_counted():
+    first, second = component("urn:x:a/first", "CMP-1"), component("urn:x:b/second", "CMP-1")
+    comparison = compared_components(
+        (first, component("urn:x:kept", "CMP-1")),
+        (("urn:x:a/first", "CMP-1"), ("urn:x:kept", "CMP-1")),
+        (second, component("urn:x:kept", "CMP-1")),
+        (("urn:x:b/second", "CMP-1"), ("urn:x:kept", "CMP-1")),
+    )
+    assert (comparison.added_components, comparison.removed_components) == ((), ())
+
+
+def test_a_gap_on_a_node_paired_by_its_short_name_is_neither_opened_nor_closed():
+    base_gap = report.Gap(
+        "violated-claim", report.Labeled("urn:x:GAP-1", "GAP-1"), report.Labeled("urn:x:a", "C")
+    )
+    other_gap = base_gap._replace(element=report.Labeled("urn:x:b", "C"))
+    base = Report(
+        "refs/tags/v1", "a" * 40, (), (), (), (base_gap,), short_names=(("urn:x:a", "C"),)
+    )
+    other = Report(
+        "refs/heads/main", "b" * 40, (), (), (), (other_gap,), short_names=(("urn:x:b", "C"),)
+    )
+    comparison = compare(base, other)
+    assert (comparison.opened, comparison.closed) == ((), ())
 
 
 def test_weft_report_writes_json(library, tmp_path, capsys):

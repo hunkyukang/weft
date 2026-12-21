@@ -16,24 +16,26 @@ and the header of each query file states what the query selects.
 The gaps about requirements and components are computed from the rows and
 the component sections, so a gap and the row or section it is about agree.
 
-The comparison matches rows and components by short name and gaps by their
-kind and the short names of what they name, so an element whose toolkit
-identifier changes between two refs, as every element of a renamed source
-file does, is matched. An element with no short name, or with one that another
-element of its ref, or two elements of the other ref, also hold, is matched by
-IRI, and when its toolkit identifier changes it is reported as one removed and
-one added. A comparison
-states what it covers (``COMPARISON_SCOPE``). The issue states, and the
-inventory states and tags of tests, are not compared when only one of the two
-refs has an issue snapshot, or a test inventory, paired with it, and the
-comparison states so.
+The comparison pairs the nodes of two refs in two passes. The first pass
+pairs each node with the node of the other ref that has its IRI. The second
+pass pairs a node that the first pass leaves unpaired with an unpaired node of
+the other ref that holds the same short name, when exactly one unpaired node
+of each ref holds that short name. A node neither pass pairs matches no node
+of the other ref. Rows, components, and the nodes gaps name are matched by
+this one pairing, so an element whose toolkit identifier changes between two
+refs, as every element of a renamed source file does, is matched by its short
+name, and an element whose short name changes or is removed is matched by its
+IRI. A comparison states what it covers (``COMPARISON_SCOPE``). The issue
+states, and the inventory states and tags of tests, are not compared when
+only one of the two refs has an issue snapshot, or a test inventory, paired
+with it, and the comparison states so.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1134,13 +1136,9 @@ def changes(
     )
 
 
-Identity = tuple[str, str]
-"""What identifies a node across refs: ``("short name", name)`` or ``("iri", iri)``."""
-
-
 def differences(
-    before: Mapping[Identity, Any],
-    after: Mapping[Identity, Any],
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
     subject: Callable[[Any], Labeled],
     rendered: Callable[[Any], dict[str, tuple[str, ...]]],
 ) -> tuple[tuple[Any, ...], tuple[Any, ...], tuple[Changed, ...]]:
@@ -1161,33 +1159,60 @@ def differences(
     )
 
 
-def identities(report: Report, other: Report) -> Callable[[str], Identity]:
-    """Return the function that gives the :data:`Identity` of a node of ``report`` by its IRI
-    in a comparison with ``other``: its short name when no other node of ``report``, and at
-    most one node of ``other``, holds that short name, else its IRI.
+def nodes(report: Report) -> set[str]:
+    """Return the IRIs of the nodes of ``report``: each node with a short name, the
+    requirement of each row, each component, and each node a gap names.
     """
-    held = Counter(name for _, name in report.short_names)
-    held_by_other = Counter(name for _, name in other.short_names)
-    names = {
-        iri: name
-        for iri, name in report.short_names
-        if held[name] == 1 and held_by_other[name] <= 1
+    return (
+        {iri for iri, _ in report.short_names}
+        | {row.requirement.iri for row in report.rows}
+        | {component.component.iri for component in report.components}
+        | {gap.subject.iri for gap in report.gaps}
+        | {gap.element.iri for gap in report.gaps if gap.element is not None}
+    )
+
+
+def unpaired(report: Report, other: set[str]) -> dict[str, list[str]]:
+    """Return the IRIs of the nodes of ``report`` that hold a short name and are not in
+    ``other``, by short name.
+    """
+    found: dict[str, list[str]] = defaultdict(list)
+    for iri, name in report.short_names:
+        if iri not in other:
+            found[name].append(iri)
+    return found
+
+
+def pairing(base: Report, other: Report) -> Callable[[str], str]:
+    """Return the function that gives the IRI of a node of ``other`` as the IRI of the node
+    of ``base`` it is paired with, and as itself when it is paired with none.
+
+    A node of ``other`` is paired with the node of ``base`` that has its IRI.
+    A node of either ref that no node of the other ref has the IRI of is
+    unpaired. An unpaired node of ``other`` is paired with an unpaired node of
+    ``base`` that holds its short name, when no other unpaired node of either
+    ref holds that short name.
+    """
+    base_names, other_names = unpaired(base, nodes(other)), unpaired(other, nodes(base))
+    paired = {
+        iris[0]: base_names[name][0]
+        for name, iris in other_names.items()
+        if len(iris) == 1 and len(base_names.get(name, ())) == 1
     }
-    return lambda iri: ("short name", names[iri]) if iri in names else ("iri", iri)
+    return lambda iri: paired.get(iri, iri)
 
 
-def row_identities(report: Report, other: Report) -> dict[Identity, Row]:
-    """Return the rows of ``report`` by the :data:`Identity` of their requirements in a
-    comparison with ``other``.
+def keyed_rows(report: Report, paired: Callable[[str], str]) -> dict[str, Row]:
+    """Return the rows of ``report`` by the IRI ``paired`` gives their requirements."""
+    return {paired(row.requirement.iri): row for row in report.rows}
+
+
+def gap_key(gap: Gap, paired: Callable[[str], str]) -> tuple[str, str, str | None]:
+    """Return what identifies a gap across refs: its kind and the IRIs ``paired`` gives
+    the nodes it names.
     """
-    identity = identities(report, other)
-    return {identity(row.requirement.iri): row for row in report.rows}
-
-
-def gap_key(gap: Gap, identity: Callable[[str], Identity]) -> tuple[str, Identity, Identity | None]:
-    """Return what identifies a gap across refs: its kind and the identities of what it names."""
-    element = None if gap.element is None else identity(gap.element.iri)
-    return gap.kind, identity(gap.subject.iri), element
+    element = None if gap.element is None else paired(gap.element.iri)
+    return gap.kind, paired(gap.subject.iri), element
 
 
 def incomparable(base: Report, other: Report) -> tuple[Incomparable, ...]:
@@ -1248,30 +1273,31 @@ def comparable(
 def compare(base: Report, other: Report) -> Comparison:
     """Return what differs between the reports of two refs.
 
-    Rows are matched by the :data:`Identity` of the requirement, components by
-    that of the component, and gaps by their kind and the identities of what
-    they name (:func:`identities`). A column differs when its rendered values
-    differ. The evidence :func:`incomparable` names is left out of the rows as
-    :func:`comparable` leaves it out, and the gaps of its kinds are not compared.
+    Rows are matched by their requirements, components by themselves, and
+    gaps by their kind and the nodes they name, each node of ``other`` by the
+    node of ``base`` it is paired with (:func:`pairing`). A column differs
+    when its rendered values differ. The evidence :func:`incomparable` names
+    is left out of the rows as :func:`comparable` leaves it out, and the gaps
+    of its kinds are not compared.
     """
     left_out = incomparable(base, other)
     compared = comparable(base, other, left_out)
+    paired = pairing(base, other)
     rows = differences(
-        row_identities(base, other),
-        row_identities(other, base),
+        keyed_rows(base, str),
+        keyed_rows(other, paired),
         lambda row: row.requirement,
         lambda row: cells(compared(row)),
     )
-    base_identity, other_identity = identities(base, other), identities(other, base)
     components = differences(
-        {base_identity(component.component.iri): component for component in base.components},
-        {other_identity(component.component.iri): component for component in other.components},
+        {component.component.iri: component for component in base.components},
+        {paired(component.component.iri): component for component in other.components},
         lambda component: component.component,
         component_cells,
     )
     skipped = {kind for item in left_out for kind in item.gaps}
-    base_gaps = {gap_key(gap, base_identity) for gap in base.gaps}
-    other_gaps = {gap_key(gap, other_identity) for gap in other.gaps}
+    base_gaps = {gap_key(gap, str) for gap in base.gaps}
+    other_gaps = {gap_key(gap, paired) for gap in other.gaps}
     return Comparison(
         base,
         other,
@@ -1280,12 +1306,12 @@ def compare(base: Report, other: Report) -> Comparison:
         tuple(
             gap
             for gap in other.gaps
-            if gap.kind not in skipped and gap_key(gap, other_identity) not in base_gaps
+            if gap.kind not in skipped and gap_key(gap, paired) not in base_gaps
         ),
         tuple(
             gap
             for gap in base.gaps
-            if gap.kind not in skipped and gap_key(gap, base_identity) not in other_gaps
+            if gap.kind not in skipped and gap_key(gap, str) not in other_gaps
         ),
         left_out,
     )
@@ -1607,8 +1633,8 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
     """
     base, other = comparison.base, comparison.other
     commits = commit_labels(result_commits((*base.rows, *other.rows)), key_bases or {})
-    base_rows, other_rows = row_identities(base, other), row_identities(other, base)
-    other_identity = identities(other, base)
+    paired = pairing(base, other)
+    base_rows, other_rows = keyed_rows(base, str), keyed_rows(other, paired)
     compared = comparable(base, other, comparison.incomparable)
     lines = [
         markup("# Comparison of {} with {}", base.ref, other.ref),
@@ -1634,7 +1660,7 @@ def render_comparison(comparison: Comparison, key_bases: Mapping[str, str] | Non
         for item in rows:
             lines.append(table_row([change, item.requirement.label, BLANK]))
     for changed in comparison.changed:
-        key = other_identity(changed.subject.iri)
+        key = paired(changed.subject.iri)
         tests = result_links((compared(base_rows[key]), compared(other_rows[key])), commits)
         lines.append(
             table_row(["changed", changed.subject.label, described(changed, COLUMNS, tests)])
