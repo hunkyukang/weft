@@ -283,7 +283,7 @@ Reading a project intent at the commit the current ref resolves to. It reads onl
 
 A project intent that replaces the shipped intent of the same name. Rejected because a project could then change what a shipped intent's name means while the listing and the capability still name it, and a shipped intent would depend on a project's files.
 
-Naming a shipped query with a prefix in a string, such as `weft:requirement.rq`. Rejected because a file name can hold any such prefix, so the string would be ambiguous with a file of the project's.
+Naming a shipped query with a prefix in a string, such as `weft:requirement.rq`. Rejected because a file name on Linux and macOS can begin with such a prefix, so the string would be ambiguous with a file of the project's.
 
 Core commands that build the model holon with the project's intents. Not chosen because a defect in a project intent would then stop `report` and `docs`, whose output reads no capability and no template.
 
