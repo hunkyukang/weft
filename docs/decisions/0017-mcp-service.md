@@ -2,7 +2,7 @@
 
 - Status: accepted 2026-12-08, with choices 1 to 25 under Decisions for the maintainer at their defaults (for [zwelz3/weft#42](https://github.com/zwelz3/weft/issues/42), step 1 of [docs/plans/mcp-service.md](../plans/mcp-service.md))
 - Amends: [0002](0002-sysml-toolkit-for-parsing-and-checking.md), which no longer uses the toolkit's CLI in CI (choice 4)
-- Amended by: [0019](0019-mbse-guide-extension.md), which adds the start-up option `--guide`; [0021](0021-project-settings.md), which makes the start-up options optional where the project's `weft.toml` states their values
+- Amended by: [0019](0019-mbse-guide-extension.md), which adds the start-up option `--guide`; [0021](0021-project-settings.md), which makes the start-up options optional where the project's `weft.toml` states their values; [0010](0010-model-holon.md), amended 2026-12-21, which gives the outputs of `list_intents` and `run_intent` the field `origin` for project intents
 - Date: 2026-12-08, amended 2026-12-09 by choice 26 on the maintainer's approval, and amended by choices 27 to 32 for [zwelz3/weft#43](https://github.com/zwelz3/weft/issues/43), which fix the outputs of `list_intents` and `run_intent` (choice 11)
 - Implements: the contract of R9.1 to R9.4 of [docs/SPEC.md](../SPEC.md); [zwelz3/weft#42](https://github.com/zwelz3/weft/issues/42), [zwelz3/weft#90](https://github.com/zwelz3/weft/issues/90), and [zwelz3/weft#43](https://github.com/zwelz3/weft/issues/43) build the tools
 
