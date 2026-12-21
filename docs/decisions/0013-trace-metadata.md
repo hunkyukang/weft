@@ -1,7 +1,7 @@
 # 0013. A trace kind for dependencies, and trace keys resolved through key kinds
 
 - Status: accepted (2026-12-04)
-- Date: 2026-12-04
+- Date: 2026-12-04, amended 2026-12-21 for [zwelz3/weft#224](https://github.com/zwelz3/weft/issues/224) on the maintainer's ruling
 - Amended by: [0018](0018-verification-case-subject-and-tests.md), proposed, which on its acceptance emits a `validatedBy` key on a verification case as `oslc_qm:usesTestScript`; [0022](0022-test-results-and-test-identifiers.md), proposed, which on its acceptance lets a key kind state that its identifiers are pytest node IDs, each resolved as the identifier pytest's JUnit XML report gives the test
 
 ## Context

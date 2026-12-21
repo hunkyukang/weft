@@ -105,7 +105,7 @@ A `[source.<name>]` table with the adapter `test-results` names a JUnit XML repo
 weft sync issues
 ```
 
-`weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with one issue snapshot of each key kind, and a snapshot is read only under the base of its key kind, which is the base it was synchronized from.
+`weft report` then shows the state of each issue a requirement is tracked by, lists the issue keys that name no synchronized issue, and states the synchronization time. It reads the committed snapshot and makes no request (`queries/README.md`). A ref pairs with at most one issue snapshot whose key kind resolves to a given base, and a snapshot is read only under the base of its key kind, which is the base it was synchronized from.
 
 A project whose issues are in another issue system writes the snapshot with its own synchronization step, in the same form, with keys such as `PROJ-123` in its `key` column. Its `[source.<name>]` table names the key kind of the model's keys for that system, and the report shows the state of each issue a key of that kind names:
 
