@@ -745,7 +745,7 @@ def collided(
     try:
         configuration: Configuration | None = project_configuration(project)
     except (ConfigurationError, OSError) as error:
-        configuration, unread = None, error
+        configuration, unread = None, error.with_traceback(None)
     session = sysmlv2.Session.from_sources(tree.texts())
     session.load_library(str(project.library))
     return requirement_collisions(session, configuration), unread

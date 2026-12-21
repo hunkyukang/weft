@@ -440,6 +440,21 @@ def test_check_lists_untracked_sources_and_does_not_read_them(tmp_path, library)
     assert checked == {"passed": True, "findings": [], "untracked": ["models/new.sysml"]}
 
 
+@pytest.mark.parametrize("configuration", ["missing.toml", "weft.toml"])
+def test_check_runs_without_a_configuration_it_can_read(tmp_path, library, configuration):
+    project = small(
+        tmp_path,
+        library,
+        {
+            "lib.sysml": b"library package Lib {\n\trequirement <'R-1'> r;\n}\n"
+            b"library package Other {\n\trequirement <'R-1'> r;\n}\n"
+        },
+    )
+    (project.root / "weft.toml").write_bytes(b"[project]\nbase = 3\n")
+    unread = Project(project.root, project.root / configuration, project.patterns, library)
+    assert output(unread, "check") == {"passed": True, "findings": [], "untracked": []}
+
+
 UNPARSABLE = b"package A { part def X \n"
 
 
