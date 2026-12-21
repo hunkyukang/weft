@@ -1022,6 +1022,23 @@ READS_OUTSIDE = [
 ]
 
 
+class Tokens:
+    """An iterable that is no registered ``Sequence``, as ``ParseResults`` is in pyparsing 2."""
+
+    def __init__(self, nodes):
+        self.nodes = nodes
+
+    def __iter__(self):
+        return iter(self.nodes)
+
+
+@pytest.mark.parametrize(("query", "forms"), READS_OUTSIDE)
+def test_the_refusal_does_not_depend_on_what_pyparsing_registers(monkeypatch, query, forms):
+    parse = intent.parseQuery
+    monkeypatch.setattr(intent, "parseQuery", lambda text: Tokens(parse(text)))
+    assert outside_reads(query) == forms
+
+
 @pytest.mark.parametrize(("query", "forms"), READS_OUTSIDE)
 def test_a_query_that_reads_a_graph_from_outside_its_input_is_refused(
     tmp_path, monkeypatch, query, forms
