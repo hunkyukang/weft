@@ -120,6 +120,16 @@ CAPTURE_GAP_COUNTS = {
     "derived-without-original": 0,
     "violated-claim": 0,
 }
+UNMATCHED = (
+    "added",
+    "removed",
+    "changed",
+    "added_components",
+    "removed_components",
+    "changed_components",
+    "opened",
+    "closed",
+)
 SVC_COMQUEUE_013_GAPS = {
     ("unverified", SVC_COMQUEUE_013),
     ("untested", SVC_COMQUEUE_013),
@@ -323,7 +333,7 @@ def test_svc_comqueue_013_is_removed_between_the_captured_and_the_base_ref(fprim
 def test_a_ref_compared_with_itself_has_no_difference(fprime_reports):
     captured = fprime_reports["fprime-capture"]
     comparison = compare(captured, captured)
-    assert comparison[2:] == ((),) * 8
+    assert comparison[2:] == (*((),) * 9, report.COMPARISON_SCOPE)
 
 
 @needs_checkout
@@ -444,8 +454,9 @@ def test_a_report_states_the_synchronization_time_or_that_no_issue_is_synchroniz
         assert f"| {kind.title} | 1 | {expected} |" in lines
         assert kind.title not in plain
     compared = render_comparison(compare(fixture_report(fixture_analysis), synchronized))
-    assert f"| new | {ISSUE_GAP_KINDS[1].title} | GAP-3 |" in compared.splitlines()
-    assert f"Issues: +{ISSUE}3 (trackedBy, closed: completed), -{ISSUE}3 (trackedBy)" in compared
+    assert f"| new | {ISSUE_GAP_KINDS[1].title} | GAP-3 |" not in compared.splitlines()
+    assert "Issues: +" not in compared
+    assert "Issue state is not comparable, because no issue snapshot is paired with " in compared
 
 
 def fixture_report_xml(outcome, timestamp):
@@ -927,6 +938,202 @@ def test_weft_report_renders_a_ref_and_its_comparison(library, tmp_path, capsys)
         assert f"| {kind.title} | {len(entries)} | {'<br>'.join(entries)} |" in lines
 
 
+def test_a_renamed_source_file_gives_no_entry_in_a_comparison(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    commit = git(directory, "rev-parse", "HEAD")
+    git(directory, "tag", "v1")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(f'\n[tag.v1]\ncommit = "{commit}"\n')
+    git(directory, "mv", "gaps.sysml", "renamed.sysml")
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Rename the source file")
+    assert main(report_arguments(directory, library, "--compare", "v1")) == 0
+    lines = capsys.readouterr().out.splitlines()
+    compared = lines[lines.index("# Comparison of refs/tags/v1 with refs/heads/main") :]
+    assert [
+        line for line in compared if re.match(r"\| (new|removed|changed|closed) \|", line)
+    ] == []
+    assert main(report_arguments(directory, library, "--compare", "v1", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    assert {key: comparison[key] for key in UNMATCHED} == dict.fromkeys(UNMATCHED, [])
+
+
+def test_a_short_name_the_other_ref_holds_twice_matches_by_iri(library, tmp_path, capsys):
+    directory = gap_repository(tmp_path)
+    commit = git(directory, "rev-parse", "HEAD")
+    git(directory, "tag", "v1")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(f'\n[tag.v1]\ncommit = "{commit}"\n')
+    (directory / "added.sysml").write_text(
+        "package Added {\n\trequirement <'CMP-1'> r2;\n}\n", encoding="utf-8"
+    )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Add a requirement with the short name of a component")
+    assert main(report_arguments(directory, library, "--compare", "v1", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    assert [row["requirement"]["label"] for row in comparison["added"]] == ["CMP-1"]
+    unchanged = set(UNMATCHED) - {"added", "opened"}
+    assert {key: comparison[key] for key in unchanged} == dict.fromkeys(unchanged, [])
+    assert {gap["subject"]["iri"] for gap in comparison["opened"]} == {
+        comparison["added"][0]["requirement"]["iri"]
+    }
+
+
+def paired_inventory(directory, path="tests.csv"):
+    """Name a test inventory at ``path`` paired with ``main`` in the configuration."""
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            f'\n[source.inventory]\nadapter = "test-inventory"\npath = "{path}"\nref = "main"\n'
+        )
+
+
+def test_a_closed_issue_gap_from_a_gap_that_is_not_compared_is_not_compared(
+    library, tmp_path, capsys
+):
+    directory = gap_repository(tmp_path)
+    with (directory / "issues.csv").open("a", encoding="utf-8", newline="") as snapshot:
+        snapshot.write("8,closed,completed,Test GAP-8,,false,2026-12-04T12:00:00Z\n")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(
+            "\n[branch.old]\n"
+            '\n[source.issues-main]\nadapter = "issues"\npath = "issues.csv"\nref = "main"\n'
+            '\n[source.issues-old]\nadapter = "issues"\npath = "issues.csv"\nref = "old"\n'
+        )
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair the issue snapshot with both branches")
+    git(directory, "branch", "old")
+    (directory / "tests.csv").write_text(
+        "test,requirements\npump.test_untested,GAP-8\n", encoding="utf-8"
+    )
+    paired_inventory(directory)
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Pair a test inventory with main")
+    assert main(report_arguments(directory, library, "--compare", "old", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    assert [item["column"] for item in comparison["incomparable"]] == ["tests"]
+    assert (comparison["opened"], comparison["closed"]) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("part <'CMP-3'> sparePump", "part sparePump"),
+        ("part <'CMP-1'> mainPump", "part <'CMP-9'> mainPump"),
+    ],
+)
+def test_a_component_whose_short_name_changes_is_matched_by_its_iri(
+    library, tmp_path, capsys, before, after
+):
+    directory = gap_repository(tmp_path)
+    commit = git(directory, "rev-parse", "HEAD")
+    git(directory, "tag", "v1")
+    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
+        configuration.write(f'\n[tag.v1]\ncommit = "{commit}"\n')
+    source = directory / "gaps.sysml"
+    source.write_text(source.read_text(encoding="utf-8").replace(before, after), encoding="utf-8")
+    git(directory, "add", ".")
+    git(directory, "commit", "-q", "-m", "Change the short name of a component")
+    assert main(report_arguments(directory, library, "--compare", "v1", "--json")) == 0
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    unmatched = set(UNMATCHED) - {"changed"}
+    assert {key: comparison[key] for key in unmatched} == dict.fromkeys(unmatched, [])
+
+
+def component(iri, label):
+    return report.Component(report.Labeled(iri, label), (), ())
+
+
+def compared_components(base_components, base_names, other_components, other_names):
+    """Compare a ref holding ``base_components`` and the short names ``base_names`` with a
+    ref holding ``other_components`` and ``other_names``."""
+    base = Report("refs/tags/v1", "a" * 40, (), (), base_components, (), short_names=base_names)
+    other = Report(
+        "refs/heads/main", "b" * 40, (), (), other_components, (), short_names=other_names
+    )
+    return compare(base, other)
+
+
+def test_a_node_is_paired_by_its_iri_before_its_short_name():
+    kept, taken = component("urn:x:kept", "CMP-9"), component("urn:x:taken", "CMP-1")
+    comparison = compared_components(
+        (component("urn:x:kept", "CMP-1"),),
+        (("urn:x:kept", "CMP-1"),),
+        (kept, taken),
+        (("urn:x:kept", "CMP-9"), ("urn:x:taken", "CMP-1")),
+    )
+    assert comparison.added_components == (taken,)
+    assert comparison.removed_components == ()
+
+
+def test_an_unpaired_node_is_paired_by_a_short_name_one_unpaired_node_of_each_ref_holds():
+    named, moved = component("urn:x:a/named", "CMP-9"), component("urn:x:b/named", "CMP-9")
+    unnamed, renamed = component("urn:x:a/unnamed", "U"), component("urn:x:b/unnamed", "U")
+    twice = component("urn:x:b/twice", "CMP-8")
+    comparison = compared_components(
+        (named, unnamed),
+        (("urn:x:a/named", "CMP-9"), ("urn:x:a/twice", "CMP-8")),
+        (moved, renamed, twice),
+        (("urn:x:b/also-twice", "CMP-8"), ("urn:x:b/named", "CMP-9"), ("urn:x:b/twice", "CMP-8")),
+    )
+    assert comparison.added_components == (renamed, twice)
+    assert comparison.removed_components == (unnamed,)
+    assert comparison.changed_components == ()
+
+
+def test_a_changed_row_paired_by_its_short_name_is_rendered_with_its_changes():
+    def requirement_row(iri, text):
+        unset = [()] * (len(report.Row._fields) - 3)
+        return report.Row(report.Labeled(iri, "R-1"), None, (text,), *unset)
+
+    old, new = "urn:x:a/requirement/R-1", "urn:x:b/requirement/R-1"
+    base = Report(
+        "refs/tags/v1",
+        "a" * 40,
+        (),
+        (requirement_row(old, "old"),),
+        (),
+        (),
+        short_names=((old, "R-1"),),
+    )
+    other = Report(
+        "refs/heads/main",
+        "b" * 40,
+        (),
+        (requirement_row(new, "new"),),
+        (),
+        (),
+        short_names=((new, "R-1"),),
+    )
+    lines = render_comparison(compare(base, other)).splitlines()
+    assert "| changed | R-1 | Text: +new, -old |" in lines
+
+
+def test_only_the_unpaired_nodes_that_hold_a_short_name_are_counted():
+    first, second = component("urn:x:a/first", "CMP-1"), component("urn:x:b/second", "CMP-1")
+    comparison = compared_components(
+        (first, component("urn:x:kept", "CMP-1")),
+        (("urn:x:a/first", "CMP-1"), ("urn:x:kept", "CMP-1")),
+        (second, component("urn:x:kept", "CMP-1")),
+        (("urn:x:b/second", "CMP-1"), ("urn:x:kept", "CMP-1")),
+    )
+    assert (comparison.added_components, comparison.removed_components) == ((), ())
+
+
+def test_a_gap_on_a_node_paired_by_its_short_name_is_neither_opened_nor_closed():
+    base_gap = report.Gap(
+        "violated-claim", report.Labeled("urn:x:GAP-1", "GAP-1"), report.Labeled("urn:x:a", "C")
+    )
+    other_gap = base_gap._replace(element=report.Labeled("urn:x:b", "C"))
+    base = Report(
+        "refs/tags/v1", "a" * 40, (), (), (), (base_gap,), short_names=(("urn:x:a", "C"),)
+    )
+    other = Report(
+        "refs/heads/main", "b" * 40, (), (), (), (other_gap,), short_names=(("urn:x:b", "C"),)
+    )
+    comparison = compare(base, other)
+    assert (comparison.opened, comparison.closed) == ((), ())
+
+
 def test_weft_report_writes_json(library, tmp_path, capsys):
     directory = gap_repository(tmp_path)
     assert main(report_arguments(directory, library, "--json")) == 0
@@ -941,14 +1148,6 @@ def test_weft_report_fails_on_a_ref_that_is_not_recorded(library, tmp_path, caps
     arguments[1] = "unrecorded"
     assert main(arguments) == 1
     assert "'unrecorded' is not a recorded ref" in capsys.readouterr().err
-
-
-def paired_inventory(directory, path="tests.csv"):
-    """Name a test inventory at ``path`` paired with ``main`` in the configuration."""
-    with (directory / CONFIGURATION_FILE).open("a", encoding="utf-8") as configuration:
-        configuration.write(
-            f'\n[source.inventory]\nadapter = "test-inventory"\npath = "{path}"\nref = "main"\n'
-        )
 
 
 def write_inventory(directory):
@@ -1723,6 +1922,80 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
         "iri": str(numbered_test("suite.case10")),
         "label": "test:suite.case10",
     }
+
+
+def test_a_comparison_states_its_scope():
+    rows, components, found = analyze(tracked_graph(9), KEY_BASES)
+    first = Report("refs/tags/v1", "a" * 40, (), rows, components, found)
+    comparison = compare(first, first._replace(ref="refs/heads/main"))
+    assert report.COMPARISON_SCOPE in render_comparison(comparison).splitlines()
+    assert as_data(comparison)["scope"] == report.COMPARISON_SCOPE
+    assert report.COMPARISON_SCOPE == (
+        "The comparison covers requirements, components, and gaps. It does not cover other "
+        "architecture elements, such as ports, interfaces, and connections."
+    )
+
+
+def test_evidence_one_ref_has_no_source_for_is_not_compared():
+    before = tracked_graph(9) + validated_graph("suite.case10")
+    after = tracked_graph(9) + validated_graph("suite.case10")
+    synchronized_issue(after, 9, "closed", "completed")
+    inventoried_test(after, "suite.case11")
+    after.add((numbered_test("suite.case11"), TEST.taggedWith, NUMBERED["requirement/R1"]))
+    results = Graph()
+    add_result(results, "suite.case10", "passed", "c1")
+    base = Report(
+        "refs/tags/v1",
+        "a" * 40,
+        (),
+        *analyze(before, KEY_BASES, results=results),
+    )
+    other = Report(
+        "refs/heads/main",
+        "b" * 40,
+        ("issues-main", "inventory-main"),
+        *analyze(after, KEY_BASES, True, True, results),
+        synchronized=(Synchronization("issues-main", SYNCHRONIZED_AT),),
+        inventories=("inventory-main",),
+    )
+    assert {gap.kind for gap in other.gaps} >= {"uninventoried-test"}
+    comparison = compare(base, other)
+    assert (comparison.changed, comparison.opened, comparison.closed) == ((), (), ())
+    assert comparison.incomparable == (
+        report.Incomparable("issues", "refs/tags/v1", ("unsynchronized-issue", "closed-issues")),
+        report.Incomparable(
+            "tests",
+            "refs/tags/v1",
+            ("untested", "built-untested", "uninventoried-test", "closed-issues"),
+        ),
+    )
+    lines = render_comparison(comparison, KEY_BASES).splitlines()
+    assert (
+        "Issue state is not comparable, because no issue snapshot is paired with "
+        "refs/tags/v1: the Issues column is compared without the state of each issue, "
+        "and the gaps Issue keys that resolve to no synchronized issue and Requirements "
+        "with another gap whose every issue is closed are not compared."
+    ) in lines
+    assert (
+        "Test inventory evidence is not comparable, because no test inventory is paired "
+        "with refs/tags/v1: the Tests column is compared on the model's trace links and "
+        "the test results, without the inventory's state and tags, and the gaps "
+        "Requirements with the method test and no traced test, Built requirements with no "
+        "traced test, Test keys that resolve to no inventoried test, and Requirements with "
+        "another gap whose every issue is closed are not compared."
+    ) in lines
+    assert not [line for line in lines if line.startswith(("| changed ", "| new ", "| closed "))]
+    assert as_data(comparison)["incomparable"][0] == {
+        "column": "issues",
+        "ref": "refs/tags/v1",
+        "gaps": ["unsynchronized-issue", "closed-issues"],
+    }
+    after.add((NUMBERED["requirement/R1"], OSLC_RM.validatedBy, numbered_test("suite.case12")))
+    changed = compare(
+        base,
+        other._replace(rows=analyze(after, KEY_BASES, True, True, results).rows),
+    ).changed
+    assert [change.column for item in changed for change in item.changes] == ["tests"]
 
 
 def numbered_commit(identifier):

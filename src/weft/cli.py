@@ -1,7 +1,8 @@
 """The ``weft`` command.
 
 ``weft report`` derives every ref a project's configuration records from a
-git checkout, each with the configuration at its commit, builds the holons
+git checkout, each with the configuration at its commit, skips a ref whose
+commit holds no model, builds the holons
 with the source holons the ``[source.<name>]`` tables name, and writes the
 traceability matrix, the component sections, and the gap analysis of one
 ref, and with ``--compare`` what differs from another ref, as Markdown or
@@ -384,13 +385,28 @@ def selection(arguments: argparse.Namespace) -> Selection:
     return Selection(sources, arguments.profile)
 
 
+BIDIRECTIONAL_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+"""The bidirectional controls :func:`escaped` writes as ``\\uNNNN``."""
+
+SEPARATORS = frozenset("\u2028\u2029")
+"""The line and paragraph separators, which :func:`escaped` writes as ``\\uNNNN``."""
+
+
 def escaped(text: str) -> str:
     r"""Return ``text`` with each control character but tab written as ``\xNN``, its code
-    in two lowercase hexadecimal digits.
+    in two lowercase hexadecimal digits, and each of :data:`BIDIRECTIONAL_CONTROLS` and
+    :data:`SEPARATORS`, and each lone surrogate, written as ``\uNNNN``, its code in four
+    lowercase hexadecimal digits.
     """
     return "".join(
         f"\\x{ord(character):02x}"
         if character != "\t" and unicodedata.category(character) == "Cc"
+        else f"\\u{ord(character):04x}"
+        if character in BIDIRECTIONAL_CONTROLS
+        or character in SEPARATORS
+        or unicodedata.category(character) == "Cs"
         else character
         for character in text
     )
@@ -408,13 +424,19 @@ class Derived(NamedTuple):
     configuration: Configuration
     """The working tree's configuration, with that of each packaged library package."""
     versions: Sequence[Version]
-    """One version per recorded ref."""
+    """One version per recorded ref that holds a model."""
     dataset: HolonicDataset
     """The version holons, the source holons, and the model holon."""
 
 
 def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Derived:
-    """Derive every recorded ref of the project a command runs on, and build its holons.
+    """Derive every recorded ref of the project a command runs on that holds a model, and
+    build its holons.
+
+    A recorded ref at whose commit the model settings select no source file
+    holds no model. It has no version and no version holon
+    (``weft.versions.derive_models``, ``weft.holons.build_holons``), and a line
+    on standard error names it and the reason.
 
     Each ref is derived with the configuration at its commit, and with the
     working tree's configuration when its commit holds none, so an
@@ -438,7 +460,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
             standard library directory is found, no configuration file is
             found, the configuration is invalid, no source pattern is given
             or configured, the configuration names no repository, and a ref
-            of ``refs`` is not recorded.
+            of ``refs`` is not recorded; or a ref of ``refs`` holds no model.
         weft.configuration.ConfigurationError: A configuration at a commit is
             invalid, or its sources are malformed.
         weft.refs.RefError: A ref, a configuration, or a source file cannot be
@@ -451,7 +473,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     from weft.adapters import SourceGraph
     from weft.holons import build_holons
     from weft.sources import read_sources
-    from weft.versions import derive_refs
+    from weft.versions import derive_models
 
     checks = Preconditions()
     selected = selection(arguments)
@@ -470,9 +492,20 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     if library is None or located is None or checks.problems:
         raise checks.error()
     configuration, _ = read_project(located.configuration_file, selected)
-    versions = derive_refs(
+    versions, skipped = derive_models(
         located.root, configuration, located.configuration_file, selected, library
     )
+    named = {recorded(configuration, name) for name in refs}
+    empty = [item for item in skipped if item.ref in named]
+    if empty:
+        raise CommandError(
+            *(f"{item.ref.full_name} holds no model: {item.reason}" for item in empty)
+        )
+    for item in skipped:
+        print(
+            escaped(f"weft: {item.ref.full_name} holds no model and was skipped: {item.reason}"),
+            file=sys.stderr,
+        )
     sources = read_sources(located.root, configuration, versions)
     for source in sources:
         if isinstance(source.graph, SourceGraph):
@@ -485,7 +518,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
                     ),
                     file=sys.stderr,
                 )
-    dataset = build_holons(configuration, versions, sources)
+    dataset = build_holons(configuration, versions, sources, skipped=[item.ref for item in skipped])
     return Derived(located, selected, library, configuration, versions, dataset)
 
 
@@ -660,11 +693,17 @@ def note_untracked(untracked: Sequence[str]) -> None:
 
 
 def render_check(checked: CheckOutput) -> str:
-    """Return the findings of ``check`` as text, one line per finding."""
+    """Return the findings of ``check`` as text, one line per finding.
+
+    The path and the message of a finding are each :func:`one_line`, and
+    each line is :func:`escaped`.
+    """
     return "\n".join(
-        f"{finding['span']['path']}:{finding['span']['start']['line']}:"
-        f"{finding['span']['start']['column']}: {finding['severity']}: "
-        f"{one_line(finding['message'])}"
+        escaped(
+            f"{one_line(finding['span']['path'])}:{finding['span']['start']['line']}:"
+            f"{finding['span']['start']['column']}: {finding['severity']}: "
+            f"{one_line(finding['message'])}"
+        )
         for finding in checked["findings"]
     )
 
@@ -679,6 +718,54 @@ def warnings_written() -> list[str]:
     return list(COMMAND_THREADS.get(threading.get_ident(), []))
 
 
+PER_PACKAGE = (
+    "weft: requirement short-name collisions were checked within each library package only, "
+    "because the configuration could not be read: "
+)
+"""The start of the line ``weft check`` writes on standard error before the reason the
+configuration could not be read."""
+
+
+def reported_failures() -> tuple[type[Exception], ...]:
+    """Return the exceptions :func:`main` writes as one line each.
+
+    Returns:
+        ``ValueError``, and the toolkit's exceptions when its bindings are installed.
+    """
+    try:
+        import sysmlv2
+
+        from weft.toolkit import ToolkitError
+    except ImportError:
+        return (ValueError,)
+    return (ValueError, ToolkitError, sysmlv2.Error)
+
+
+BINDINGS = "sysmlv2"
+"""The import name of sysml-toolkit's Python bindings."""
+
+
+def unnamed_failure(error: Exception) -> str:
+    """Return the problem :func:`main` writes for an exception it does not name."""
+    if isinstance(error, ModuleNotFoundError) and error.name == BINDINGS:
+        return (
+            f"the sysml-toolkit bindings (the Python package {BINDINGS}) are not installed; "
+            "build and install them with scripts/build_toolkit.py --install in a checkout of Weft"
+        )
+    return f"{type(error).__name__}: {error}"
+
+
+def problems_of(error: Exception) -> Sequence[str]:
+    """Return the problems :func:`main` writes for an exception a subcommand raises."""
+    if isinstance(error, OSError):
+        return [f"{error.filename}: {error.strerror}" if error.filename else str(error)]
+    if isinstance(error, CommandError | ConfigurationError):
+        return error.problems
+    if isinstance(error, reported_failures()):
+        return [str(error)]
+    return [unnamed_failure(error)]
+
+
 def run_check(arguments: argparse.Namespace) -> Outcome:
     """Return the output and the exit status of ``weft check``.
 
@@ -686,6 +773,9 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
     (``weft.service.checking``). The status is 0 when it passes and 1 when it
     finds anything, in a source the paths select or in another. When every
     finding is in another source, a line on standard error names those sources.
+    When the configuration cannot be read, a line on standard error says that
+    requirement short-name collisions were checked within each library package
+    only, and gives the reason, with ``--json`` too.
 
     Raises:
         CommandError: As :func:`served_project` states.
@@ -695,8 +785,11 @@ def run_check(arguments: argparse.Namespace) -> Outcome:
     """
     from weft.service import checking
 
-    checked, elsewhere = checking(served_project(arguments), arguments.paths or None)
+    checked, elsewhere, unread = checking(served_project(arguments), arguments.paths or None)
     status = 0 if checked["passed"] else FOUND
+    if unread is not None:
+        reason = one_line("; ".join(problems_of(unread)))
+        print(escaped(PER_PACKAGE + reason), file=sys.stderr)
     if arguments.json:
         return Outcome(json.dumps({**checked, "warnings": warnings_written()}, indent=2), status)
     note_untracked(checked["untracked"])
@@ -718,7 +811,9 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     shape has an IRI. The Info results follow as holonic words them. When a
     typed node is the target of no shape, a last line counts those nodes.
     When the shapes hold an ``sh:rule`` value, the second line counts those
-    values, none of which ran, and names the shapes that declare them.
+    values, none of which ran, and names the shapes that declare them. Each
+    text a result or an Info gives is :func:`one_line`, and each line is
+    :func:`escaped`.
     """
     from weft.service import SEVERITIES, WORKING_TREE, element_label
 
@@ -740,7 +835,7 @@ def render_validation(validated: Validation, ref: str | None) -> str:
         for result in results:
             focus = result["focus_node"]
             label = "no focus node" if focus is None else element_label(validated.normative, focus)
-            lines.append(f"  {label}: {one_line(result['message'])}")
+            lines.append(f"  {one_line(label)}: {one_line(result['message'])}")
             for detail in ("shape", "path", "value"):
                 value = result[detail]
                 if value is not None:
@@ -754,7 +849,7 @@ def render_validation(validated: Validation, ref: str | None) -> str:
             f"Untargeted nodes ({untargeted['severity']}): {untargeted['count']} typed nodes "
             "are the target of no shape"
         )
-    return "\n".join(lines)
+    return "\n".join(escaped(line) for line in lines)
 
 
 def run_validate(arguments: argparse.Namespace) -> Outcome:
@@ -974,46 +1069,6 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
 }
 """The function that runs each subcommand and returns its output, with its exit
 status when that is not 0."""
-
-
-def reported_failures() -> tuple[type[Exception], ...]:
-    """Return the exceptions :func:`main` writes as one line each.
-
-    Returns:
-        ``ValueError``, and the toolkit's exceptions when its bindings are installed.
-    """
-    try:
-        import sysmlv2
-
-        from weft.toolkit import ToolkitError
-    except ImportError:
-        return (ValueError,)
-    return (ValueError, ToolkitError, sysmlv2.Error)
-
-
-BINDINGS = "sysmlv2"
-"""The import name of sysml-toolkit's Python bindings."""
-
-
-def unnamed_failure(error: Exception) -> str:
-    """Return the problem :func:`main` writes for an exception it does not name."""
-    if isinstance(error, ModuleNotFoundError) and error.name == BINDINGS:
-        return (
-            f"the sysml-toolkit bindings (the Python package {BINDINGS}) are not installed; "
-            "build and install them with scripts/build_toolkit.py --install in a checkout of Weft"
-        )
-    return f"{type(error).__name__}: {error}"
-
-
-def problems_of(error: Exception) -> Sequence[str]:
-    """Return the problems :func:`main` writes for an exception a subcommand raises."""
-    if isinstance(error, OSError):
-        return [f"{error.filename}: {error.strerror}" if error.filename else str(error)]
-    if isinstance(error, CommandError | ConfigurationError):
-        return error.problems
-    if isinstance(error, reported_failures()):
-        return [str(error)]
-    return [unnamed_failure(error)]
 
 
 REPLACED: dict[str, Any] = globals().get("REPLACED", {})

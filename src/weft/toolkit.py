@@ -10,15 +10,26 @@ import json
 import os
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import sysmlv2
 
+from weft.normative import REQUIREMENT_METACLASSES
 from weft.projection import ClaimVerdict
+
+if TYPE_CHECKING:
+    from weft.configuration import Configuration
 
 VIEWS = ("tree", "interconnection", "state", "action", "sequence", "case")
 """The views :func:`plantuml_views` renders: each view of the toolkit that covers one
 aspect of the model."""
+
+
+ERROR = "error"
+"""The severity the toolkit's check, and Weft's own check, give a finding that is an error."""
+
+PARSE = "parse"
+"""The stage of the toolkit's check that parses the sources."""
 
 
 class ToolkitError(RuntimeError):
@@ -32,6 +43,105 @@ class Export(NamedTuple):
     """The full interchange JSON, one object per element."""
     verdicts: list[ClaimVerdict]
     """The verdict of every ``satisfy`` usage in the project's sources, in model order."""
+
+
+class Declaration(NamedTuple):
+    """A requirement that declares a short name, and where its name is."""
+
+    qualified_name: str
+    """The requirement's qualified name."""
+    unit: str
+    """The source name of the source that declares it."""
+    line: int
+    """The 1-based line of its name."""
+    column: int
+    """The 1-based column of its name, counted in UTF-8 bytes, as the toolkit counts it."""
+
+
+class Collision(NamedTuple):
+    """A requirement whose short name an earlier requirement of the same base declares."""
+
+    short_name: str
+    """The short name both declare."""
+    first: Declaration
+    """The earlier requirement, by source name, line, and column."""
+    second: Declaration
+    """The later requirement."""
+
+    def message(self) -> str:
+        """Return the finding's message."""
+        first = self.first
+        return (
+            f"the requirement short name {self.short_name!r} of {self.second.qualified_name} "
+            f"is declared by {first.qualified_name} at {first.unit}:{first.line}:{first.column} "
+            f"too, and both would be minted as requirement/{self.short_name}"
+        )
+
+    def line(self) -> str:
+        """Return the finding as ``weft check`` writes one, at the later requirement."""
+        at = self.second
+        return f"{at.unit}:{at.line}:{at.column}: {ERROR}: {self.message()}"
+
+
+def library_package_owner(session: Any, element: Any) -> str | None:
+    """Return the qualified name of the nearest library package that owns ``element``."""
+    owner = session.owner(element)
+    while owner is not None:
+        if session.metaclass(owner) == "LibraryPackage":
+            return str(session.qualified_name(owner))
+        owner = session.owner(owner)
+    return None
+
+
+def minting_base(
+    package: str | None, configuration: Configuration | None
+) -> tuple[str, str | None]:
+    """Return what identifies the base a requirement is minted under, given the qualified
+    name of its nearest library package, or ``None`` when no library package owns it.
+
+    Returns:
+        ``("base", base)`` when ``configuration`` sets the base of that library
+        package, or the project's base for ``None``; ``("package", package)``
+        otherwise.
+    """
+    if configuration is not None:
+        base = configuration.base if package is None else configuration.library_bases.get(package)
+        if base is not None:
+            return "base", base
+    return "package", package
+
+
+def requirement_collisions(
+    session: Any, configuration: Configuration | None = None
+) -> list[Collision]:
+    """Return each requirement of the session's own sources whose declared short name an
+    earlier requirement declares under the same base (:func:`minting_base`).
+
+    A requirement is an element of a metaclass of
+    ``weft.normative.REQUIREMENT_METACLASSES``, which the derivation mints
+    from its declared short name. Earlier is in the order of source name,
+    line, and column; each later requirement is paired with the first.
+    """
+    declared: dict[tuple[tuple[str, str | None], str], list[Declaration]] = {}
+    for metaclass in sorted(REQUIREMENT_METACLASSES):
+        for element in session.elements_of_metaclass(metaclass):
+            if session.is_library_element(element) or session.metaclass(element) != metaclass:
+                continue
+            short_name = json.loads(session.property_json(element, "declaredShortName"))
+            nodes = json.loads(session.tree_json(root=element, depth=0, references=False))
+            site = nodes[0].get("site") if nodes else None
+            if not short_name or site is None:
+                continue
+            key = (minting_base(library_package_owner(session, element), configuration), short_name)
+            declaration = Declaration(
+                str(session.qualified_name(element)), site["file"], site["line"], site["col"]
+            )
+            declared.setdefault(key, []).append(declaration)
+    collisions: list[Collision] = []
+    for (_, short_name), declarations in declared.items():
+        first, *later = sorted(declarations, key=lambda found: found[1:])
+        collisions.extend(Collision(short_name, first, second) for second in later)
+    return sorted(collisions, key=lambda collision: collision.second[1:])
 
 
 def source_name(root: Path, path: Path) -> str:
@@ -51,6 +161,7 @@ def export_texts(
     project: Iterable[tuple[str, str]],
     library: Path,
     packaged: Iterable[tuple[str, str]] = (),
+    configuration: Configuration | None = None,
 ) -> Export:
     """Return what :func:`export` returns for sources given as text.
 
@@ -61,11 +172,15 @@ def export_texts(
         library: The standard library directory (``sysml.library``) to resolve against.
         packaged: ``(source name, text)`` pairs of library packages the Weft
             package ships, as for :func:`export`.
+        configuration: The configuration whose bases the requirements are
+            minted under, for :func:`requirement_collisions`.
 
     Raises:
         ValueError: A project source has the name of a packaged source.
         ToolkitError: A source does not parse, the toolkit reports a reference
-            it cannot resolve, or the toolkit fails.
+            it cannot resolve, two requirements share a short name
+            (:func:`requirement_collisions`), each written as
+            :meth:`Collision.line` writes it, or the toolkit fails.
     """
     project = list(project)
     packaged = list(packaged)
@@ -83,6 +198,12 @@ def export_texts(
             raise ToolkitError("unresolved references:\n" + "\n".join(unresolved))
         session = sysmlv2.Session.from_sources(sources)
         session.load_library(str(library))
+        collisions = requirement_collisions(session, configuration)
+        if collisions:
+            raise ToolkitError(
+                "requirement short names declared twice:\n"
+                + "\n".join(collision.line() for collision in collisions)
+            )
         elements: list[dict[str, Any]] = json.loads(session.to_full_json())
         verdicts = [
             ClaimVerdict(session.element_id(claim.element), claim.verdict)
