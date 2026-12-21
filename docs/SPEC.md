@@ -533,6 +533,42 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_intent.py::test_a_run_stops_at_the_first_closed_input_and_traverses_no_other
   - verifiedBy: src/weft/test/test_intent.py::test_a_template_sealed_by_its_type_is_raised_not_reported_as_a_closed_input
 
+- R7.9 A project MUST be able to define an intent in its own repository, in the definition format of an intent Weft ships, and offer it through its configuration, and Weft MUST offer, list, and run it as it does an intent Weft ships. The intent's shape graph MUST be `{project base}intent/{name}` and its shapes MUST be under `{project base}intent/{name}/`, and a project intent with the name of an intent Weft ships MUST be refused (decision 0010, Project intents).
+  - priority: MUST
+  - implementation: not-started
+  - constrains: Holons, IntentRunner, McpService
+  - acceptance: Given the profile corpus, whose configuration names a project intent, when the model holon is built for a run, then it offers the intent's capability and templates as R6.6 and R7.6 state, and when `run_intent` runs the intent on `main` and a focus element, then the result is as R7.1 states.
+  - acceptance: Given a project intent whose shape graph or one of whose shapes is not under `{project base}intent/{name}`, when the intent is read, then it is refused and the error names the IRI.
+  - acceptance: Given a project intent with the name of an intent Weft ships, when the intents are read, then the read is refused and the error names the intent and both definitions.
+  - acceptance: Given a project intent with one input that names a shipped query in the table form and another that names, as a string, a file of the project's `queries` directory with the name of a shipped query, when the intent is read, then the first input carries the shipped query and the second the project's file.
+  - acceptance: Given a project intent one of whose files differs in the working tree from `HEAD`, when the intent runs, then the run reads the working tree's file and its provenance names the commit `HEAD` resolves to and states that the definition differs from it.
+  - acceptance: Given a configuration that marks a source-holon input of a project intent closed, when the intent runs, then the result is the denial R7.8 states.
+  - acceptance: Given this repository, when the coverage test runs, then it fails unless a model in the repository defines a project intent that reads a query of its own and a shipped query, and a test runs that intent (AGENTS.md rule 8).
+
+- R7.10 Weft MUST refuse a project intent whose definition the rules for an intent Weft ships refuse, and MUST refuse a project intent in which a property shape at Violation severity names, as a predicate of its path or as an `sh:hasValue` IRI, a term that no CONSTRUCT template of the intent's queries states. The error MUST name the file, and for the second refusal the shape and the term (decision 0010, Project intents; AGENTS.md rule 7).
+  - priority: MUST
+  - implementation: not-started
+  - constrains: IntentRunner
+  - acceptance: Given a project intent whose `intent.toml` holds a key the definition format does not define, whose query holds a `#` outside the IRI of a `PREFIX` or `BASE` line, or whose shape graph holds a triple the walk from the focus shape does not reach, when the intent is read, then it is refused and the error names the file.
+  - acceptance: Given a project intent with a property shape at Violation severity whose path predicate no query of the intent constructs, when the intent is read, then it is refused and the error names the shape and the predicate.
+  - acceptance: Given the same property shape at Warning severity, when the intent is read, then it is read.
+
+- R7.11 A project intent MUST remain an extension of Weft: `check`, `validate`, `report`, and `docs` MUST give the same result whether or not the configuration names project intents, a run of an intent Weft ships MUST read no project intent, and `list_intents` and the result of `run_intent` MUST state for each intent whether Weft ships it or the project defines it (decision 0010, Project intents).
+  - priority: MUST
+  - implementation: not-started
+  - constrains: Cli, IntentRunner, McpService
+  - acceptance: Given a project whose configuration names an intent Weft ships and a project intent whose `shape.ttl` is malformed, when `weft check`, `weft validate`, `weft report`, and `weft docs` run, then each gives the output and the status it gives when the configuration names no project intent.
+  - acceptance: Given the same project, when `run_intent` runs the intent Weft ships, then the run completes as it does without the project intent, and when `list_intents` is called, then it fails and the error names the project intent.
+  - acceptance: Given a project whose configuration names an intent Weft ships and a well-formed project intent, when `list_intents` is called and each intent is run, then the listing gives `origin` `shipped` for the first and `project` for the second, and each run's result gives the same `origin` as the listing.
+
+- R7.12 A project MUST be able to run one of its intents on a recorded ref and a focus element of a project, such as a fixture project, from Python and from the command line without starting the MCP service, and receive the run's findings, content, denial, and provenance. The command MUST end with status 1 when the run is denied or its report has a Violation, and with status 0 otherwise (decision 0010, Project intents).
+  - priority: MUST
+  - implementation: not-started
+  - constrains: Cli, IntentRunner
+  - acceptance: Given the profile corpus's project intent and a focus element that holds every property the intent requires, when the command runs the intent on `main`, then it ends with status 0 and writes the content and the provenance.
+  - acceptance: Given a focus element that lacks a property the intent requires at Violation severity, when the Python function runs the intent, then the result holds a finding that names the property's path and no content, and when the command runs it, then it ends with status 1 and names the path.
+  - acceptance: Given a configuration that marks a source-holon input of the intent closed, when the command runs the intent, then it ends with status 1 and names the template of the closed input.
+
 ## R8 Reports
 
 - R8.1 Weft MUST render a requirements traceability matrix with one row per requirement, listing its parent, derived requirements, satisfying elements with the verdict of each claim, verification cases, issues, commits, and tests.
