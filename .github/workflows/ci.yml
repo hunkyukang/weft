@@ -24,6 +24,23 @@ env:
   BINDINGS_MANYLINUX: "2_28"
 
 jobs:
+  release-tag:
+    # Reports a wrong tag at the start of its run. The condition is on the
+    # steps and not on the job, because GitHub skips the jobs that need a
+    # skipped job, and `release-assets` needs this one in every run. The other
+    # jobs of a wrong tag's run go on until the run is cancelled.
+    name: Release tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        if: github.ref_type == 'tag'
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag against the version, the changelog, and main
+        if: github.ref_type == 'tag'
+        run: python3 scripts/check_release_tag.py "${GITHUB_REF_NAME}" "${GITHUB_SHA}"
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -324,7 +341,7 @@ jobs:
     # followed by `weft.__version__` and the tagged commit is on `main`. It
     # runs after every other check and holds no write permission.
     name: Release assets
-    needs: [toolkit-wheel, toolkit-wheel-macos, test, pip-install, spec, docs, build]
+    needs: [release-tag, toolkit-wheel, toolkit-wheel-macos, test, pip-install, spec, docs, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
