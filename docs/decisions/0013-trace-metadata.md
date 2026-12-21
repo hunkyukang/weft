@@ -72,6 +72,8 @@ A usage of a definition that specializes two unrelated definitions giving one fe
 
 The model text names no base. Moving an issue tracker changes one setting, not every key, and keys of every kind (issues, commits, tests, decision records) share one form.
 
+An issue snapshot is read under the key kind its `[source.<name>]` table names with `kind`, `issue` by default, so the issues of two trackers are read under two kinds, and a key that is not a number, such as `ticket:PROJ-123`, names an issue whose state the snapshot gives (R5.4).
+
 An identifier that contains characters outside `[A-Za-z0-9_-]` is percent-escaped, so a test identifier such as `pump/test_mass.py::test_dry_mass` becomes `pump%2Ftest_mass%2Epy%3A%3Atest_dry_mass`. The IRI identifies the test; it is not expected to dereference. Decision 0022 amends this for a key kind whose table states `identifier = "pytest-node-id"`: the same key then resolves to `pump%2Etest_mass%2Etest_dry_mass`, the identifier pytest's JUnit XML report gives the test, which is the IRI the test inventory and the test result adapters mint.
 
 The normative graph still holds each key as the `tk:value` of a `LiteralString` element, because it mirrors the toolkit's JSON. The link from the annotated element to the key's IRI is the only triple the trace metadata adds, and no trace property is emitted with a literal.
