@@ -412,6 +412,10 @@ class Problems:
             yield
         except ConfigurationError as error:
             self.found.extend(error.problems)
+            # The traceback holds the frame that threw the error into this
+            # generator, and that frame holds the error: a cycle that keeps
+            # every calling frame's locals until a collection.
+            error.__traceback__ = None
 
     def check(self) -> None:
         """Raise the problems recorded.
