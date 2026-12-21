@@ -30,8 +30,9 @@ Usage::
 ``--manylinux VERSION`` links the extension with zig against glibc
 ``VERSION`` and tags the wheel ``manylinux_VERSION``, so ``--manylinux 2_28``
 gives a wheel that installs on glibc 2.28 or later. It requires the Python
-package ``ziglang`` in the environment that runs maturin. Without it the wheel
-is tagged for the glibc of the machine that builds it.
+package ``ziglang`` in the environment that runs maturin, and it is refused
+on a system other than Linux. Without it the wheel is tagged for the newest
+glibc symbol version the extension refers to on the machine that builds it.
 
 ``--install`` installs the wheel into the running interpreter's environment,
 with ``python -m pip`` when that environment has pip and with ``uv pip`` when
@@ -272,6 +273,7 @@ WITHOUT_LICENSE_FILE = frozenset({"r-efi"})
 LICENSE_TERM = re.compile(r"\(|\)|\bAND\b|\bOR\b|[^\s()]+(?: WITH [^\s()]+)?")
 LOCAL_VERSION_LABEL = re.compile(r"[A-Za-z0-9]+(\.[A-Za-z0-9]+)*")
 MANYLINUX_VERSION = re.compile(r"[0-9]+_[0-9]+")
+ON_LINUX = sys.platform.startswith("linux")
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 STANDARD_LIBRARY_NOTICES = "COPYRIGHT-library.html"
 
@@ -767,6 +769,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--local-version", type=local_version_label, metavar="LABEL")
     parser.add_argument("--manylinux", type=manylinux_version, metavar="VERSION")
     args = parser.parse_args(argv)
+    if args.manylinux and not ON_LINUX:
+        parser.error("--manylinux applies only to a build on Linux")
 
     pins = tomllib.loads((ROOT / "toolkit" / "pins.toml").read_text(encoding="utf-8"))
     if args.library:
@@ -780,7 +784,9 @@ def main(argv: list[str] | None = None) -> int:
 
     manifest = source / "crates" / "sysmlv2-py" / "Cargo.toml"
     out = args.out.resolve()
-    compatibility = ["--zig", "--compatibility", f"manylinux_{args.manylinux}"]
+    compatibility = (
+        ["--zig", "--compatibility", f"manylinux_{args.manylinux}"] if args.manylinux else []
+    )
     subprocess.run(
         [
             "maturin",
@@ -790,7 +796,7 @@ def main(argv: list[str] | None = None) -> int:
             str(manifest),
             "--out",
             str(out),
-            *(compatibility if args.manylinux else []),
+            *compatibility,
         ],
         check=True,
         cwd=source,

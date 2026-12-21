@@ -515,7 +515,10 @@ def test_maturin_builds_the_bindings_crate_in_the_toolkit_checkout(build):
     assert cwd == build.source
 
 
-def test_manylinux_links_with_zig_and_tags_the_wheel_for_that_glibc(build):
+def test_manylinux_links_with_zig_and_tags_the_wheel_for_that_glibc(
+    build, build_toolkit, monkeypatch
+):
+    monkeypatch.setattr(build_toolkit, "ON_LINUX", True)
     assert build.main("--manylinux", "2_28") == 0
     command, _ = build.commands[build.position("maturin")]
     assert command[7:] == ["--zig", "--compatibility", "manylinux_2_28"]
@@ -526,6 +529,13 @@ def test_without_manylinux_maturin_takes_the_build_machines_glibc(build):
     command, _ = build.commands[build.position("maturin")]
     assert "--zig" not in command
     assert "--compatibility" not in command
+
+
+def test_manylinux_is_refused_on_a_system_other_than_linux(build, build_toolkit, monkeypatch):
+    monkeypatch.setattr(build_toolkit, "ON_LINUX", False)
+    with pytest.raises(SystemExit):
+        build.main("--manylinux", "2_28")
+    assert build.commands == []
 
 
 def test_a_manylinux_version_not_written_as_in_a_tag_is_refused(build):

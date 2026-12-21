@@ -82,7 +82,7 @@ pip install ".[mcp]"
 
 `python scripts/build_toolkit.py --out DIR` builds the wheel into `DIR` without installing it.
 
-Without further options, the wheel is tagged for the glibc of the machine that builds it. `--manylinux 2_28` links the extension with zig against glibc 2.28 and tags the wheel `manylinux_2_28`, so that it installs on Linux on x86-64 with glibc 2.28 or later. That option needs the Python package `ziglang` in the environment that runs maturin. CI builds the release's Linux wheel this way, with the version `BINDINGS_MANYLINUX` in `.github/workflows/ci.yml` sets.
+Without further options, the wheel is tagged for the newest glibc symbol version the extension refers to on the machine that builds it. `--manylinux 2_28` links the extension with zig against glibc 2.28 and tags the wheel `manylinux_2_28`, so that it installs on Linux on x86-64 with glibc 2.28 or later. That option needs the Python package `ziglang` in the environment that runs maturin, and the script refuses it on a system other than Linux. CI builds the release's Linux wheel this way, with the version `BINDINGS_MANYLINUX` in `.github/workflows/ci.yml` sets.
 
 ## The standard library
 
@@ -103,6 +103,6 @@ git checkout FETCH_HEAD
 
 A WSL distribution is a Linux system, and Windows is a separate one. Python in the distribution installs the `manylinux` wheel, and Python on Windows installs the `win_amd64` wheel. The bindings are a compiled extension, so a virtual environment made on one side does not serve the other, and each side that runs Weft has its own installation.
 
-The `manylinux` wheel's file name states the oldest glibc it installs on, and `ldd --version` prints the distribution's glibc version. The wheel CI builds is tagged `manylinux_2_28`, so it installs on a distribution with glibc 2.28 or later, such as Debian 10 (glibc 2.28), Ubuntu 20.04 (glibc 2.31), Ubuntu 22.04 (glibc 2.35), Ubuntu 24.04 (glibc 2.39), and Debian 12 (glibc 2.36). A distribution with an older glibc builds the bindings from a checkout inside the distribution.
+The `manylinux` wheel's file name states the oldest glibc it installs on, and `ldd --version` prints the distribution's glibc version. The wheel CI builds is tagged `manylinux_2_28`, so it installs on a distribution with glibc 2.28 or later, such as Debian 10 (glibc 2.28), Ubuntu 20.04 (glibc 2.31), Ubuntu 22.04 (glibc 2.35), Debian 12 (glibc 2.36), and Ubuntu 24.04 (glibc 2.39). A distribution whose own Python is older than 3.11 also needs a Python that Weft supports. A distribution with an older glibc builds the bindings from a checkout inside the distribution.
 
 `--library` and `WEFT_SYSML_LIBRARY` take a path of the side Weft runs on. CI runs the test suite on Linux and on Windows with Python 3.11, 3.12, and 3.13.
