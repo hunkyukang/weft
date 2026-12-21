@@ -90,11 +90,11 @@ Warning (20)
     shape: https://example.org/weft/shapes#RequirementVerificationCaseShape
 ```
 
-A Warning does not fail the check. A validation reports, and it does not repair or remove anything.
+The two verdicts differ. `conforms` is the verdict of the SHACL run, and one Warning is enough to make it false. Weft passes a validation that has no Violation, so a Warning does not fail the check. A validation reports, and it does not repair or remove anything.
 
-### A portal connects two holons
+### Portals, templates, and membership connect holons
 
-A **portal** is a declaration, stored in a holon's boundary, that connects that holon to another one. Weft uses two kinds of connection.
+Weft connects holons in three ways: icon portals, portal templates, and membership. A **portal** is a declaration, stored in a holon's boundary, that connects that holon to one other holon. The icon portal is the only kind of portal Weft builds.
 
 An **icon portal** (`cga:IconPortal`) says that the other holon exists and gives its IRI. It carries no query, so following it moves no data. Weft uses icon portals as the table of contents of a project:
 
@@ -105,19 +105,13 @@ An **icon portal** (`cga:IconPortal`) says that the other holon exists and gives
     cga:targetHolon <holon/tag/fprime-capture> .
 ```
 
-A **portal template** (`cga:PortalTemplate`) names the holon to read and carries a SPARQL CONSTRUCT query, which reads one graph and writes another. It leaves the destination open, and each use names one. Running the query and adding its result to the destination's interior is called **traversing** the template. Weft offers one template for each input of an intent, and [the section on intents](#the-model-holon-offers-one-template-per-input) shows one. In holonic's vocabulary a template is not a portal, because it has no fixed destination.
+A **portal template** (`cga:PortalTemplate`) is stored in a boundary as well. It names the holon to read and carries a SPARQL CONSTRUCT query, which reads one graph and writes another. It leaves the destination open, and each use names one, so holonic does not count it as a portal. Running the query and adding its result to the destination's interior is called **traversing** the template. Weft offers one template for each input of an intent, and [the section on intents](#the-model-holon-offers-one-template-per-input) shows one.
 
-**Membership** (`cga:memberOf`) is a third and simpler link, which places a holon under a parent holon. Weft uses it to say that a version belongs to a model.
+**Membership** (`cga:memberOf`) places a holon under a parent holon. Weft uses it to say that a version belongs to a model.
 
 ### The parts of holonic Weft leaves unused
 
-holonic does more than this page describes. The following terms appear in its documentation, and a reader who meets them there can skip them for the purpose of writing an intent:
-
-- portals that carry a query and a fixed destination (`cga:TransformPortal`), and path finding across portals;
-- sealed portals (`cga:SealedPortal`), which Weft has a function to write and builds none of;
-- projection pipelines, which holonic uses to fill the projection layer and Weft replaces with its own derivation;
-- the holon types for agents, governance, and vocabulary alignment;
-- the backend for a Fuseki server, the console, and the visualizations.
+holonic's documentation describes more than an author of intents needs. Weft builds no portal with a query and a fixed destination (`cga:TransformPortal`) and no sealed portal (`cga:SealedPortal`), and it does not search for paths across portals. It fills the projection layer with its own derivation and not with holonic's projection pipelines. It does not use the holon types for agents, governance, and vocabulary alignment, the Fuseki backend, the console, or the visualizations.
 
 ## The holons Weft builds from a repository
 
@@ -126,6 +120,8 @@ Weft builds three kinds of holon from the project's `weft.toml` and the commits 
 - A **version holon** holds one recorded ref, which is a branch or tag listed in `weft.toml`, as the model stood at the commit the ref resolves to.
 - A **source holon** holds the records of one data file named by a `[source.<name>]` table.
 - The **model holon** holds no model content. It describes the project, points at every version and source holon, and offers the project's intents.
+
+Weft reads `weft.toml` in two places. The recorded refs, the offered intents, the `closed` keys, and the sources with no `ref` key come from the file in the working tree. A source paired with a ref comes from the file at that ref's commit. A new `[source.<name>]` table for a branch therefore takes effect when it is committed on that branch, and a table added later for an existing tag is not read. Weft gives no message in either case. When a ref's commit holds no `weft.toml`, Weft uses the working tree's file for that ref.
 
 The F Prime configuration records five refs and names eight sources, so Weft builds fourteen holons. These are the entries for the tag `fprime-capture` and the intent used below:
 
@@ -150,7 +146,7 @@ at = "94234847af70b7c414e083cb8ff85dd139d48e5a"
 
 An **adapter** is the part of Weft that reads one kind of file into a graph. The `ref` key pairs the file with a version. The pairing matters because the adapter looks up names from the file in that version of the model.
 
-The diagram shows six of the fourteen holons. The number in parentheses is the count of triples in a graph.
+The diagram shows six of the fourteen holons. The number in parentheses is the count of triples in a graph. The line down the left edge stands for the model holon's icon portals, and the shorter line inside it, ending in an arrow, stands for `mdl:resolvedAgainst`, which records that a source is paired with a version.
 
 ```text
 MODEL HOLON  holon/model
@@ -217,7 +213,7 @@ The second, the report graph, adds what reports show, such as names, texts, veri
     proj:verificationMethod proj:test .
 ```
 
-An intent's query reads the two together. [The graph contract](graph-contract.md#projection-vocabulary) lists every term, and it is the reference for writing a query.
+An intent's query reads the two together. [The graph contract](graph-contract.md#projection-vocabulary) lists every term, and it is the reference for writing a query. The terms of the source holons, such as `dict:` for a dictionary and `tst:` for tests, are in its section [Adapters](graph-contract.md#adapters).
 
 The boundary is the graph of policy shapes the Weft package ships, one graph that every version holon shares. A project that selects shapes of its own with the `shapes` key adds a second boundary graph to each version holon whose configuration selects them.
 
@@ -291,7 +287,7 @@ The cost is that the work repeats. A run of an intent derives every recorded ref
 
 An **intent** states what must be known about one element before a named task can start, and where each fact comes from. It is a definition kept in files, and it can be run.
 
-A run answers with one of two things. Either it returns the facts, or it states what is missing. The definition does not contain the task. The intent for writing tests does not write tests; it collects what the writer needs and checks that the collection is complete.
+A run that passes returns the facts. A run that lacks a required fact states which one. A run that reaches an input the project closed says so. The definition does not contain the task. The intent for writing tests does not write tests; it collects what the writer needs and checks that the collection is complete.
 
 An intent has two parts:
 
@@ -383,11 +379,11 @@ SVC-COMQUEUE-013
    <-- dict:definedBy --     each dictionary entry the component defines
 ```
 
-A property shape does two jobs. Its path selects facts, and every triple along every path is part of what a passing run returns. Its constraint, when it has one, requires them. `EntryShape` has `sh:minCount 1`, so a requirement whose component has no entry fails. `EntryNameShape` has no constraint, so it selects the names of the entries and can never fail. The author decides for each fact whether the task can start without it.
+A property shape does two jobs. Its path selects facts, and every triple along every path is part of what a passing run returns. Its constraint, when it has one, requires them. `EntryShape` has `sh:minCount 1`, so a requirement whose component has no entry fails. The count is taken over every node the path reaches, so when several components satisfy the requirement, one entry of one of them satisfies `EntryShape`. `EntryNameShape` has no constraint, so it selects the names of the entries and can never fail. The author decides for each fact whether the task can start without it.
 
-A missing fact is reported at Violation severity unless the property shape states `sh:severity sh:Warning` or `sh:Info`. A run with only Warnings passes, so Warning suits a fact the task can do without and should know is absent. Every constraint of `verification-task` is at Violation severity.
+A missing fact is a Violation unless the property shape states another severity. With `sh:severity sh:Warning`, a missing fact does not fail the run, and its message is in `findings`. With `sh:severity sh:Info`, it does not fail the run, and the run does not report it. Warning therefore suits a fact the task can do without and should know is absent. Every constraint of `verification-task` is at Violation severity.
 
-The shape has no target, because the run supplies it. Weft accepts only this limited form of SHACL: paths made of forward and inverse steps, `sh:minCount`, `sh:hasValue`, severities, and messages. It refuses any other SHACL construct when it reads the definition. [The graph contract](graph-contract.md#intents) states the whole grammar.
+The shape has no target, because the run supplies it. Weft accepts only this limited form of SHACL: paths made of forward and inverse steps, `sh:minCount`, `sh:hasValue` with an IRI, severities, messages, and descriptive text (`sh:name`, `sh:description`, `rdfs:label`, `rdfs:comment`, and `vs:term_status`). The descriptive text is optional, and `vs:term_status "draft"` in the excerpt marks one of Weft's own terms as a draft. Weft refuses any other SHACL construct when it reads the definition. [The graph contract](graph-contract.md#intents) states the whole grammar.
 
 #### Each query copies the relevant triples of one input
 
@@ -413,7 +409,7 @@ The query does not mention SVC-COMQUEUE-013. It copies every entry of the dictio
 
 `requirement.rq` does the same for the version holon. It copies requirements, `satisfy` claims, the elements that satisfy them, and the tests of the verification cases whose subject is such an element. It uses `OPTIONAL` for everything beyond the requirement and its short name, so a requirement without a claim is still copied and the shape can report what it lacks.
 
-A query must produce what the shape requires. If `dictionary.rq` left out `dict:definedBy`, every run would fail, whatever the data. A test in Weft checks this for the shipped intent. The query must be a CONSTRUCT query and holds no comment, because Weft copies its text into a graph.
+A query must produce what the shape requires. If `dictionary.rq` left out `dict:definedBy`, every run would fail, whatever the data. A test in Weft checks this for the shipped intent. The query must be a CONSTRUCT query. It holds no `#` except in the IRI of a `PREFIX` or `BASE` declaration on a line of its own. Weft therefore refuses a comment, and it refuses a full IRI with a `#` in the body of the query.
 
 ### The model holon offers one template per input
 
@@ -574,35 +570,42 @@ A denial says that the project closed the input. A finding says that the data is
 
 Closing an input is guidance and not access control. Anyone with the checkout can open the CSV file.
 
+## What a newcomer must know about 0.0.4
+
+- **`verification-task` needs a dictionary.** It requires an F Prime dictionary entry of the satisfying component, so it fails on every requirement of a project that has no `dictionary` source ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)). The finding is the one shown above for `main`.
+- **One bad ref stops every run.** `run_intent` derives every recorded ref and refuses the run when any of them holds no model or does not derive, even if the run names another ref ([zwelz3/weft#232](https://github.com/zwelz3/weft/issues/232)). Removing the ref from `weft.toml`, together with each `[source.<name>]` table that names it, clears it, and so does recording a commit whose model derives.
+- **The service is slower than the commands.** On a model of three packages, issue #237 reports that `validate` took about 8 seconds as a service tool and 2 as `weft validate` ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)). The service turns off the toolkit's cache of the standard library by default. Setting the environment variable `SYSMLV2_CACHE_DIR` to a directory when starting the service turns the cache on, and the service then writes cache files to that directory.
+- **The vocabulary will move.** Every IRI under `https://example.org/weft/` is a draft until Weft's domain is chosen ([zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15) and [OQ15](OPEN-QUESTIONS.md#oq15-versioning-of-the-projection-vocabulary)). A query or shape written against `proj:`, `dict:`, or `tst:` today will need its prefixes changed.
+
 ## Project intents
 
-> Project intents are specified and **not built**. Weft 0.0.4 offers only the intents it ships. `weft report` refuses a `weft.toml` whose `[project]` table holds the key `intents`, and it refuses an `[intent.<name>]` table that names an intent Weft does not ship. No project-intent key, command, or check in this section exists in 0.0.4. The section describes the specified behavior in the present tense or with "is to".
+> Project intents are specified and **not built**. Weft 0.0.4 offers only the intents it ships. Adding the key `intents` to `[project]` today makes `weft validate`, `weft report`, and `weft docs` refuse the file. `weft report` also refuses an `[intent.<name>]` table that names an intent Weft does not ship. No project-intent key, command, or check in this section exists in 0.0.4. The section states specified behavior with "is to".
 >
 > The section restates decision [0010](decisions/0010-model-holon.md#intents) (Intents, Project intents) and requirements R7.9 to R7.13 of [the specification](SPEC.md#r7-intents). [zwelz3/weft#227](https://github.com/zwelz3/weft/issues/227) builds them, and the pull request that completes it updates this section.
 
 ### A project intent is an extension of Weft
 
-A **project intent** is an intent that a project defines in its own repository. It has the definition format shown above and runs the same way. It exists because the facts a team needs are often specific to that team, and an intent about them does not belong in the Weft package.
+A **project intent** is an intent that a project defines in its own repository. It is to have the definition format shown above and to run the same way. It exists because the facts a team needs are often specific to that team, and an intent about them does not belong in the Weft package.
 
 It is an extension and not a part of core Weft. The specification divides the responsibility as follows:
 
-| Weft | The project |
+| Weft is to | The project is to |
 |---|---|
-| Reads the definition, checks its form, offers it, lists it, and runs it | Writes the shape and the queries |
-| Refuses a definition that breaks a rule, and names the file | Decides whether the intent collects what the task needs |
-| Keeps its core commands independent of project intents | Tests the intent and updates it when Weft's vocabulary changes |
+| Read the definition, check its form, offer it, list it, and run it | Write the shape and the queries |
+| Refuse a definition that breaks a rule, and name the file | Decide whether the intent collects what the task needs |
+| Keep its core commands independent of project intents | Test the intent and update it when Weft's vocabulary changes |
 
 `weft check` and `weft validate` are to give the same result with and without project intents. `weft report` and `weft docs` are to do so as long as each `[intent.<name>]` table names a shipped intent or an existing directory. A malformed project intent is to fail a listing or a run of that intent, and no other run.
 
 ### Where the files will live and how a project offers them
 
-The `intents` key of the `[project]` table is to name a directory, as a path from the top level of the repository. The directory is to hold one directory per intent and one directory `queries`. An `[intent.<name>]` table offers an intent, as it does for a shipped one, and accepts the same `closed` key. A directory that no table names is ignored.
+The `intents` key of the `[project]` table is to name a directory, as a path from the top level of the repository. The directory is to hold one directory per intent and one directory `queries`. An `[intent.<name>]` table is to offer an intent, as it does for a shipped one, and to accept the same `closed` key. A directory that no table names is to be ignored.
 
-The files are to be read from the working tree, and git must track each one (`git add` is enough). One definition then serves every ref. A run on an old tag is to apply the working tree's definition to the old model, and its provenance is to state the commit `HEAD` names and whether the definition's files differ from that commit.
+The files are to be read from the working tree, and git is to track each one (`git add` is enough). One definition is to serve every ref. A run on an old tag is to apply the working tree's definition to the old model, and its provenance is to state the commit `HEAD` names and whether the definition's files differ from that commit.
 
 ### A worked example
 
-The following files adapt `verification-task` to a different question. They collect the tests that are tagged with a requirement, and they need no dictionary. They follow the specification and the format of the shipped intent, and no release of Weft has run them as a project intent.
+The following files adapt `verification-task` to a different question. They collect the tests that are tagged with a requirement, and they need no dictionary. A test inventory can name, for each test, the short names of the requirements it covers. The adapter writes each such tag as `tst:taggedWith`, from the test to the requirement. The files follow the specification and the format of the shipped intent, and no release of Weft has run them as a project intent.
 
 ```text
 models/fprime-comccsds/intents/
@@ -636,7 +639,7 @@ version = { shipped = "requirement.rq" }
 test-inventory = "tagged-tests.rq"
 ```
 
-Two things differ from the shipped file. The `contract` key is explained below. The value `{ shipped = "requirement.rq" }` names a query that Weft ships, while a plain string such as `"tagged-tests.rq"` names a file in the project's own `queries` directory.
+Two things differ from the shipped file. The `contract` key is explained below. The value `{ shipped = "requirement.rq" }` is to name a query that Weft ships, while a plain string such as `"tagged-tests.rq"` is to name a file in the project's own `queries` directory.
 
 In `queries/tagged-tests.rq`:
 
@@ -712,31 +715,33 @@ task:TestNameShape
     sh:path ( [ sh:inversePath tst:taggedWith ] tst:name ) .
 ```
 
-`TaggedTestShape` is a Warning because an agent that writes the first test for a requirement will find none. A run on such a requirement passes, returns its content, and carries the message as a finding.
+`TaggedTestShape` is a Warning because an agent that writes the first test for a requirement will find none.
+
+The definition was run on 0.0.4 in a substitute form, with its shape IRIs changed to the `#` form a shipped intent has. For SVC-COMQUEUE-013 on `main` it passed, and the content held the names of five tagged tests. On `fprime-capture`, whose inventory tags no test with the requirement, it passed, returned its content, and carried the Warning as a finding.
 
 ### The rules a definition must meet
 
-Weft is to check these rules when it reads the definition, and refuse the intent with a message that names the file.
+Weft is to check these rules when it reads the definition, and is to refuse the intent with a message that names the file.
 
-**Its IRIs are the project's.** The shape graph is `{project base}intent/{name}`, and every shape is under `{project base}intent/{name}/`. The project writes these IRIs in `shape.ttl`. A shipped intent uses Weft's namespace and a `#` instead. Copying a shipped `shape.ttl` therefore means changing its IRIs.
+**Its IRIs are the project's.** The shape graph is to be `{project base}intent/{name}`, and every shape is to be under `{project base}intent/{name}/`. The project is to write these IRIs in `shape.ttl`. A shipped intent uses Weft's namespace and a `#` instead. Copying a shipped `shape.ttl` therefore means changing its IRIs.
 
-**Its name is free.** A project intent cannot have the name of a shipped intent, and it cannot be named `queries`.
+**Its name is free.** A project intent is not to have the name of a shipped intent, and it is not to be named `queries`.
 
-**Its form is a shipped intent's.** The grammar for shapes and the rules for query files are the ones described above.
+**Its form is a shipped intent's.** The grammar for shapes and the rules for query files are to be the ones described above.
 
-**Its queries produce what its shape requires.** For each property shape at Violation severity, every property in its path must appear in the CONSTRUCT part of one of the intent's queries. An IRI required by `sh:hasValue` must appear there too, as a value of the path's last step. A variable in the property position does not count. This term check catches a query that forgot a property. It does not prove that the triples join up, so a definition can pass it and still fail on every element.
+**Its queries produce what its shape requires.** For each property shape at Violation severity, every property in its path is to appear in the CONSTRUCT part of one of the intent's queries. An IRI required by `sh:hasValue` is to appear there too, as a value of the path's last step. A variable in the property position is not to count. This term check is to catch a query that forgot a property. It cannot prove that the triples join up, so a definition can pass it and still fail on every element.
 
-**Its queries read only the run's inputs.** A query with a `FROM` clause, a `FROM NAMED` clause, or a `SERVICE` pattern is refused, because each makes the SPARQL engine load data from elsewhere, possibly over the network. This rule is to apply to shipped intents as well.
+**Its queries read only the run's inputs.** A query with a `FROM` clause, a `FROM NAMED` clause, or a `SERVICE` pattern is to be refused, because each makes the SPARQL engine load data from elsewhere, possibly over the network. This rule is to apply to shipped intents as well.
 
-**It states the graph contract it was written for.** [The graph contract](graph-contract.md) defines every property a query can name, and it has a version of its own, 0.15.2 in Weft 0.0.4. The `contract` key gives the version the author wrote against. Weft reads the intent when the installed contract has the same first two numbers and the stated third number is not later than the installed one. An intent that states `0.15.2` is read under 0.15.4 and refused under 0.16.0. The refusal is a prompt to read the contract's "Changes from" entries, update the files, and state the new version. A shipped intent has no such key.
+**It states the graph contract it was written for.** [The graph contract](graph-contract.md) defines every property a query can name, and it has a version of its own, 0.15.2 in Weft 0.0.4. The `contract` key is to give the version the author wrote against. Weft is to read the intent when the installed contract has the same first two numbers and the stated third number is not later than the installed one. An intent that states `0.15.2` is to be read under 0.15.4 and refused under 0.16.0. The rule for a contract at 1.0 or later is not set. The refusal is a prompt to read the contract's "Changes from" entries, update the files, and state the new version. A shipped intent is to have no such key.
 
 ### What Weft does and does not promise
 
 The specification covers the mechanics. A well-formed definition is to be offered, listed, and run as a shipped one is, and the outputs of `list_intents` and `run_intent` are to gain a field `origin` that says `shipped` or `project`.
 
-Weft does not promise that the definition keeps working across releases without attention, because the vocabulary its queries name is still a draft. A project with intents pins the Weft release it installs.
+Weft does not promise that the definition keeps working across releases without attention, because the vocabulary its queries name is still a draft. A project with intents is to pin the Weft release it installs.
 
-A project intent reads only what Weft's adapters produce. A project cannot add an adapter of its own.
+A project intent is to read only what Weft's adapters produce. The specification lets a project add no adapter of its own.
 
 ### Testing a project intent
 
@@ -748,43 +753,40 @@ weft intent run INTENT REF --focus FOCUS
 
 The command is to print one JSON object with the fields `run_intent` returns, and to exit with 0 when the run passes and with 1 when it has a Violation or is denied. When the run cannot start, the command is to exit with 1 and write only an error message. A Python function in `weft.runner` is to do the same.
 
+The command is to read the model at a recorded ref and the definition from the working tree. A project that keeps a small model for this test therefore commits the model and records its ref.
+
 Two runs test a definition better than one. An element known to have every required fact shows that the shape can be satisfied, which the term check does not. An element that lacks one shows that the message names the right gap.
-
-## What a newcomer must know about 0.0.4
-
-- **`verification-task` needs a dictionary.** It requires an F Prime dictionary entry of the satisfying component, so it fails on every requirement of a project that has no `dictionary` source ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)). The finding is the one shown above for `main`.
-- **One bad ref stops every run.** `run_intent` derives every recorded ref and refuses the run when any of them holds no model or does not derive, even if the run names another ref ([zwelz3/weft#232](https://github.com/zwelz3/weft/issues/232)). Removing the ref from `weft.toml` clears it, and so does recording a commit whose model derives.
-- **The service is slower than the commands.** On a model of three packages, issue #237 reports that `validate` took about 8 seconds as a service tool and 2 as `weft validate` ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)). The service turns off the toolkit's cache of the standard library by default. Setting the environment variable `SYSMLV2_CACHE_DIR` to a directory when starting the service turns the cache on, and the service then writes cache files to that directory.
-- **The vocabulary will move.** Every IRI under `https://example.org/weft/` is a draft until Weft's domain is chosen ([zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15) and [OQ15](OPEN-QUESTIONS.md#oq15-versioning-of-the-projection-vocabulary)). A query or shape written against `proj:`, `dict:`, or `tst:` today will need its prefixes changed.
 
 ## Glossary
 
-| Term | Meaning | Defined in |
-|---|---|---|
-| Adapter | The part of Weft that reads one kind of data file into a graph | [Graph contract, Adapters](graph-contract.md#adapters) |
-| Boundary | The layer that holds a holon's shapes, portals, and templates | holonic, `cga:hasBoundary` |
-| Capability | A service a holon offers. Weft writes one per offered intent | holonic, `cga:Capability` |
-| Content | The triples a passing run returns | [Decision 0010](decisions/0010-model-holon.md#built-and-deferred) |
-| Context | The layer that states where a holon's content came from | holonic, `cga:hasContext` |
-| Denial | The result of a run that reached a closed input | [Decision 0010](decisions/0010-model-holon.md#guidance-not-enforcement) |
-| Finding | One result of a run's validation at Violation or Warning severity | [Decision 0017](decisions/0017-mcp-service.md) |
-| Focus element | The model element a run is about | [Graph contract, Intents](graph-contract.md#intents) |
-| Health | The outcome of a membrane validation: intact, weakened, or compromised | holonic, `cga:MembraneHealth` |
-| Holon | An IRI together with the named graphs that belong to it | holonic, `cga:Holon` |
-| Icon portal | A connection between two holons that carries no data | holonic, `cga:IconPortal` |
-| Intent | A shape that states what a task needs and one query per input | [Decision 0010](decisions/0010-model-holon.md#intents) |
-| Interior | The layer that holds a holon's facts | holonic, `cga:hasInterior` |
-| Membership | The link from a holon to its parent | holonic, `cga:memberOf` |
-| Membrane | A holon's shapes, taken as a check on its interior | holonic, `cga:BoundaryRole` |
-| Model holon | The holon that describes a project and offers its intents | [Decision 0010](decisions/0010-model-holon.md#the-model-and-its-holon) |
-| Normative graph | The complete graph derived from the SysML model at one ref | [Graph contract](graph-contract.md#element-mapping-from-toolkit-json) |
-| Portal template | A stored query with a fixed source holon and an open destination | holonic, `cga:PortalTemplate` |
-| Project intent | An intent a project defines in its own repository. Not built in 0.0.4 | [Decision 0010](decisions/0010-model-holon.md#intents) |
-| Projection | The layer that restates a holon's facts for outside readers | holonic, `cga:hasProjection`; its terms in the [graph contract](graph-contract.md#projection-vocabulary) |
-| Provenance | The record of what a run read, by which agent, at which commits | [Graph contract, Intents](graph-contract.md#intents) |
-| Recorded ref | A branch or tag that `weft.toml` names | [Graph contract, Configuration](graph-contract.md#configuration) |
-| Registry | The graph that lists every holon and its layers | holonic, `urn:holarchy:registry` |
-| Source holon | The holon of one data file | [Graph contract, Holons](graph-contract.md#holons) |
-| Traverse | Run a template's query and add the result to a destination holon | holonic, `traverse_template` |
-| Version holon | The holon of one recorded ref | [Graph contract, Holons](graph-contract.md#holons) |
-| Working holon | The temporary holon of one run | [Decision 0010](decisions/0010-model-holon.md#intents) |
+Each term links to the section of this page that explains it. The second column names where the term is defined.
+
+| Term | Defined in |
+|---|---|
+| [Adapter](#the-holons-weft-builds-from-a-repository) | [Graph contract, Adapters](graph-contract.md#adapters) |
+| [Boundary](#the-four-layers-say-what-each-graph-is-for) | holonic, `cga:hasBoundary` |
+| [Capability](#the-model-holon-describes-the-project-and-offers-its-intents) | holonic, `cga:Capability` |
+| [Content](#a-run-fills-a-temporary-holon-and-checks-it) | [Decision 0010](decisions/0010-model-holon.md#built-and-deferred) |
+| [Context](#the-four-layers-say-what-each-graph-is-for) | holonic, `cga:hasContext` |
+| [Denial](#a-run-fills-a-temporary-holon-and-checks-it) | [Decision 0010](decisions/0010-model-holon.md#guidance-not-enforcement) |
+| [Finding](#a-run-fills-a-temporary-holon-and-checks-it) | [Decision 0017](decisions/0017-mcp-service.md) |
+| [Focus element](#intents) | [Graph contract, Intents](graph-contract.md#intents) |
+| [Health](#the-membrane-is-the-boundarys-shapes-applied-to-the-interior) | holonic, `cga:MembraneHealth` |
+| [Holon](#a-holon-is-a-named-thing-with-its-own-graphs) | holonic, `cga:Holon` |
+| [Icon portal](#portals-templates-and-membership-connect-holons) | holonic, `cga:IconPortal` |
+| [Intent](#intents) | [Decision 0010](decisions/0010-model-holon.md#intents) |
+| [Interior](#the-four-layers-say-what-each-graph-is-for) | holonic, `cga:hasInterior` |
+| [Membership](#portals-templates-and-membership-connect-holons) | holonic, `cga:memberOf` |
+| [Membrane](#the-membrane-is-the-boundarys-shapes-applied-to-the-interior) | holonic, `cga:BoundaryRole` |
+| [Model holon](#the-model-holon-describes-the-project-and-offers-its-intents) | [Decision 0010](decisions/0010-model-holon.md#the-model-and-its-holon) |
+| [Normative graph](#a-version-holon-holds-one-ref-four-ways) | [Graph contract](graph-contract.md#element-mapping-from-toolkit-json) |
+| [Portal template](#portals-templates-and-membership-connect-holons) | holonic, `cga:PortalTemplate` |
+| [Project intent](#a-project-intent-is-an-extension-of-weft) | [Decision 0010](decisions/0010-model-holon.md#intents) |
+| [Projection](#the-four-layers-say-what-each-graph-is-for) | holonic, `cga:hasProjection`; its terms in the [graph contract](graph-contract.md#projection-vocabulary) |
+| [Provenance](#a-run-fills-a-temporary-holon-and-checks-it) | [Graph contract, Intents](graph-contract.md#intents) |
+| [Recorded ref](#the-holons-weft-builds-from-a-repository) | [Graph contract, Configuration](graph-contract.md#configuration) |
+| [Registry](#a-holon-is-a-named-thing-with-its-own-graphs) | holonic, `urn:holarchy:registry` |
+| [Source holon](#a-source-holon-holds-one-data-file) | [Graph contract, Holons](graph-contract.md#holons) |
+| [Traverse](#portals-templates-and-membership-connect-holons) | holonic, `traverse_template` |
+| [Version holon](#a-version-holon-holds-one-ref-four-ways) | [Graph contract, Holons](graph-contract.md#holons) |
+| [Working holon](#a-run-fills-a-temporary-holon-and-checks-it) | [Decision 0010](decisions/0010-model-holon.md#intents) |
