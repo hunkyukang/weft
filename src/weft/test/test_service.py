@@ -497,6 +497,18 @@ def test_check_notes_that_collisions_were_checked_per_package_without_a_configur
     }
 
 
+def test_a_note_holds_the_reason_neither_folded_nor_escaped(tmp_path, library, monkeypatch):
+    project = small(tmp_path, library, {"a.sysml": b"package A;\n"})
+
+    def unreadable(project):
+        raise FileNotFoundError(2, "No such file or directory", "c\x1b\n.toml")
+
+    monkeypatch.setattr(service, "project_configuration", unreadable)
+    assert service.check(project)["notes"] == [
+        f"{PER_PACKAGE}c\x1b\n.toml: No such file or directory"
+    ]
+
+
 def test_validate_and_describe_element_give_a_requirement_short_name_two_requirements_declare(
     tmp_path, library
 ):
@@ -2420,6 +2432,42 @@ def test_a_run_of_an_intent_the_configuration_does_not_offer_is_refused(tmp_path
     project = Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
     refused = refusal(project, "run_intent", CAPTURED_REQUEST)
     assert refused.endswith("the model offers no intent 'verification-task'; it offers []")
+
+
+@pytest.mark.parametrize(
+    ("main", "refused"),
+    [
+        (None, "no file at {commit} under {root} matches ['models/*.sysml']"),
+        (
+            b"package P {\n\trequirement <'R-1'> r;\n\trequirement <'R-1'> s;\n}\n",
+            "requirement short names declared twice:",
+        ),
+    ],
+)
+def test_a_run_is_refused_when_another_recorded_ref_does_not_derive(
+    tmp_path, library, main, refused
+):
+    checkout = repository(
+        tmp_path / "checkout",
+        {
+            "weft.toml": SMALL_CONFIGURATION
+            + b'repository = "https://example.org/service-test.git"\n'
+            + b"\n[branch.main]\ncurrent = true\n\n[branch.feature]\n"
+            + b"\n[intent.verification-task]\n",
+            **({} if main is None else {"models/p.sysml": main}),
+        },
+    )
+    git(checkout, "checkout", "-q", "-b", "main")
+    git(checkout, "commit", "-q", "-m", "main")
+    commit = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "checkout", "-q", "-b", "feature")
+    (checkout / "models").mkdir(exist_ok=True)
+    (checkout / "models" / "p.sysml").write_bytes(b"package P {\n\trequirement <'R-1'> r;\n}\n")
+    git(checkout, "add", "-A")
+    git(checkout, "commit", "-q", "-m", "feature")
+    project = Project(checkout, checkout / "weft.toml", ("models/*.sysml",), library)
+    request = {"intent": "verification-task", "ref": "feature", "focus": "R-1"}
+    assert refused.format(commit=commit, root=checkout) in refusal(project, "run_intent", request)
 
 
 NAMELESS = [

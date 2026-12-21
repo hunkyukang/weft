@@ -370,13 +370,13 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 ## R6 Holons
 
-- R6.1 Weft MUST mint one version holon per recorded ref that holds a model, holding that ref's normative graph as an interior graph and its projection in the holon's projection layer (decision 0003), and naming the commit the ref resolved to. The projection layer holds two graphs, the projection and the report graph (decision 0016). A recorded ref holds no model when the model settings of its commit select no source file. `weft report` and `weft docs` MUST skip such a ref and name it on standard error, and MUST fail when the ref they are given, or the ref `--compare` names, holds no model (decision 0010).
+- R6.1 Weft MUST mint one version holon per recorded ref that holds a model, holding that ref's normative graph as an interior graph and its projection in the holon's projection layer (decision 0003), and naming the commit the ref resolved to. The projection layer holds two graphs, the projection and the report graph (decision 0016). A recorded ref holds no model when the source patterns it is derived with select no file at its commit. `weft report` and `weft docs` MUST skip such a ref and name it on standard error, and MUST fail when the ref they are given, or the ref `--compare` names, holds no model (decision 0010).
   - priority: MUST
   - implementation: verified
   - constrains: Holons
   - acceptance: Given two tags of the stand-in model, when the holons are built, then each tag has its own version holon and each names its commit.
   - acceptance: Given a version holon, when its layers are read, then the normative graph is registered by `cga:hasInterior` and the projection and the report graph by `cga:hasProjection`.
-  - acceptance: Given a project whose current ref `main` holds no model and whose recorded branch `feature` holds one, when `weft report feature` and `weft docs feature` run, then each succeeds and names `main` on standard error, and the model holon holds no version holon of `main`; when `weft report main` or `weft report feature --compare main` runs, then it fails.
+  - acceptance: Given a project whose current ref `main` holds no model and whose recorded branch `feature` holds one, when `weft report feature` and `weft docs feature` run, then each succeeds and names `main` on standard error, and the model holon holds no version holon of `main`; when `weft report main`, `weft report feature --compare main`, or `weft docs main` runs, then it fails.
   - verifiedBy: src/weft/test/test_holons.py::test_each_tag_of_the_fprime_model_has_its_own_version_holon_naming_its_commit
   - verifiedBy: src/weft/test/test_holons.py::test_only_the_capture_holon_holds_svc_comqueue_013
   - verifiedBy: src/weft/test/test_holons.py::test_each_fprime_ref_holds_the_verification_case_of_comqueues_existing_tests
@@ -390,7 +390,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_holons.py::test_a_version_holons_context_names_its_ref_commit_configuration_and_weft
   - verifiedBy: src/weft/test/test_holons.py::test_a_configuration_or_shapes_file_at_a_commit_that_is_invalid_is_named
   - verifiedBy: src/weft/test/test_cli.py::test_a_recorded_ref_that_holds_no_model_is_skipped_and_named
-  - verifiedBy: src/weft/test/test_cli.py::test_a_named_ref_that_holds_no_model_fails_the_report
+  - verifiedBy: src/weft/test/test_cli.py::test_a_named_ref_that_holds_no_model_fails_report_and_docs
   - verifiedBy: src/weft/test/test_cli.py::test_the_model_holon_holds_no_version_holon_for_a_skipped_ref
 
 - R6.2 Weft MUST build one model holon per project configuration that reaches each version holon and each source holon through a portal.

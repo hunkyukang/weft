@@ -1614,10 +1614,15 @@ def test_a_recorded_ref_that_holds_no_model_is_skipped_and_named(modelless_main,
     assert captured.err.splitlines() == [skipped]
 
 
-@pytest.mark.parametrize("arguments", [["main"], ["feature", "--compare", "main"]])
-def test_a_named_ref_that_holds_no_model_fails_the_report(modelless_main, capsys, arguments):
+@pytest.mark.parametrize(
+    "arguments",
+    [["report", "main"], ["report", "feature", "--compare", "main"], ["docs", "main"]],
+)
+def test_a_named_ref_that_holds_no_model_fails_report_and_docs(modelless_main, capsys, arguments):
     project, main_commit = modelless_main
-    assert main(["report", *arguments]) == 1
+    if arguments[0] == "docs":
+        arguments = [*arguments, "--output", str(project.parent / "site")]
+    assert main(arguments) == 1
     assert errors(capsys) == [
         f"weft: refs/heads/main holds no model: no file at {main_commit} under {project} "
         "matches ['*.sysml']"
