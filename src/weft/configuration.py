@@ -387,7 +387,7 @@ SCHEMA = (
     ),
     Table(
         INTENT_TABLE,
-        "An intent Weft ships that the model offers (decision 0010).",
+        "An intent the model offers, which Weft ships or the project defines (decision 0010).",
         (
             Key(
                 CLOSED_KEY,

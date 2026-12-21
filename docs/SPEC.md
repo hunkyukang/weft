@@ -567,6 +567,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_string_names_the_projects_query_and_the_table_a_shipped_one_of_the_same_name
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_reads_the_working_trees_definition_and_its_provenance_states_the_difference
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_file_of_the_definition_that_git_does_not_track_is_refused
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_link_that_leads_outside_the_repository_is_refused
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_model_of_this_repository_defines_an_intent_with_its_own_and_a_shipped_query
 
@@ -597,6 +598,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given an `intents` value that is not a path `checked_path` accepts or that names no directory, when `weft check` and `weft validate` run, then each gives the output and the status it gives without the key.
   - acceptance: Given a project whose configuration names an intent Weft ships and a well-formed project intent, when `list_intents` is called and each intent is run, then the listing gives `origin` `shipped` for the first and `project` for the second, and each run's result gives the same `origin` as the listing.
   - verifiedBy: src/weft/test/test_project_intents.py::test_no_core_command_changes_with_a_malformed_project_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_every_holon_graph_holds_the_triples_it_held_without_the_projects_intent
   - verifiedBy: src/weft/test/test_project_intents.py::test_check_and_validate_do_not_read_the_intents_value
   - verifiedBy: src/weft/test/test_project_intents.py::test_report_and_docs_refuse_a_table_that_names_no_intent_and_name_it
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run

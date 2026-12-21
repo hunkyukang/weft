@@ -6,7 +6,8 @@ import re
 import shutil
 
 import pytest
-from rdflib import OWL, RDF, RDFS, Graph, Literal, Namespace, URIRef
+from rdflib import OWL, RDF, RDFS, BNode, Graph, Literal, Namespace, URIRef
+from rdflib.compare import isomorphic
 
 from weft import intent, profile
 from weft.configuration import CONFIGURATION_FILE, ConfigurationError, read_configuration
@@ -395,6 +396,47 @@ def test_a_tracked_file_that_is_a_symbolic_link_or_is_deleted_is_refused(pump, p
         read(pump)
 
 
+OUTSIDE_THE_REPOSITORY = {
+    "own/intents": SHAPE_FILE,
+    f"own/intents/{REVIEW}": TOML_FILE,
+    "own/intents/queries": QUERY_FILE,
+    TOML_FILE: TOML_FILE,
+    SHAPE_FILE: SHAPE_FILE,
+    QUERY_FILE: QUERY_FILE,
+}
+"""Each path of the project's intents, and a file whose reading a link in its place refuses."""
+
+
+@pytest.mark.parametrize("staged", [False, True])
+@pytest.mark.parametrize("path", OUTSIDE_THE_REPOSITORY)
+def test_a_link_that_leads_outside_the_repository_is_refused(pump, tmp_path, path, staged):
+    outside = tmp_path.resolve() / "outside"
+    shutil.move(pump / path, outside)
+    try:
+        (pump / path).symlink_to(outside, target_is_directory=outside.is_dir())
+    except OSError as error:
+        pytest.skip(f"symbolic links cannot be created here: {error}")
+    if staged:
+        git(pump, "add", "-A")
+    configuration = read_configuration(pump / CONFIGURATION_FILE)
+    assert project_intents(pump, configuration, "weft.toml") == [REVIEW]
+    with pytest.raises(IntentError) as refused:
+        read(pump)
+    message = str(refused.value)
+    assert message.startswith("the project's intent 'review': own/intents/")
+    linked_directory = staged and path != OUTSIDE_THE_REPOSITORY[path]
+    reason = (
+        "git does not track it"
+        if linked_directory
+        else "is not a regular file (index mode 120000)"
+        if staged
+        else "is a symbolic link or lies under one"
+    )
+    assert reason in message
+    if path != "own/intents":
+        assert OUTSIDE_THE_REPOSITORY[path] in message
+
+
 def test_an_intent_named_as_the_directory_of_queries_is_refused(pump):
     edited(
         pump,
@@ -644,6 +686,58 @@ def test_check_and_validate_do_not_read_the_intents_value(pump, library, capsys,
     write(pump, {CONFIGURATION_FILE: PROJECT_FILE.replace("own/intents", value)})
     ran = [commanded(capsys, pump, library, command) for command in ("check", "validate")]
     assert ran == expected
+
+
+def holon_graphs(top, library, configuration_text, *, runs=False):
+    """Every named graph of the holons of the project at ``top`` with ``configuration_text``,
+    without the times holonic records. ``runs`` builds the holons as a run of ``review`` does,
+    and ``weft report`` builds them otherwise."""
+    from weft.settings import Selection
+    from weft.sources import read_sources
+    from weft.versions import derive_refs
+
+    write(top, {CONFIGURATION_FILE: configuration_text})
+    file = top / CONFIGURATION_FILE
+    configuration = read_configuration(file, profile.CONFIGURATION)
+    versions = derive_refs(top, configuration, file, Selection(None, None), library)
+    own = {REVIEW: read(top)} if runs else {}
+    dataset = build_holons(
+        configuration,
+        versions,
+        read_sources(top, configuration, versions),
+        definitions={TASK: read_intent(TASK), **own},
+        left_out={REVIEW} - set(own),
+    )
+    graphs = {}
+    for name in dataset.backend.list_named_graphs():
+        graphs[name] = graph = Graph()
+        for triple in dataset.backend.get_graph(name):
+            if triple[1] not in (CGA.refreshedAt, CGA.lastModified):
+                graph.add(triple)
+    return graphs
+
+
+def test_every_holon_graph_holds_the_triples_it_held_without_the_projects_intent(pump, library):
+    pytest.importorskip("sysmlv2")
+    before = holon_graphs(pump, library, WITHOUT_PROJECT_INTENTS)
+    left_out = holon_graphs(pump, library, PROJECT_FILE)
+    assert set(left_out) == set(before)
+    for name, graph in before.items():
+        assert isomorphic(graph, left_out[name]), name
+    offering = holon_graphs(pump, library, PROJECT_FILE, runs=True)
+    assert set(before) <= set(offering)
+    changed = set()
+    # holonic's registry counts the triples and the templates of the other graphs.
+    counted = before.pop("urn:holarchy:registry")
+    assert not isomorphic(counted, offering["urn:holarchy:registry"])
+    for name, graph in before.items():
+        ground = {triple for triple in graph if not any(isinstance(t, BNode) for t in triple)}
+        assert ground <= set(offering[name]), name
+        if not isomorphic(graph, offering[name]):
+            changed.add(name)
+    model = model_holon(BASE)
+    assert changed
+    assert all(name.startswith(model) for name in changed)
 
 
 def test_report_and_docs_refuse_a_table_that_names_no_intent_and_name_it(
