@@ -16,7 +16,7 @@ Installing from a release takes no compiler. On a pushed tag `v<version>`, the `
 
 | Asset | Where it installs |
 |---|---|
-| `sysmlv2-<toolkit version>+weft.8-cp39-abi3-manylinux_2_<n>_x86_64.whl` | Linux on x86-64 with glibc 2.`<n>` or later, which includes a WSL distribution |
+| `sysmlv2-<toolkit version>+weft.8-cp39-abi3-manylinux_2_28_x86_64.whl` | Linux on x86-64 with glibc 2.28 or later, which includes a WSL distribution |
 | `sysmlv2-<toolkit version>+weft.8-cp39-abi3-win_amd64.whl` | Windows on x86-64 |
 | `sysmlv2-<toolkit version>+weft.8-cp39-abi3-macosx_<n>_arm64.whl` | macOS on Apple silicon |
 | `mdd_weft-<version>-py3-none-any.whl` | Every platform |
@@ -50,7 +50,7 @@ python -c "import sysmlv2, weft; print(sysmlv2.__version__, weft.__version__)"
 weft --help
 ```
 
-A platform without a wheel in the table (Linux on ARM, macOS on Intel, or Linux with an older glibc than the wheel's tag names) installs from a checkout.
+A platform without a wheel in the table (Linux on ARM, macOS on Intel, or Linux with a glibc older than 2.28) installs from a checkout.
 
 ## Installing from a checkout
 
@@ -82,6 +82,8 @@ pip install ".[mcp]"
 
 `python scripts/build_toolkit.py --out DIR` builds the wheel into `DIR` without installing it.
 
+Without further options, the wheel is tagged for the glibc of the machine that builds it. `--manylinux 2_28` links the extension with zig against glibc 2.28 and tags the wheel `manylinux_2_28`, so that it installs on Linux on x86-64 with glibc 2.28 or later. That option needs the Python package `ziglang` in the environment that runs maturin. CI builds the release's Linux wheel this way, with the version `BINDINGS_MANYLINUX` in `.github/workflows/ci.yml` sets.
+
 ## The standard library
 
 `weft report` and `weft mcp` find the SysML v2 standard library through the option `--library` or, without it, the environment variable `WEFT_SYSML_LIBRARY`. Either names the `sysml.library` directory of [SysML-v2-Release](https://github.com/Systems-Modeling/SysML-v2-Release) at the commit [VERSIONS.md](VERSIONS.md) records. In a checkout, `python scripts/build_toolkit.py --library DIR` checks out only that directory at the pinned commit and prints its path, `DIR/sysml.library`.
@@ -101,6 +103,6 @@ git checkout FETCH_HEAD
 
 A WSL distribution is a Linux system, and Windows is a separate one. Python in the distribution installs the `manylinux` wheel, and Python on Windows installs the `win_amd64` wheel. The bindings are a compiled extension, so a virtual environment made on one side does not serve the other, and each side that runs Weft has its own installation.
 
-The `manylinux` wheel's file name states the oldest glibc it installs on, and `ldd --version` prints the distribution's glibc version. The wheel CI builds is tagged `manylinux_2_39`, because the extension refers to two symbols of glibc 2.39. It installs on Ubuntu 24.04, which has glibc 2.39, and not on Ubuntu 22.04 (glibc 2.35) or Debian 12 (glibc 2.36). A distribution with an older glibc than the release's wheel names builds the bindings from a checkout inside the distribution.
+The `manylinux` wheel's file name states the oldest glibc it installs on, and `ldd --version` prints the distribution's glibc version. The wheel CI builds is tagged `manylinux_2_28`, so it installs on a distribution with glibc 2.28 or later, such as Debian 10 (glibc 2.28), Ubuntu 20.04 (glibc 2.31), Ubuntu 22.04 (glibc 2.35), Ubuntu 24.04 (glibc 2.39), and Debian 12 (glibc 2.36). A distribution with an older glibc builds the bindings from a checkout inside the distribution.
 
 `--library` and `WEFT_SYSML_LIBRARY` take a path of the side Weft runs on. CI runs the test suite on Linux and on Windows with Python 3.11, 3.12, and 3.13.
