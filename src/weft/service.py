@@ -70,7 +70,16 @@ from weft.versions import (
     untracked_sources,
     working_tree_sources,
 )
-from weft.vocabulary import DICTIONARY, MODEL, OSLC_QM, PROJECTION, TEST, TOOLKIT_PROPERTY
+from weft.vocabulary import (
+    DICTIONARY,
+    ISSUE,
+    MODEL,
+    OSLC_QM,
+    OSLC_RM,
+    PROJECTION,
+    TEST,
+    TOOLKIT_PROPERTY,
+)
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver import Context, MCPServer
@@ -143,7 +152,9 @@ PREFIXES = {
     "proj": PROJECTION,
     "dict": DICTIONARY,
     "tst": TEST,
+    "iss": ISSUE,
     "oslc_qm": OSLC_QM,
+    "oslc_rm": OSLC_RM,
     "mdl": MODEL,
     "cga": CGA,
     "prov": PROV,

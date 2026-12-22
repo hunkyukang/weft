@@ -1060,7 +1060,9 @@ def test_the_command_runs_the_corpus_intent_and_passes(corpus, library, capsys):
         "name": "weft",
         "version": __version__,
     }
-    assert "Write the Weft profile package and alignment file" in ran["content"]
+    assert "@prefix iss: <https://example.org/weft/issue-vocab#> ." in ran["content"]
+    assert "@prefix oslc_rm: <http://open-services.net/ns/rm#> ." in ran["content"]
+    assert 'iss:title "Write the Weft profile package and alignment file"' in ran["content"]
 
 
 @needs_checkout
@@ -1079,6 +1081,35 @@ def test_a_requirement_without_a_property_fails_the_function_and_the_command_by_
     )
     assert (status, written["passed"], written["content"]) == (1, False, None)
     assert {finding["path"] for finding in written["findings"]} == paths
+
+
+@needs_checkout
+def test_no_core_command_changes_with_the_corpus_intent(corpus, library, capsys, tmp_path):
+    pytest.importorskip("sysmlv2")
+    top = tmp_path.resolve() / "copy"
+    shutil.copytree(corpus.parents[1], top)
+    directory, site = top / CORPUS_PATH, tmp_path / "site"
+
+    def outputs():
+        ran = [
+            commanded(capsys, directory, library, *command)
+            for command in (
+                ("check",),
+                ("validate",),
+                ("report", "main"),
+                ("docs", "main", "--output", str(site)),
+            )
+        ]
+        return ran, pages(site)
+
+    offering = outputs()
+    path = directory / CONFIGURATION_FILE
+    text = path.read_text(encoding="utf-8")
+    without = replaced(f'intents = "{CORPUS_PATH}/intents"\n', "")(text)
+    path.write_text(replaced(f"[intent.{CORPUS_INTENT}]\n", "")(without), encoding="utf-8")
+    assert read_configuration(path).intents == ()
+    assert outputs() == offering
+    assert [status for status, _, _ in offering[0]] == [0, 0, 0, 0]
 
 
 def closing(corpus, directory):
