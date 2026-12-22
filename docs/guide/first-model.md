@@ -73,7 +73,7 @@ Warning (2)
 ...
 ```
 
-Each result names its focus element by declared short name, then its message, then the shape that produced it. A result that concerns one property of the element has a `path:` line that holds the property, and one that concerns one value a `value:` line that holds the value. An unnamed element, such as a metadata usage, is named by its IRI. The two Warnings state what the requirement lacks for the thread, and the next two steps supply it.
+Each result names its focus element by declared short name, then its message, then the shape that produced it. A result that concerns one property of the element has a `path:` line that holds the property, and one that concerns one value other than the element itself a `value:` line that holds the value. An unnamed metadata usage is named by its definition and the element it annotates, such as `Component metadata of CMP-1`, and another unnamed element by its metaclass and the element that owns it. `weft validate --json` gives the IRI of every element. The two Warnings state what the requirement lacks for the thread, and the next two steps supply it.
 
 ## A verification method, a satisfy claim, and trace links
 

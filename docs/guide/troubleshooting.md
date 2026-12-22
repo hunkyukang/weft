@@ -105,7 +105,7 @@ $ weft check
 $ weft validate
 working tree: failed (health compromised, conforms false)
 Violation (1)
-  <iri>: A Component metadata usage gives no bearer value.
+  Component metadata of CMP-3: A Component metadata usage gives no bearer value.
     shape: https://example.org/weft/shapes#ComponentBearerShape
 ...
 $ echo $?

@@ -33,10 +33,11 @@ import sysmlv2
 from holonic import ShapeTargetError
 from rdflib import BNode, Graph, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import PROV, SH
+from rdflib.namespace import PROV, RDF, SH
 from rdflib.term import Node
 
 from weft import __version__, profile, runner
+from weft.adapters import SYSML
 from weft.configuration import (
     Configuration,
     ConfigurationError,
@@ -1727,18 +1728,54 @@ def focus_element(version: Version, focus: str) -> str:
     )
 
 
-def element_label(normative: Graph, iri: str) -> str:
-    """Return the name a person reads for the element ``iri`` of ``normative``.
-
-    Returns:
-        The element's declared short name, else its qualified name, else
-        ``iri``; the first in code point order when the element has several.
+def element_name(normative: Graph, element: Node) -> str | None:
+    """Return the declared short name of ``element`` in ``normative``, else its qualified
+    name, else ``None``; the first in code point order when the element has several.
     """
     for named_by in (TOOLKIT_PROPERTY.declaredShortName, TOOLKIT_PROPERTY.qualifiedName):
-        names = sorted(str(name) for name in normative.objects(URIRef(iri), named_by))
+        names = sorted(str(name) for name in normative.objects(element, named_by))
         if names:
             return names[0]
-    return iri
+    return None
+
+
+def element_kind(normative: Graph, element: Node) -> str | None:
+    """Return what the element ``element`` of ``normative`` is.
+
+    Returns:
+        ``{name} metadata`` for a metadata usage whose definition declares a
+        name in ``normative``, else the name of the element's metaclass, else
+        ``None``.
+    """
+    for definition in normative.objects(element, TOOLKIT_PROPERTY.metadataDefinition):
+        name = normative.value(definition, TOOLKIT_PROPERTY.declaredName)
+        if name is not None:
+            return f"{name} metadata"
+    for metaclass in normative.objects(element, RDF.type):
+        if str(metaclass).startswith(str(SYSML)):
+            return str(metaclass).removeprefix(str(SYSML))
+    return None
+
+
+def element_label(normative: Graph, iri: str) -> str:
+    """Return the text by which a person finds the element ``iri`` of ``normative``.
+
+    Returns:
+        The element's name (:func:`element_name`). For an element without
+        one, ``{kind} of {names}``: its :func:`element_kind`, and the names
+        of the elements it annotates, or of its owner when it annotates none,
+        in code point order. ``iri`` when none of those elements has a name.
+    """
+    element = URIRef(iri)
+    name = element_name(normative, element)
+    if name is not None:
+        return name
+    related = set(normative.objects(element, TOOLKIT_PROPERTY.annotatedElement)) or set(
+        normative.objects(element, TOOLKIT_PROPERTY.owner)
+    )
+    names = {element_name(normative, other) for other in related} - {None}
+    kind = element_kind(normative, element)
+    return f"{kind} of {', '.join(sorted(map(str, names)))}" if kind and names else iri
 
 
 def turtle(graph: Graph) -> str:

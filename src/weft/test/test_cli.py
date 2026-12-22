@@ -658,6 +658,81 @@ def test_validate_writes_no_shape_line_for_a_shape_without_an_iri(configured, ca
     assert "None" not in "\n".join(lines)
 
 
+UNNAMED = """package Pumps {
+	private import WeftProfile::*;
+	part <'CMP-1'> pump { @Component; }
+	part valve { @Component; }
+	part { @Component; }
+	part <'BOX'> box { metadata Component about pump, valve; }
+	requirement { doc /* The pump moves water. */ }
+}
+"""
+
+
+@pytest.fixture
+def unnamed(configured):
+    """The project with ``UNNAMED`` as its only source."""
+    (configured / "pump.sysml").write_text(UNNAMED, encoding="utf-8")
+    git(configured, "add", "-A")
+    return configured
+
+
+def test_validate_names_an_unnamed_element_by_the_one_it_annotates_or_its_owner(unnamed, capsys):
+    assert main(["validate"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    missing = "A Component metadata usage gives no bearer value."
+    labels = {line.removesuffix(f": {missing}") for line in lines if line.endswith(missing)}
+    by_iri = {label for label in labels if label.startswith(f"  {BASE}element/")}
+    assert labels - by_iri == {
+        "  Component metadata of CMP-1",
+        "  Component metadata of Pumps::valve",
+        "  Component metadata of CMP-1, Pumps::valve",
+    }
+    assert len(by_iri) == 1
+    assert "  RequirementUsage of Pumps: A requirement has no declared short name." in lines
+    assert (
+        "  PartUsage of Pumps: An element carrying a Weft stereotype has no declared short name."
+        in lines
+    )
+
+
+def test_validate_writes_a_value_line_only_for_a_value_that_is_not_the_focus_node(
+    configured, capsys
+):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(
+        UNNAMED_POLICY.replace(
+            'sh:not [ sh:property [ sh:path tk:declaredName ; sh:hasValue "mass" ] ]',
+            'sh:property [ sh:path tk:declaredName ; sh:pattern "^x" ; sh:message "Not x." ]',
+        ),
+        encoding="utf-8",
+    )
+    main(["validate"])
+    lines = capsys.readouterr().out.splitlines()
+    assert "  R-1: A requirement has no verification method." in lines
+    assert [line for line in lines if line.startswith("    value:")] == ["    value: mass"]
+
+
+def test_validate_as_json_names_an_unnamed_element_and_its_value_by_iri(unnamed, library, capsys):
+    from weft.service import validate
+
+    assert main(["validate", "--json"]) == 1
+    written = capsys.readouterr().out
+    expected = validate(served(unnamed, library))
+    added = {"rules_not_run": {"count": 0, "shapes": []}, "warnings": []}
+    assert written == json.dumps({**expected, **added}, indent=2) + "\n"
+    first = expected["results"][0]
+    assert str(first["focus_node"]).startswith(f"{BASE}element/")
+    assert first == {
+        "severity": "Violation",
+        "shape": "https://example.org/weft/shapes#ComponentBearerShape",
+        "focus_node": first["focus_node"],
+        "path": None,
+        "value": first["focus_node"],
+        "message": "A Component metadata usage gives no bearer value.",
+    }
+
+
 def test_validate_escapes_a_lone_surrogate_in_a_message(configured, capsys):
     with_policy(configured)
     (configured / "policy" / "project.ttl").write_text(

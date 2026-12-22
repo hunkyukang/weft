@@ -830,9 +830,10 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     """Return the output of ``validate`` on ``ref``, or on the working tree, as text.
 
     The first line names what was validated and whether it passed. The
-    results follow by severity, each with its focus element by the name
-    ``weft.service.element_label`` gives, its message, and its shape when the
-    shape has an IRI. The Info results follow as holonic words them. When a
+    results follow by severity, each with its focus element as
+    ``weft.service.element_label`` gives it, its message, its shape when the
+    shape has an IRI, its path, and its value when that is not the focus
+    element. The Info results follow as holonic words them. When a
     typed node is the target of no shape, a last line counts those nodes.
     When the shapes hold an ``sh:rule`` value, the second line counts those
     values, none of which ran, and names the shapes that declare them. Each
@@ -862,7 +863,7 @@ def render_validation(validated: Validation, ref: str | None) -> str:
             lines.append(f"  {one_line(label)}: {one_line(result['message'])}")
             for detail in ("shape", "path", "value"):
                 value = result[detail]
-                if value is not None:
+                if value is not None and (detail, value) != ("value", focus):
                     lines.append(f"    {detail}: {one_line(value)}")
     if output["infos"]:
         lines.append(f"Info ({len(output['infos'])})")
