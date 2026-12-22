@@ -1,7 +1,7 @@
 # 0021. A project states its sources in `weft.toml`, and `weft` finds the configuration and the standard library
 
 - Status: proposed 2026-12-13, with every numbered choice under Decisions for the maintainer at its default (for [zwelz3/weft#153](https://github.com/zwelz3/weft/issues/153))
-- Date: 2026-12-13
+- Date: 2026-12-13, amended 2026-12-22 on the maintainer's decision on [zwelz3/weft#235](https://github.com/zwelz3/weft/issues/235#issuecomment-7936476790), item 5, which adds the precondition that the standard library directory holds the library
 - Precedent: [0010](0010-model-holon.md), which derives each recorded ref with the `weft.toml` at the ref's commit; [0013](0013-trace-metadata.md), which ships the profile in the package
 - Amends: [0017](0017-mcp-service.md), whose start-up options become optional where the configuration states their values (Amendment of decision 0017)
 
@@ -64,7 +64,7 @@ A command resolves the standard library directory in this order (`weft.standard_
 2. the directory the environment variable `WEFT_SYSML_LIBRARY` names;
 3. the directory `sysml.library` in a per-user data directory keyed by the pinned commit, `{data directory}/weft/sysml-v2-release/{commit}/sysml.library`, when it exists.
 
-The data directory is `%LOCALAPPDATA%` on Windows when it is an absolute path (`AppData/Local` under the home directory when it is not), `Library/Application Support` under the home directory on macOS, and elsewhere `$XDG_DATA_HOME` when it is an absolute path and `.local/share` under the home directory when it is not. Weft computes it from the environment and adds no dependency for it. A directory that `--library` or the variable names and that does not exist fails the command, and the next source is not tried. When none of the three gives a directory, the message names all three and the per-user directory.
+The data directory is `%LOCALAPPDATA%` on Windows when it is an absolute path (`AppData/Local` under the home directory when it is not), `Library/Application Support` under the home directory on macOS, and elsewhere `$XDG_DATA_HOME` when it is an absolute path and `.local/share` under the home directory when it is not. Weft computes it from the environment and adds no dependency for it. A directory that `--library` or the variable names and that does not exist fails the command, and the next source is not tried. A directory of any of the three in which `ScalarValues.kerml` or `SysML.sysml`, two files of the library, is absent at or below it fails the command too, with a message that names the directory and states that it does not hold the SysML v2 standard library, and the next source is not tried. When none of the three gives a directory, the message names all three and the per-user directory.
 
 `weft library install` fills the per-user directory. It makes a sparse git checkout of `sysml.library` from SysML-v2-Release at the pinned commit, as `scripts/build_toolkit.py --library` does, and prints the library's directory. `weft library path` prints the directory the resolution gives. The package ships the pin as `src/weft/data/pins.toml`, a copy of `toolkit/pins.toml`, and the pin-agreement test of AGENTS.md rule 12 compares the two files. Because the directory is keyed by the commit, a Weft with a new pin does not read the library an older pin installed.
 
@@ -86,7 +86,7 @@ Weft reads only the files git tracks (decision 0017, choice 6), so `weft report`
 
 `parse_configuration` collects every problem of every document and raises one `ConfigurationError`. The error's `problems` attribute holds each problem, and its message holds one problem per line, so a file with one problem gives the message it gave before. Within one table the reader goes on past a problem wherever the next check does not depend on the failed one.
 
-`weft report` checks, before the toolkit runs: that a standard library directory is found, that a configuration file is found, that the configuration is valid, that a source pattern is given or configured, that `project.repository` is set, and that each ref it is given is recorded. It reports every failed check in one run, one line per problem. `weft mcp` checks the library and the configuration file's presence at start-up and reports both.
+`weft report` checks, before the toolkit runs: that a standard library directory is found and holds the library, that a configuration file is found, that the configuration is valid, that a source pattern is given or configured, that `project.repository` is set, and that each ref it is given is recorded. It reports every failed check in one run, one line per problem. `weft mcp` checks the library and the configuration file's presence at start-up and reports both.
 
 ### Amendment of decision 0017
 
