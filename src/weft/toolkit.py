@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -174,6 +174,15 @@ def source_name(root: Path, path: Path) -> str:
     return absolute.relative_to(os.path.normpath(root.absolute())).as_posix()
 
 
+def character_column(lines: Sequence[str], line: int, byte_column: int) -> int:
+    """Return the 1-based column in characters of a 1-based ``byte_column`` in UTF-8 bytes,
+    on the 1-based ``line`` of ``lines``; 1 when there is no such line.
+    """
+    text = lines[line - 1] if 0 < line <= len(lines) else ""
+    preceding = text.encode("utf-8")[: max(byte_column - 1, 0)]
+    return len(preceding.decode("utf-8", "replace")) + 1
+
+
 def export_texts(
     project: Iterable[tuple[str, str]],
     library: Path,
@@ -197,7 +206,9 @@ def export_texts(
         ToolkitError: A source does not parse, the toolkit reports a reference
             it cannot resolve, two requirements share a short name
             (:func:`requirement_collisions`), each written as
-            :meth:`Collision.line` writes it, or the toolkit fails.
+            :meth:`Collision.line` writes it, or the toolkit fails. The
+            message holds only the parse errors when a source does not parse,
+            and the column of a parse error or a reference counts characters.
     """
     project = list(project)
     packaged = list(packaged)
@@ -206,13 +217,21 @@ def export_texts(
         raise ValueError(f"project sources {clashes} have the names of packaged sources")
     sources = sorted(project + packaged)
     try:
-        unresolved = [
-            f"{finding.unit}:{finding.line}:{finding.col}: {finding.message}"
-            for finding in sysmlv2.check(sources, lib=str(library))
-            if finding.stage == "referential"
-        ]
-        if unresolved:
-            raise ToolkitError("unresolved references:\n" + "\n".join(unresolved))
+        findings = sysmlv2.check(sources, lib=str(library))
+        lines = {name: text.split("\n") for name, text in sources}
+        for stage, heading in (
+            (PARSE, "sources that do not parse"),
+            ("referential", "unresolved references"),
+        ):
+            found = [
+                f"{finding.unit}:{finding.line}:"
+                f"{character_column(lines[finding.unit], finding.line, finding.col)}: "
+                f"{finding.message}"
+                for finding in findings
+                if finding.stage == stage
+            ]
+            if found:
+                raise ToolkitError(f"{heading}:\n" + "\n".join(found))
         session = sysmlv2.Session.from_sources(sources)
         session.load_library(str(library))
         collisions = requirement_collisions(session, configuration)

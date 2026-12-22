@@ -43,7 +43,7 @@ $ weft init --base https://example.org/thermostat/ --repository https://example.
 weft reads the files git tracks: add weft.toml and the sources *.sysml with git add, and commit them before weft report main
 ```
 
-`weft library install` checks out the SysML v2 standard library, at the commit the package pins, into a per-user directory. It uses the network, and it is run once for each pinned commit. A command finds the library in `--library`, then in the environment variable `WEFT_SYSML_LIBRARY`, then in that directory.
+`weft library install` checks out the SysML v2 standard library, at the commit the package pins, into a per-user directory. It uses the network, and it is run once for each pinned commit. A command finds the library in `--library`, then in the environment variable `WEFT_SYSML_LIBRARY`, then in that directory. It refuses a directory that does not hold the library.
 
 `weft init` writes `weft.toml` in the working directory.
 

@@ -88,7 +88,7 @@ def library() -> Path:
             checkout under ``build/`` holds none.
     """
     try:
-        return standard_library.resolve()
+        return standard_library.resolve(announce=lambda text: print(text, file=sys.stderr))
     except LibraryError:
         if BUILT_LIBRARY.is_dir():
             return BUILT_LIBRARY

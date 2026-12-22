@@ -192,6 +192,15 @@ def add_project_options(command: argparse.ArgumentParser) -> None:
         ),
     )
     command.add_argument(
+        standard_library.DEEP_OPTION,
+        action="store_true",
+        help=(
+            "search the standard library directory for the library's files at every depth, "
+            f"in place of at most {standard_library.SEARCH_DEPTH} levels below it, which can "
+            f"take minutes (default: as ${standard_library.DEEP_VARIABLE}=1 states)"
+        ),
+    )
+    command.add_argument(
         "--profile",
         action=argparse.BooleanOptionalAction,
         help=(
@@ -479,6 +488,22 @@ class Derived(NamedTuple):
     """The version holons, the source holons, and the model holon."""
 
 
+def write_line(text: str) -> None:
+    """Write ``text`` to standard error as one of Weft's lines, unless it is closed."""
+    if sys.stderr is not None:
+        print(escaped(f"weft: {text}"), file=sys.stderr, flush=True)
+
+
+def library_directory(arguments: argparse.Namespace) -> Path:
+    """Return the standard library directory the options of :func:`add_project_options` and
+    the environment give.
+
+    Raises:
+        weft.standard_library.LibraryError: As ``weft.standard_library.resolve`` states.
+    """
+    return standard_library.resolve(arguments.library, arguments.deep_library_search, write_line)
+
+
 def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Derived:
     """Derive every recorded ref of the project a command runs on that holds a model, and
     build its holons.
@@ -509,10 +534,11 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
 
     Raises:
         CommandError: The command cannot start; the error holds each of: no
-            standard library directory is found, no configuration file is
-            found, the configuration is invalid, no source pattern is given
-            or configured, the configuration names no repository, and a ref
-            of ``refs`` is not recorded; or a ref of ``refs`` holds no model.
+            standard library directory is found, or the one found does not
+            hold the library, no configuration file is found, the
+            configuration is invalid, no source pattern is given or
+            configured, the configuration names no repository, and a ref of
+            ``refs`` is not recorded; or a ref of ``refs`` holds no model.
         weft.configuration.ConfigurationError: A configuration at a commit is
             invalid, or its sources are malformed; or the intents are refused
             as ``weft.intent.intents_left_out`` states.
@@ -531,7 +557,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
 
     checks = Preconditions()
     selected = selection(arguments)
-    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    library = checks.attempt(lambda: library_directory(arguments))
     located = checks.attempt(lambda: locate(arguments))
     own = None
     if located is not None:
@@ -695,9 +721,9 @@ def run_mcp(arguments: argparse.Namespace) -> str:
 
     Raises:
         CommandError: The MCP Python SDK is not installed; or the error holds
-            each of: no standard library directory is found, and no
-            configuration file is found; or the root is not in a git working
-            tree.
+            each of: no standard library directory is found, or the one
+            found does not hold the library, and no configuration file is
+            found; or the root is not in a git working tree.
     """
     if importlib.util.find_spec("mcp") is None:
         raise CommandError("weft mcp needs the MCP Python SDK; install the extra mdd-weft[mcp]")
@@ -705,7 +731,7 @@ def run_mcp(arguments: argparse.Namespace) -> str:
 
     checks = Preconditions()
     selected = selection(arguments)
-    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    library = checks.attempt(lambda: library_directory(arguments))
     located = checks.attempt(lambda: locate(arguments))
     if library is None or located is None:
         raise checks.error()
@@ -733,15 +759,16 @@ def served_project(arguments: argparse.Namespace) -> Project:
 
     Raises:
         CommandError: The error holds each of: no standard library directory
-            is found, no configuration file is found, and, when the command
-            line leaves a model setting to the configuration, the
-            configuration is invalid or names no source pattern.
+            is found, or the one found does not hold the library, no
+            configuration file is found, and, when the command line leaves a
+            model setting to the configuration, the configuration is invalid
+            or names no source pattern.
     """
     from weft.service import Project
 
     checks = Preconditions()
     selected = selection(arguments)
-    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    library = checks.attempt(lambda: library_directory(arguments))
     located = checks.attempt(lambda: locate(arguments))
     if located is not None and None in selected:
         file = located.configuration_file
@@ -868,9 +895,10 @@ def render_validation(validated: Validation, ref: str | None) -> str:
     """Return the output of ``validate`` on ``ref``, or on the working tree, as text.
 
     The first line names what was validated and whether it passed. The
-    results follow by severity, each with its focus element by the name
-    ``weft.service.element_label`` gives, its message, and its shape when the
-    shape has an IRI. The Info results follow as holonic words them. When a
+    results follow by severity, each with its focus element as
+    ``weft.service.element_label`` gives it, its message, its shape when the
+    shape has an IRI, its path, and its value when that is not the focus
+    element. The Info results follow as holonic words them. When a
     typed node is the target of no shape, a last line counts those nodes.
     When the shapes hold an ``sh:rule`` value, the second line counts those
     values, none of which ran, and names the shapes that declare them. Each
@@ -900,7 +928,7 @@ def render_validation(validated: Validation, ref: str | None) -> str:
             lines.append(f"  {one_line(label)}: {one_line(result['message'])}")
             for detail in ("shape", "path", "value"):
                 value = result[detail]
-                if value is not None:
+                if value is not None and (detail, value) != ("value", focus):
                     lines.append(f"    {detail}: {one_line(value)}")
     if output["infos"]:
         lines.append(f"Info ({len(output['infos'])})")
@@ -1066,13 +1094,14 @@ def run_library(arguments: argparse.Namespace) -> str:
     """Return the standard library directory, after installing it for ``weft library install``.
 
     Raises:
-        weft.standard_library.LibraryError: ``weft library path`` finds no directory.
+        weft.standard_library.LibraryError: ``weft library path`` finds no
+            directory, or one that does not hold the library.
         weft.refs.RefError: ``weft library install`` cannot check the library out.
         OSError: The per-user directory cannot be created.
     """
     if arguments.action == "install":
         return str(standard_library.install())
-    return str(standard_library.resolve())
+    return str(standard_library.resolve(announce=write_line))
 
 
 def run_sync(arguments: argparse.Namespace) -> str:

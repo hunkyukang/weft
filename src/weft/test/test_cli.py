@@ -1,6 +1,7 @@
 """The ``weft`` command on a project that states its own settings (decision 0021;
 docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
+import argparse
 import gc
 import io
 import json
@@ -58,6 +59,7 @@ def project(tmp_path, monkeypatch):
     (directory / "pump.sysml").write_text(MODEL, encoding="utf-8")
     monkeypatch.chdir(directory)
     monkeypatch.delenv(VARIABLE, raising=False)
+    monkeypatch.delenv(standard_library.DEEP_VARIABLE, raising=False)
     monkeypatch.setattr(standard_library, "data_directory", lambda: tmp_path / "user-data")
     return directory
 
@@ -355,6 +357,117 @@ def test_weft_mcp_does_not_start_without_a_library(project, monkeypatch, capsys)
     assert served == []
 
 
+def fill(directory):
+    """Make ``directory`` with the files a command looks for in a standard library."""
+    directory.mkdir(parents=True)
+    for name in standard_library.NAMED_FILES:
+        (directory / name).touch()
+
+
+def test_every_command_refuses_a_directory_that_does_not_hold_the_library(
+    project, tmp_path, monkeypatch, capsys
+):
+    pytest.importorskip("sysmlv2")
+    pytest.importorskip("mcp")
+    other = tmp_path / "other"
+    other.mkdir()
+    refused = [
+        f"weft: the standard library directory {other} does not hold the SysML v2 standard "
+        "library: no ScalarValues.kerml or SysML.sysml is at or below it"
+    ]
+    assert main(INIT) == 0
+    commit(project)
+    capsys.readouterr()
+    option = ["--library", str(other)]
+    for arguments, status in (
+        (["check"], 2),
+        (["validate"], 2),
+        (["report", "main"], 1),
+        (["docs", "main", "--output", str(tmp_path / "site")], 1),
+        (["mcp"], 1),
+    ):
+        assert main([*arguments, *option]) == status
+        assert errors(capsys) == refused
+    monkeypatch.setenv(VARIABLE, str(other))
+    assert main(["library", "path"]) == 1
+    assert errors(capsys) == refused
+
+
+def subparsers(command):
+    """Yield ``command`` and each parser below it, with its program name."""
+    yield command.prog, command
+    for action in command._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for below in action.choices.values():
+                yield from subparsers(below)
+
+
+def test_every_command_that_takes_a_library_takes_the_deep_search():
+    taking = {
+        name
+        for name, command in subparsers(cli.parser())
+        if "--library" in command._option_string_actions
+    }
+    assert taking >= {f"weft {name}" for name in ("report", "docs", "mcp", "check", "validate")}
+    assert taking == {
+        name
+        for name, command in subparsers(cli.parser())
+        if standard_library.DEEP_OPTION in command._option_string_actions
+    }
+
+
+@pytest.fixture
+def nested(tmp_path, library):
+    """A directory nine levels above a copy of the standard library's directory."""
+    top = tmp_path / "nested"
+    above = top.joinpath("a", "b", "c", "d", "e", "f", "g", "h")
+    above.mkdir(parents=True)
+    shutil.copytree(library, above / "i")
+    return top
+
+
+def test_the_deep_search_writes_one_line_to_standard_error_before_the_result(
+    configured, nested, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(nested))
+    announced = (
+        f"weft: the search of {nested} for the standard library is not limited in depth and "
+        "can take minutes in a large directory"
+    )
+    assert main(["check", "--json"]) == 2
+    (refused,) = errors(capsys)
+    assert "at most 8 levels below it; give --deep-library-search or set " in refused
+    assert main(["check", "--json", "--deep-library-search"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err.splitlines() == [announced]
+    assert json.loads(captured.out)["passed"] is True
+    assert json.loads(captured.out)["warnings"] == []
+    monkeypatch.setenv(standard_library.DEEP_VARIABLE, "1")
+    assert main(["library", "path"]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err.splitlines()) == (f"{nested}\n", [announced])
+
+
+def test_the_deep_search_of_weft_mcp_writes_nothing_to_standard_output(
+    configured, nested, monkeypatch, capsys
+):
+    pytest.importorskip("mcp")
+    from weft import service
+
+    served: list[service.Project] = []
+    monkeypatch.setattr(service, "serve", served.append)
+    monkeypatch.setenv(VARIABLE, str(nested))
+    monkeypatch.setenv(standard_library.DEEP_VARIABLE, "1")
+    assert main(["mcp"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"weft: the search of {nested} ")
+    assert [project.library for project in served] == [nested]
+    monkeypatch.setattr(sys, "stderr", None)
+    assert main(["mcp"]) == 0
+    assert capsys.readouterr().out == ""
+
+
 def test_library_path_prints_the_directory_a_command_would_use(
     project, tmp_path, monkeypatch, capsys
 ):
@@ -363,11 +476,11 @@ def test_library_path_prints_the_directory_a_command_would_use(
     for way in ("--library", VARIABLE, "weft library install"):
         assert way in error
     installed = standard_library.installed_directory()
-    installed.mkdir(parents=True)
+    fill(installed)
     assert main(["library", "path"]) == 0
     assert capsys.readouterr().out == f"{installed}\n"
     named = tmp_path / "named"
-    named.mkdir()
+    fill(named)
     monkeypatch.setenv(VARIABLE, str(named))
     assert main(["library", "path"]) == 0
     assert capsys.readouterr().out == f"{named}\n"
@@ -379,7 +492,7 @@ def test_library_install_fills_the_per_user_directory_and_prints_it(project, mon
     def checkout(root, *arguments):
         fetched.append(arguments)
         if arguments[0] == "checkout":
-            (root / standard_library.DIRECTORY).mkdir()
+            fill(root / standard_library.DIRECTORY)
         return b""
 
     monkeypatch.setattr(standard_library, "git", checkout)
@@ -481,6 +594,25 @@ def test_check_writes_one_line_per_finding_and_fails(configured, capsys):
     assert main(["check"]) == 1
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == (f"{UNRESOLVED}\n", "")
+
+
+def test_a_parse_error_in_an_imported_package_is_named_with_its_position(configured, capsys):
+    (configured / "valves.sysml").write_text(
+        "package Valves {\n\tpart def Valve\n}\n", encoding="utf-8"
+    )
+    (configured / "use.sysml").write_text(
+        "package Use {\n\tprivate import Valves::*;\n\tpart v : Valve;\n}\n", encoding="utf-8"
+    )
+    commit(configured)
+    for arguments, status in (
+        (["validate"], 2),
+        (["validate", "main"], 2),
+        (["report", "main"], 1),
+    ):
+        assert main(arguments) == status
+        assert errors(capsys) == [
+            "weft: sources that do not parse: valves.sysml:2:16: missing `;` at end of declaration"
+        ]
 
 
 def test_check_reports_a_satisfy_target_that_names_a_definition_at_the_target(configured, capsys):
@@ -601,6 +733,114 @@ def test_validate_writes_no_shape_line_for_a_shape_without_an_iri(configured, ca
     assert lines[1:3] == ["Violation (1)", "  R-1: A requirement is named mass."]
     assert not lines[3].startswith("    shape:")
     assert "None" not in "\n".join(lines)
+
+
+UNNAMED = """package Pumps {
+	private import WeftProfile::*;
+	part <'CMP-1'> pump { @Component; }
+	part valve { @Component; }
+	part { @Component; }
+	part <'BOX'> box { metadata Component about pump, valve; }
+	part rack { metadata Component about pump; }
+	part { metadata Component about box; }
+	part <'TANK'> tank { metadata Component about tank, pump; }
+	requirement { doc /* The pump moves water. */ }
+}
+"""
+
+
+@pytest.fixture
+def unnamed(configured):
+    """The project with ``UNNAMED`` as its only source."""
+    (configured / "pump.sysml").write_text(UNNAMED, encoding="utf-8")
+    git(configured, "add", "-A")
+    return configured
+
+
+def test_validate_names_an_unnamed_element_by_the_one_it_annotates_or_its_owner(unnamed, capsys):
+    assert main(["validate"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    missing = "A Component metadata usage gives no bearer value."
+    labels = {line.removesuffix(f": {missing}") for line in lines if line.endswith(missing)}
+    by_iri = {label for label in labels if label.startswith(f"  {BASE}element/")}
+    assert labels - by_iri == {
+        "  Component metadata of CMP-1",
+        "  Component metadata of Pumps::valve",
+        "  Component metadata of CMP-1, Pumps::valve (in BOX)",
+        "  Component metadata of CMP-1 (in Pumps::rack)",
+        "  Component metadata of BOX",
+        "  Component metadata of CMP-1, TANK",
+    }
+    assert len(by_iri) == 1
+    assert "  RequirementUsage of Pumps: A requirement has no declared short name." in lines
+    assert (
+        "  PartUsage of Pumps: An element carrying a Weft stereotype has no declared short name."
+        in lines
+    )
+
+
+METADATA_POLICY = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+<https://example.org/weft/cli-test/policy#NamedMetadata> a sh:NodeShape ;
+    sh:targetClass sysml:MetadataUsage ;
+    sh:property [ sh:path tk:declaredName ; sh:minCount 1 ; sh:message "No name." ] .
+"""
+
+
+def test_validate_names_metadata_of_a_standard_library_definition_by_its_metaclass(
+    configured, capsys
+):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(METADATA_POLICY, encoding="utf-8")
+    (configured / "pump.sysml").write_text(
+        "package Pumps {\n"
+        "\tprivate import VerificationCases::*;\n"
+        "\trequirement <'R-1'> mass { @VerificationMethod { kind = "
+        "VerificationMethodKind::test; } }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert main(["validate"]) == 1
+    assert "  MetadataUsage of R-1: No name." in capsys.readouterr().out.splitlines()
+
+
+def test_validate_writes_a_value_line_only_for_a_value_that_is_not_the_focus_node(
+    configured, capsys
+):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(
+        UNNAMED_POLICY.replace(
+            'sh:not [ sh:property [ sh:path tk:declaredName ; sh:hasValue "mass" ] ]',
+            'sh:property [ sh:path tk:declaredName ; sh:pattern "^x" ; sh:message "Not x." ]',
+        ),
+        encoding="utf-8",
+    )
+    main(["validate"])
+    lines = capsys.readouterr().out.splitlines()
+    assert "  R-1: A requirement has no verification method." in lines
+    assert [line for line in lines if line.startswith("    value:")] == ["    value: mass"]
+
+
+def test_validate_as_json_names_an_unnamed_element_and_its_value_by_iri(unnamed, library, capsys):
+    from weft.service import validate
+
+    assert main(["validate", "--json"]) == 1
+    written = capsys.readouterr().out
+    expected = validate(served(unnamed, library))
+    added = {"rules_not_run": {"count": 0, "shapes": []}, "warnings": []}
+    assert written == json.dumps({**expected, **added}, indent=2) + "\n"
+    first = expected["results"][0]
+    assert str(first["focus_node"]).startswith(f"{BASE}element/")
+    assert first == {
+        "severity": "Violation",
+        "shape": "https://example.org/weft/shapes#ComponentBearerShape",
+        "focus_node": first["focus_node"],
+        "path": None,
+        "value": first["focus_node"],
+        "message": "A Component metadata usage gives no bearer value.",
+    }
 
 
 def test_validate_escapes_a_lone_surrogate_in_a_message(configured, capsys):

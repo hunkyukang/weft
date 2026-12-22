@@ -33,10 +33,11 @@ import sysmlv2
 from holonic import ShapeTargetError
 from rdflib import BNode, Graph, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import PROV, SH
+from rdflib.namespace import PROV, RDF, SH
 from rdflib.term import Node
 
 from weft import __version__, profile, runner
+from weft.adapters import SYSML
 from weft.configuration import (
     Configuration,
     ConfigurationError,
@@ -62,6 +63,7 @@ from weft.toolkit import (
     Collision,
     RequirementCollisionError,
     ToolkitError,
+    character_column,
     export_texts,
     requirement_collisions,
 )
@@ -547,9 +549,7 @@ def open_model(project: Project, tree: WorkingTree) -> Model:
 
 def point(source: Source, line: int, byte_column: int) -> Point:
     """Return the point at a 1-based line and a 1-based column counted in UTF-8 bytes."""
-    text = source.lines[line - 1] if 0 < line <= len(source.lines) else ""
-    preceding = text.encode("utf-8")[: max(byte_column - 1, 0)]
-    return {"line": line, "column": len(preceding.decode("utf-8", "replace")) + 1}
+    return {"line": line, "column": character_column(source.lines, line, byte_column)}
 
 
 def offset_point(source: Source, offset: int) -> Point:
@@ -1614,18 +1614,66 @@ def client_agent(
     return client
 
 
-def element_label(normative: Graph, iri: str) -> str:
-    """Return the name a person reads for the element ``iri`` of ``normative``.
-
-    Returns:
-        The element's declared short name, else its qualified name, else
-        ``iri``; the first in code point order when the element has several.
+def element_name(normative: Graph, element: Node) -> str | None:
+    """Return the declared short name of ``element`` in ``normative``, else its qualified
+    name, else ``None``; the first in code point order when the element has several.
     """
     for named_by in (TOOLKIT_PROPERTY.declaredShortName, TOOLKIT_PROPERTY.qualifiedName):
-        names = sorted(str(name) for name in normative.objects(URIRef(iri), named_by))
+        names = sorted(str(name) for name in normative.objects(element, named_by))
         if names:
             return names[0]
-    return iri
+    return None
+
+
+def element_names(normative: Graph, elements: Iterable[Node]) -> str:
+    """Return the names (:func:`element_name`) of ``elements`` in code point order, separated
+    by commas; an element without a name is left out.
+    """
+    names = {element_name(normative, element) for element in elements} - {None}
+    return ", ".join(sorted(map(str, names)))
+
+
+def element_kind(normative: Graph, element: Node) -> str | None:
+    """Return what the element ``element`` of ``normative`` is.
+
+    Returns:
+        ``{name} metadata`` for a metadata usage whose definition declares a
+        name in ``normative``, else the name of the element's metaclass, else
+        ``None``.
+    """
+    for definition in normative.objects(element, TOOLKIT_PROPERTY.metadataDefinition):
+        name = normative.value(definition, TOOLKIT_PROPERTY.declaredName)
+        if name is not None:
+            return f"{name} metadata"
+    for metaclass in normative.objects(element, RDF.type):
+        if str(metaclass).startswith(str(SYSML)):
+            return str(metaclass).removeprefix(str(SYSML))
+    return None
+
+
+def element_label(normative: Graph, iri: str) -> str:
+    """Return the text by which a person finds the element ``iri`` of ``normative``.
+
+    Returns:
+        The element's name (:func:`element_name`). For an element without
+        one, ``{kind} of {names}``: its :func:`element_kind`, and the names
+        of the elements it annotates, or of its owner when it annotates none,
+        in code point order. `` (in {owner})`` follows when its owner has a
+        name and is not among the elements it annotates. ``iri`` when none
+        of the elements ``{names}`` gives has a name.
+    """
+    element = URIRef(iri)
+    name = element_name(normative, element)
+    if name is not None:
+        return name
+    owners = set(normative.objects(element, TOOLKIT_PROPERTY.owner))
+    annotated = set(normative.objects(element, TOOLKIT_PROPERTY.annotatedElement))
+    kind = element_kind(normative, element)
+    names = element_names(normative, annotated or owners)
+    if kind is None or not names:
+        return iri
+    holder = element_names(normative, owners - annotated) if annotated else ""
+    return f"{kind} of {names}" + (f" (in {holder})" if holder else "")
 
 
 def turtle(graph: Graph) -> str:

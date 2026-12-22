@@ -1,16 +1,23 @@
 """Finding and installing the standard library (decision 0021)."""
 
 import ast
+import os
 import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from weft import standard_library
 from weft.cli import COMMANDS
 from weft.standard_library import (
+    DEEP_VARIABLE,
     DIRECTORY,
+    NAMED_FILES,
+    SEARCH_DEPTH,
     VARIABLE,
     LibraryError,
     data_directory,
@@ -27,11 +34,19 @@ def user_data(tmp_path, monkeypatch):
     """Point the per-user data directory at a temporary directory on every platform."""
     monkeypatch.setattr(standard_library, "data_directory", lambda: tmp_path / "data")
     monkeypatch.delenv(VARIABLE, raising=False)
+    monkeypatch.delenv(DEEP_VARIABLE, raising=False)
     return tmp_path / "data"
 
 
 def directory(path):
     path.mkdir(parents=True)
+    return path
+
+
+def library_directory(path):
+    """Make a directory that holds the files :func:`resolve` looks for, below its top level."""
+    for name in NAMED_FILES:
+        (directory(path / Path(name).stem) / name).touch()
     return path
 
 
@@ -64,9 +79,9 @@ def test_the_installed_directory_is_keyed_by_the_pinned_commit(user_data):
 def test_the_option_comes_before_the_variable_and_the_variable_before_the_installed_directory(
     user_data, tmp_path, monkeypatch
 ):
-    option = directory(tmp_path / "option")
-    variable = directory(tmp_path / "variable")
-    installed = directory(installed_directory())
+    option = library_directory(tmp_path / "option")
+    variable = library_directory(tmp_path / "variable")
+    installed = library_directory(installed_directory())
     assert resolve() == installed
     monkeypatch.setenv(VARIABLE, str(variable))
     assert resolve() == variable
@@ -82,6 +97,172 @@ def test_a_named_library_that_is_not_a_directory_is_refused(user_data, tmp_path,
     with pytest.raises(LibraryError) as raised:
         resolve()
     assert str(raised.value) == f"the standard library directory {missing} is not a directory"
+
+
+def refusal(directory, absent):
+    return (
+        f"the standard library directory {directory} does not hold the SysML v2 standard "
+        f"library: no {absent} is at or below it"
+    )
+
+
+def test_a_directory_that_does_not_hold_the_library_is_refused(user_data, tmp_path, monkeypatch):
+    installed = directory(installed_directory())
+    with pytest.raises(LibraryError) as raised:
+        resolve()
+    both = "ScalarValues.kerml or SysML.sysml"
+    assert str(raised.value) == (
+        f"{refusal(installed, both)}; run weft library install to complete it"
+    )
+    other = directory(tmp_path / "other")
+    (other / "model.sysml").touch()
+    monkeypatch.setenv(VARIABLE, str(other))
+    with pytest.raises(LibraryError) as raised:
+        resolve()
+    assert str(raised.value) == refusal(other, both)
+    partial = directory(tmp_path / "partial")
+    (partial / "ScalarValues.kerml").touch()
+    with pytest.raises(LibraryError) as raised:
+        resolve(partial)
+    assert str(raised.value) == refusal(partial, "SysML.sysml")
+
+
+def test_a_library_below_a_symbolic_link_is_found(user_data, tmp_path):
+    held = library_directory(tmp_path / "held")
+    linking = directory(tmp_path / "linking")
+    try:
+        (linking / "library").symlink_to(held, target_is_directory=True)
+    except OSError:
+        pytest.skip("the user cannot create a symbolic link")
+    assert resolve(linking) == linking
+
+
+def test_a_directory_with_two_cycles_of_symbolic_links_is_refused(user_data, tmp_path):
+    looped = directory(tmp_path / "looped")
+    try:
+        for name in ("a", "b"):
+            (looped / name).symlink_to(looped, target_is_directory=True)
+    except OSError:
+        pytest.skip("the user cannot create a symbolic link")
+    script = "import sys, pathlib, weft.standard_library as s; s.resolve(pathlib.Path(sys.argv[1]))"
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(looped)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
+    assert refusal(looped, "ScalarValues.kerml or SysML.sysml") in completed.stderr
+
+
+def test_a_directory_that_cannot_be_read_is_named_with_the_reason(user_data, tmp_path):
+    held = library_directory(tmp_path / "held")
+    closed = held / "SysML"
+    closed.chmod(0)
+    try:
+        if os.access(closed, os.R_OK):
+            pytest.skip("the user can read every directory")
+        with pytest.raises(LibraryError) as raised:
+            resolve(held)
+    finally:
+        closed.chmod(0o700)
+    assert str(raised.value) == (
+        f"the standard library directory {held} does not hold the SysML v2 standard library: "
+        f"no SysML.sysml is found at or below it, and {closed} cannot be read: Permission denied"
+    )
+
+
+def files_at(top, levels):
+    """Make a directory whose files :func:`resolve` looks for are ``levels`` levels below it."""
+    held = top.joinpath(*(str(level) for level in range(1, levels + 1)))
+    directory(held)
+    for name in NAMED_FILES:
+        (held / name).touch()
+    return top
+
+
+def not_limited(top):
+    return (
+        f"the search of {top} for the standard library is not limited in depth and can take "
+        "minutes in a large directory"
+    )
+
+
+def test_the_search_reads_the_directories_at_most_eight_levels_below_the_one_given(
+    user_data, tmp_path
+):
+    assert SEARCH_DEPTH == 8
+    announced: list[str] = []
+    for levels in (0, 8):
+        top = files_at(tmp_path / f"held-{levels}", levels)
+        for deep in (False, True):
+            assert resolve(top, deep, announced.append) == top
+    beyond = files_at(tmp_path / "beyond", 9)
+    with pytest.raises(LibraryError) as raised:
+        resolve(beyond, announce=announced.append)
+    assert str(raised.value) == (
+        f"the standard library directory {beyond} does not hold the SysML v2 standard library: "
+        "no ScalarValues.kerml or SysML.sysml is in it or at most 8 levels below it; give "
+        "--deep-library-search or set WEFT_SYSML_LIBRARY_DEEP_SEARCH=1 to search below that"
+    )
+    assert announced == []
+
+
+def test_the_option_or_the_variable_lifts_the_limit_after_one_line_says_so(
+    user_data, tmp_path, monkeypatch
+):
+    beyond = files_at(tmp_path / "beyond", 10)
+    announced: list[str] = []
+    assert resolve(beyond, True, announced.append) == beyond
+    assert announced == [not_limited(beyond)]
+    monkeypatch.setenv(DEEP_VARIABLE, "1")
+    monkeypatch.setenv(VARIABLE, str(beyond))
+    assert resolve(announce=announced.append) == beyond
+    assert announced == [not_limited(beyond)] * 2
+    monkeypatch.setenv(DEEP_VARIABLE, "0")
+    with pytest.raises(LibraryError, match="at most 8 levels below it"):
+        resolve()
+
+
+def test_a_directory_is_read_when_another_device_has_its_inode(user_data, tmp_path, monkeypatch):
+    held = library_directory(tmp_path / "held")
+    stat = os.stat
+    devices = {str(held / Path(name).stem): device for device, name in enumerate(NAMED_FILES)}
+
+    def numbered(path, **options):
+        if str(path) in devices:
+            return SimpleNamespace(st_dev=devices[str(path)], st_ino=1)
+        return stat(path, **options)
+
+    monkeypatch.setattr(standard_library, "os", SimpleNamespace(**{**vars(os), "stat": numbered}))
+    assert resolve(held) == held
+
+
+def test_a_directory_that_disappears_during_the_search_is_not_named(
+    user_data, tmp_path, monkeypatch
+):
+    searched = directory(tmp_path / "searched")
+    gone = directory(searched / "gone")
+    scandir = os.scandir
+
+    def disappearing(path):
+        if str(path) == str(gone):
+            gone.rmdir()
+        return scandir(path)
+
+    monkeypatch.setattr(
+        standard_library, "os", SimpleNamespace(**{**vars(os), "scandir": disappearing})
+    )
+    with pytest.raises(LibraryError) as raised:
+        resolve(searched)
+    assert not gone.exists()
+    assert str(raised.value) == refusal(searched, "ScalarValues.kerml or SysML.sysml")
+
+
+def test_the_named_files_are_in_the_pinned_library(library):
+    assert set(NAMED_FILES) <= {path.name for path in library.rglob("*")}
+    assert resolve(library) == library
+    assert resolve(library.parent) == library.parent
 
 
 def test_a_missing_library_names_the_three_ways_to_give_one(user_data):
