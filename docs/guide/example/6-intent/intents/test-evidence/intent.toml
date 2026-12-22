@@ -1,0 +1,8 @@
+contract = "0.15.4"
+label = "Test evidence of a requirement"
+focus = "RequirementShape"
+version = "validated-requirement.rq"
+
+[sources]
+test-inventory = { shipped = "test-inventory.rq" }
+test-results = "results.rq"

@@ -1,0 +1,37 @@
+@prefix : <https://example.org/thermostat/intent/test-evidence/> .
+@prefix oslc_rm: <http://open-services.net/ns/rm#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix proj: <https://example.org/weft/projection-vocab#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix tst: <https://example.org/weft/test-vocab#> .
+
+<https://example.org/thermostat/intent/test-evidence>
+    a owl:Ontology .
+
+:RequirementShape
+    a sh:NodeShape ;
+    sh:property :TypeShape , :TextShape , :TestNameShape , :OutcomeShape .
+
+:TypeShape
+    a sh:PropertyShape ;
+    sh:path rdf:type ;
+    sh:hasValue proj:Requirement ;
+    sh:message "The focus element is not a requirement." .
+
+:TextShape
+    a sh:PropertyShape ;
+    sh:path proj:text .
+
+:TestNameShape
+    a sh:PropertyShape ;
+    sh:path ( oslc_rm:validatedBy tst:name ) ;
+    sh:minCount 1 ;
+    sh:message "No inventoried test validates the requirement." .
+
+:OutcomeShape
+    a sh:PropertyShape ;
+    sh:path ( oslc_rm:validatedBy [ sh:inversePath tst:resultOf ] tst:outcome ) ;
+    sh:minCount 1 ;
+    sh:severity sh:Warning ;
+    sh:message "No test report holds a result of a test that validates the requirement." .
