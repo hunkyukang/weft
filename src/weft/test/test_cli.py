@@ -1415,6 +1415,40 @@ def test_escaped_writes_the_line_and_paragraph_separators():
     assert cli.escaped("a\u2028b\u2029c\x85d") == "a\\u2028b\\u2029c\\x85d"
 
 
+SPLITLINES_BOUNDARIES = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+BOUNDARIES_ESCAPED = r"\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+def test_a_finding_keeps_the_text_after_a_character_that_is_no_line_end():
+    text = f"a{SPLITLINES_BOUNDARIES}b{SPLITLINES_BOUNDARIES}"
+    written = f"a{BOUNDARIES_ESCAPED}b{BOUNDARIES_ESCAPED}"
+    checked = {
+        "findings": [
+            {
+                "span": {"path": text, "start": {"line": 3, "column": 1}},
+                "severity": "error",
+                "message": f"{text}\r\nsecond\rthird\nfourth",
+            }
+        ]
+    }
+    assert cli.render_check(cast("CheckOutput", checked)) == (
+        f"{written}:3:1: error: {written} (and 3 more)"
+    )
+
+
+def test_validate_writes_the_whole_message_of_a_shape_that_holds_a_line_separator(
+    configured, capsys
+):
+    committed_policy(
+        configured,
+        "ex:Named a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+        "    sh:property [ sh:path tk:declaredName ; sh:maxCount 0 ;\n"
+        '        sh:message "no\\u2028name" ] .\n',
+    )
+    assert main(["validate"]) == 1
+    assert "  R-1: no\\u2028name" in capsys.readouterr().out.splitlines()
+
+
 def test_an_untracked_path_with_a_line_separator_is_named_escaped(configured, capsys):
     (configured / "a\u2028b.sysml").write_text("package Untracked;\n", encoding="utf-8")
     assert main(["check"]) == 0

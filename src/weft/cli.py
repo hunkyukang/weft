@@ -628,13 +628,19 @@ def run_docs(arguments: argparse.Namespace) -> str:
     return f"wrote {len(written)} pages of {ref.full_name} to {arguments.output.as_posix()}"
 
 
+LINE_END = re.compile(r"\r\n|\r|\n")
+"""What ends a line of a text :func:`one_line` shortens."""
+
+
 def one_line(message: str) -> str:
     """Return ``message`` as one line.
 
     A message of several lines becomes its first line, followed by its second
-    when the first ends with a colon, and a count of the lines left out.
+    when the first ends with a colon, and a count of the lines left out. A
+    line ends at each :data:`LINE_END`, and every other control character and
+    separator is kept for :func:`escaped` to write.
     """
-    lines = [line.strip() for line in message.splitlines() if line.strip()]
+    lines = [line.strip(" \t") for line in LINE_END.split(message) if line.strip(" \t")]
     if len(lines) <= 1:
         return lines[0] if lines else message
     shown = 2 if lines[0].endswith(":") else 1
