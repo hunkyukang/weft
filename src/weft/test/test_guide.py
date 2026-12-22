@@ -9,7 +9,8 @@ out in a new git repository:
   compares the project's file with the included one.
 - A ``console`` block runs each line that starts with ``$``: ``weft`` through
   ``weft.cli.main``, ``git`` as a subprocess, ``pytest`` as a subprocess with
-  only the plugin of this package and no cache or bytecode files, and ``cd``.
+  only the plugin of this package, no cache or bytecode files, and the standard
+  library ``weft library install`` put in the per-user directory, and ``cd``.
   A ``weft`` command exits with status 0 unless the next command is
   ``echo $?``, whose quoted line is then the status. A ``git`` or ``pytest``
   command exits with status 0. The lines after a command are the output the
@@ -58,6 +59,7 @@ PAGES = (
     "first-model.md",
     "reporting.md",
     "tests-and-issues.md",
+    "project-intents.md",
     "agent.md",
     "publishing-model-documentation.md",
     "troubleshooting.md",
@@ -179,7 +181,12 @@ class Guide:
             capture_output=True,
             check=False,
             text=True,
-            env={**os.environ, **PYTEST_ENVIRONMENT, "PYTHONPATH": path},
+            env={
+                **os.environ,
+                **PYTEST_ENVIRONMENT,
+                "PYTHONPATH": path,
+                VARIABLE: str(standard_library.installed_directory()),
+            },
         )
         assert completed.returncode == 0, completed.stdout + completed.stderr
         return (completed.stdout + completed.stderr).splitlines()

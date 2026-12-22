@@ -12,7 +12,8 @@ of the model's views. ``weft mcp`` serves the capture tools, ``validate``, and t
 the MCP service on a project's checkout over standard input and output (decision
 0017); it needs the extra ``mdd-weft[mcp]`` and makes no network request.
 ``weft check`` and ``weft validate`` run the service's ``check`` and
-``validate`` without the MCP Python SDK.
+``validate``, and ``weft intent run`` runs an intent as the service's
+``run_intent`` does (decision 0010, Project intents), without the MCP Python SDK.
 ``weft init`` writes a project's first ``weft.toml``, and ``weft library`` finds
 and installs the standard library (decision 0021). ``weft sync issues`` reads the
 state of the project's issues from GitHub and writes it as a snapshot file into
@@ -20,8 +21,9 @@ the checkout (R5.4). ``weft library install`` and ``weft sync issues`` are the
 commands that make network requests, and validation, checks, and reports make none.
 
 ``weft check`` and ``weft validate`` exit with status 0 when the model passes,
-1 when it does not, and 2 when the command cannot run. Every other command
-exits with 0 on success and 1 on failure. A command that cannot run writes
+1 when it does not, and 2 when the command cannot run. ``weft intent run`` exits
+with 0 when the run passes, and with 1 when it does not or the command cannot
+run. Every other command exits with 0 on success and 1 on failure. A command that cannot run writes
 one line per problem, and ``weft --traceback`` raises the exception instead,
 which exits with 1. Without ``--traceback``, while a command other than ``weft mcp``
 runs, each warning a dependency logs is written as one line on standard error,
@@ -80,7 +82,8 @@ DEFAULT_SOURCES = ("*.sysml",)
 """The source patterns ``weft init`` writes when it is given none."""
 
 FOUND = 1
-"""The exit status of ``weft check`` and ``weft validate`` on a model that does not pass."""
+"""The exit status of ``weft check`` and ``weft validate`` on a model that does not pass, and
+of ``weft intent run`` on a run that does not."""
 
 FAILURE = {"check": 2, "validate": 2}
 """The exit status of each subcommand that cannot run, where it is not 1."""
@@ -217,6 +220,41 @@ def add_sync_command(commands: Any) -> None:
     add_project_options(syncing)
 
 
+def add_intent_command(commands: Any) -> None:
+    """Add the ``intent`` subcommand to the subparsers ``commands``."""
+    intent = commands.add_parser(
+        "intent",
+        help="run an intent on a recorded ref and a focus element",
+        description="Run an intent the project offers.",
+    )
+    actions = intent.add_subparsers(dest="action", required=True)
+    running = actions.add_parser(
+        "run",
+        help="run one intent and write its result as JSON",
+        description=(
+            "Run an intent the configuration offers, one Weft ships or one the project "
+            "defines, on a recorded ref and a focus element, and write one JSON object with "
+            "the fields of the MCP service's run_intent. The model is read at the ref's "
+            "commit, and the definition of a project's intent from the working tree. Exit "
+            "status: 0 when the run passes, and 1 when an input is closed, a result is at "
+            "Violation, or the run cannot start, in which case nothing is written on standard "
+            "output."
+        ),
+    )
+    running.add_argument("intent", help="the intent, by the name of its [intent.<name>] table")
+    running.add_argument("ref", help="the recorded ref, by its name or its full name")
+    running.add_argument(
+        "--focus",
+        required=True,
+        metavar="FOCUS",
+        help=(
+            "the element of the ref the run is about, by its declared short name, its "
+            "qualified name, or its IRI"
+        ),
+    )
+    add_project_options(running)
+
+
 def parser() -> argparse.ArgumentParser:
     """Return the parser of the ``weft`` command's arguments."""
     command = argparse.ArgumentParser(
@@ -305,6 +343,7 @@ def parser() -> argparse.ArgumentParser:
     )
     add_project_options(validating)
     validating.add_argument("--json", action="store_true", help="write the validate tool's JSON")
+    add_intent_command(commands)
     starting = commands.add_parser(
         "init",
         help=f"write a project's first {CONFIGURATION_FILE} in the working directory",
@@ -470,9 +509,8 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
             or configured, the configuration names no repository, and a ref
             of ``refs`` is not recorded; or a ref of ``refs`` holds no model.
         weft.configuration.ConfigurationError: A configuration at a commit is
-            invalid, or its sources are malformed; or an ``[intent.<name>]``
-            table names no intent Weft ships and is refused, or the
-            ``intents`` value is, as ``weft.intent.project_intents`` states.
+            invalid, or its sources are malformed; or the intents are refused
+            as ``weft.intent.intents_left_out`` states.
         weft.refs.RefError: A ref, a configuration, or a source file cannot be
             read from the checkout.
         weft.toolkit.ToolkitError: The toolkit cannot export the sources.
@@ -482,7 +520,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     """
     from weft.adapters import SourceGraph
     from weft.holons import build_holons
-    from weft.intent import project_intents, shipped_intents
+    from weft.intent import intents_left_out
     from weft.sources import read_sources
     from weft.versions import derive_models
 
@@ -503,12 +541,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
     if library is None or located is None or checks.problems:
         raise checks.error()
     configuration, _ = read_project(located.configuration_file, selected)
-    offered = {intent.name for intent in configuration.intents}
-    left_out = (
-        []
-        if offered <= set(shipped_intents())
-        else project_intents(located.root, configuration, str(located.configuration_file))
-    )
+    left_out = intents_left_out(located.root, configuration, str(located.configuration_file))
     versions, skipped = derive_models(
         located.root, configuration, located.configuration_file, selected, library
     )
@@ -691,7 +724,7 @@ class Outcome(NamedTuple):
 
 
 def served_project(arguments: argparse.Namespace) -> Project:
-    """Return the project ``weft check`` and ``weft validate`` run the service's tools on.
+    """Return the project that ``weft check``, ``weft validate``, and ``weft intent run`` run on.
 
     Raises:
         CommandError: The error holds each of: no standard library directory
@@ -906,6 +939,36 @@ def run_validate(arguments: argparse.Namespace) -> Outcome:
     return Outcome(render_validation(validated, arguments.ref), status)
 
 
+def run_intent(arguments: argparse.Namespace) -> Outcome:
+    """Return the output and the exit status of ``weft intent run``.
+
+    The run is the one ``weft.runner.run_in_checkout`` makes with its default
+    agent. The status is 0 when the run passes and 1 when it is denied or
+    has a result at Violation.
+
+    Raises:
+        CommandError: As :func:`served_project` states.
+        ValueError: The run cannot start, as ``weft.runner.run_in_checkout`` states.
+        weft.toolkit.ToolkitError: The toolkit cannot export the sources.
+        OSError: The configuration or a definition cannot be read.
+    """
+    from weft import __version__, runner
+    from weft.service import run_output
+
+    project = served_project(arguments)
+    ran = runner.run_in_checkout(
+        project.root,
+        arguments.intent,
+        arguments.ref,
+        arguments.focus,
+        configuration=project.configuration_file,
+        selection=project.selection,
+        library=project.library,
+    )
+    output = run_output(ran, runner.AGENT_NAME, __version__)
+    return Outcome(json.dumps(output, indent=2), 0 if output["passed"] else FOUND)
+
+
 def current_branch(directory: Path) -> str:
     """Return the name of the branch ``HEAD`` names in the working tree that holds ``directory``.
 
@@ -1088,6 +1151,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], str | Outcome]] = {
     "mcp": run_mcp,
     "check": run_check,
     "validate": run_validate,
+    "intent": run_intent,
     "init": run_init,
     "library": run_library,
     "sync": run_sync,

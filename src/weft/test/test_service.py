@@ -25,7 +25,7 @@ mcp = pytest.importorskip("mcp")
 import anyio  # noqa: E402
 import jsonschema  # noqa: E402
 
-from weft import profile, service  # noqa: E402
+from weft import profile, runner, service  # noqa: E402
 from weft.cli import main  # noqa: E402
 from weft.configuration import ModelSettings  # noqa: E402
 from weft.normative import DerivationError, element_iris  # noqa: E402
@@ -2395,7 +2395,7 @@ def test_a_run_reports_a_warning_finding_and_returns_the_content(monkeypatch, fp
     task = definitions["verification-task"]
     entry = URIRef(f"{task.iri}#EntryShape")
     task.shapes.add((entry, SH.severity, SH.Warning))
-    monkeypatch.setattr(service, "shipped_definitions", lambda: definitions)
+    monkeypatch.setattr(runner, "shipped_definitions", lambda: definitions)
     ran = output(fprime_refs, "run_intent", WITHHELD_REQUEST)
     (finding,) = ran["findings"]
     assert (finding["severity"], finding["shape"]) == ("Warning", str(entry))
@@ -2566,7 +2566,7 @@ NAMED_REQUIREMENTS = (
     ],
 )
 def test_a_focus_is_a_short_name_a_qualified_name_or_an_iri(focus, element):
-    assert service.focus_element(focus_version(*NAMED_REQUIREMENTS), focus) == element
+    assert runner.focus_element(focus_version(*NAMED_REQUIREMENTS), focus) == element
 
 
 @pytest.mark.parametrize(
@@ -2586,8 +2586,8 @@ def test_a_focus_is_a_short_name_a_qualified_name_or_an_iri(focus, element):
 )
 def test_a_focus_that_names_no_element_of_the_ref_is_refused(focus):
     message = f"{focus!r} is not the declared short name or qualified name of an element of "
-    with pytest.raises(service.ServiceError, match=re.escape(message)):
-        service.focus_element(focus_version(*NAMED_REQUIREMENTS), focus)
+    with pytest.raises(runner.RunError, match=re.escape(message)):
+        runner.focus_element(focus_version(*NAMED_REQUIREMENTS), focus)
 
 
 @pytest.mark.parametrize(
@@ -2600,7 +2600,7 @@ def test_a_quoted_segment_reads_each_escape_the_toolkit_writes(escape, character
         ("https://example.org/r1", "declaredShortName", f"R{character}1"),
     )
     for focus in (f"'R\\{escape}1'", f"Requirements::'R\\{escape}1'"):
-        assert service.focus_element(version, focus) == "https://example.org/r1", focus
+        assert runner.focus_element(version, focus) == "https://example.org/r1", focus
 
 
 def test_a_quoted_segment_with_an_escape_the_toolkit_does_not_accept_is_refused():
@@ -2609,8 +2609,8 @@ def test_a_quoted_segment_with_an_escape_the_toolkit_does_not_accept_is_refused(
         ("https://example.org/r1", "declaredShortName", "aqb"),
     )
     for focus in ("'a\\qb'", "Requirements::'a\\qb'"):
-        with pytest.raises(service.ServiceError, match=re.escape("holds the escape \\q")):
-            service.focus_element(version, focus)
+        with pytest.raises(runner.RunError, match=re.escape("holds the escape \\q")):
+            runner.focus_element(version, focus)
 
 
 def test_a_segment_may_be_the_short_name_of_any_element_its_prefix_names():
@@ -2622,7 +2622,7 @@ def test_a_segment_may_be_the_short_name_of_any_element_its_prefix_names():
         ("https://example.org/r1", "qualifiedName", "Requirements::r1"),
     )
     for focus in ("REQ::r1", "PKG::r1"):
-        assert service.focus_element(version, focus) == "https://example.org/r1", focus
+        assert runner.focus_element(version, focus) == "https://example.org/r1", focus
 
 
 def test_a_focus_that_names_several_elements_is_refused():
@@ -2630,8 +2630,8 @@ def test_a_focus_that_names_several_elements_is_refused():
         ("https://example.org/r1", "declaredShortName", "R-1"),
         ("https://example.org/r2", "qualifiedName", "R-1"),
     )
-    with pytest.raises(service.ServiceError, match=re.escape("'R-1' names 2 elements of")):
-        service.focus_element(version, "R-1")
+    with pytest.raises(runner.RunError, match=re.escape("'R-1' names 2 elements of")):
+        runner.focus_element(version, "R-1")
 
 
 def test_a_focus_on_the_fprime_model_resolves_by_qualified_name_or_is_refused(fprime_graph):
@@ -2643,12 +2643,12 @@ def test_a_focus_on_the_fprime_model_resolves_by_qualified_name_or_is_refused(fp
         "ComQueueRequirements::SVC-COMQUEUE-013",
         SVC_COMQUEUE_013,
     ):
-        assert service.focus_element(version, focus) == SVC_COMQUEUE_013, focus
-    conjugated = service.focus_element(version, "Fw::Com::'~Com'")
+        assert runner.focus_element(version, focus) == SVC_COMQUEUE_013, focus
+    conjugated = runner.focus_element(version, "Fw::Com::'~Com'")
     assert conjugated.startswith("https://example.org/weft/fprime-fw/element/")
-    assert service.focus_element(version, "Fw::Com::~Com") == conjugated
-    with pytest.raises(service.ServiceError, match="'ComQueueRequirements::reportDropCountz' is"):
-        service.focus_element(version, "ComQueueRequirements::reportDropCountz")
+    assert runner.focus_element(version, "Fw::Com::~Com") == conjugated
+    with pytest.raises(runner.RunError, match="'ComQueueRequirements::reportDropCountz' is"):
+        runner.focus_element(version, "ComQueueRequirements::reportDropCountz")
 
 
 def test_a_focus_is_resolved_in_the_selected_ref(fprime_refs):
