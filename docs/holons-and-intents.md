@@ -2,7 +2,7 @@
 
 This page explains how Weft organizes the graphs it derives from a repository, and how an intent collects from them the facts that one task needs. It is written for a reader who models in SysML v2, has read a little RDF and SHACL, and will write an intent for a project of their own. It assumes no knowledge of [holonic](https://github.com/zwelz3/holonic), the Python package Weft builds holons with.
 
-Everything up to [Project intents](#project-intents) describes Weft 0.0.4 with holonic 0.9.0, and the graphs and outputs it quotes come from runs of that code at commit `5de388c`. Project intents are specified and not built, and their section says so again.
+Everything up to [Project intents](#project-intents) describes Weft 0.0.4 with holonic 0.9.0, and the graphs and outputs it quotes come from runs of that code at commit `5de388c`. Three things were built after 0.0.4, and that release does not have them: the command `weft intent run`, the field `origin` in the outputs of `list_intents` and `run_intent`, and project intents.
 
 ## A task needs facts from several places
 
@@ -442,10 +442,18 @@ The project has twelve templates. Five read the version holons, with `requiremen
 
 ### A run fills a temporary holon and checks it
 
-In Weft 0.0.4 an agent runs an intent with the tool `run_intent` of the service `weft mcp` starts ([Connecting an agent](guide/agent.md)). Its input names the intent, a recorded ref, and the focus element by its short name, its qualified name, or its IRI. No command line form exists yet.
+An agent runs an intent with the tool `run_intent` of the service `weft mcp` starts ([Connecting an agent](guide/agent.md)). Its input names the intent, a recorded ref, and the focus element by its short name, its qualified name, or its IRI:
 
 ```json
 {"intent": "verification-task", "ref": "fprime-capture", "focus": "SVC-COMQUEUE-013"}
+```
+
+A person or a CI job makes the same run with a command, which needs no service and writes the same fields as one JSON object. The options after `--focus` are those `weft report` takes. This project needs them because its `weft.toml` is below its root and states no `[model]` table:
+
+```sh
+weft intent run verification-task fprime-capture --focus SVC-COMQUEUE-013 \
+  --root . --configuration models/fprime-comccsds/weft.toml \
+  --sources "models/fprime-comccsds/*.sysml" --profile
 ```
 
 The run takes these steps:
@@ -472,11 +480,12 @@ The run takes these steps:
 
 #### A run that passes returns the facts
 
-The run above returned this, with the two Turtle texts left out:
+The run above, made with the tool, returned this, with the two Turtle texts left out:
 
 ```json
 {
   "intent": "verification-task",
+  "origin": "shipped",
   "ref": "refs/tags/fprime-capture",
   "commit": "ddb32e50a9eb3e6d3bdd36fbb1250ba5d5bd2e5c",
   "focus": "https://example.org/weft/fprime-comccsds/requirement/SVC-COMQUEUE-013",
@@ -573,187 +582,223 @@ Closing an input is guidance and not access control. Anyone with the checkout ca
 ## What a newcomer must know about 0.0.4
 
 - **`verification-task` needs a dictionary.** It requires an F Prime dictionary entry of the satisfying component, so it fails on every requirement of a project that has no `dictionary` source ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)). The finding is the one shown above for `main`.
-- **One bad ref stops every run.** `run_intent` derives every recorded ref and refuses the run when any of them holds no model or does not derive, even if the run names another ref ([zwelz3/weft#232](https://github.com/zwelz3/weft/issues/232)). Removing the ref from `weft.toml`, together with each `[source.<name>]` table that names it, clears it, and so does recording a commit whose model derives.
+- **One bad ref stops every run.** A run of an intent derives every recorded ref and is refused when any of them holds no model or does not derive, even if the run names another ref ([zwelz3/weft#232](https://github.com/zwelz3/weft/issues/232)). Removing the ref from `weft.toml`, together with each `[source.<name>]` table that names it, clears it, and so does recording a commit whose model derives.
 - **The service is slower than the commands.** On a model of three packages, issue #237 reports that `validate` took about 8 seconds as a service tool and 2 as `weft validate` ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)). The service turns off the toolkit's cache of the standard library by default. Setting the environment variable `SYSMLV2_CACHE_DIR` to a directory when starting the service turns the cache on, and the service then writes cache files to that directory.
 - **The vocabulary will move.** Every IRI under `https://example.org/weft/` is a draft until Weft's domain is chosen ([zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15) and [OQ15](OPEN-QUESTIONS.md#oq15-versioning-of-the-projection-vocabulary)). A query or shape written against `proj:`, `dict:`, or `tst:` today will need its prefixes changed.
 
 ## Project intents
 
-> Project intents are specified and **not built**. Weft 0.0.4 offers only the intents it ships. Adding the key `intents` to `[project]` today makes `weft validate`, `weft report`, and `weft docs` refuse the file. `weft report` also refuses an `[intent.<name>]` table that names an intent Weft does not ship. No project-intent key, command, or check in this section exists in 0.0.4. The section states specified behavior with "is to".
->
-> The section restates decision [0010](decisions/0010-model-holon.md#intents) (Intents, Project intents) and requirements R7.9 to R7.13 of [the specification](SPEC.md#r7-intents). [zwelz3/weft#227](https://github.com/zwelz3/weft/issues/227) builds them, and the pull request that completes it updates this section.
+This section describes project intents as they were built after Weft 0.0.4, and its outputs come from runs of that code on `models/profile-corpus/`, with the model read at commit `763718d`. Decision [0010](decisions/0010-model-holon.md#intents) (Intents, Project intents) and requirements R7.9 to R7.13 of [the specification](SPEC.md#r7-intents) state them. [Defining an intent](guide/project-intents.md) is a tutorial that writes one step by step.
 
 ### A project intent is an extension of Weft
 
-A **project intent** is an intent that a project defines in its own repository. It is to have the definition format shown above and to run the same way. It exists because the facts a team needs are often specific to that team, and an intent about them does not belong in the Weft package.
+A **project intent** is an intent that a project defines in its own repository. It has the definition format shown above and runs the same way. It exists because the facts a team needs are often specific to that team, and an intent about them does not belong in the Weft package.
 
-It is an extension and not a part of core Weft. The specification divides the responsibility as follows:
+Project intents are additional extensions of Weft for a project's own validation and not a part of core Weft. The responsibility is divided as follows:
 
-| Weft is to | The project is to |
+| Weft | The project |
 |---|---|
-| Read the definition, check its form, offer it, list it, and run it | Write the shape and the queries |
-| Refuse a definition that breaks a rule, and name the file | Decide whether the intent collects what the task needs |
-| Keep its core commands independent of project intents | Test the intent and update it when Weft's vocabulary changes |
+| Reads the definition, checks its form, offers it, lists it, and runs it | Writes the shape and the queries |
+| Refuses a definition that breaks a rule, and names the file | Decides whether the intent collects what the task needs |
+| Keeps its core commands independent of project intents | Tests the intent and updates it when Weft's vocabulary changes |
 
-`weft check` and `weft validate` are to give the same result with and without project intents. `weft report` and `weft docs` are to do so as long as each `[intent.<name>]` table names a shipped intent or an existing directory. A malformed project intent is to fail a listing or a run of that intent, and no other run.
+`weft check` and `weft validate` give the same result with and without project intents. `weft report` and `weft docs` do so as long as each `[intent.<name>]` table names a shipped intent or an existing directory, with the exception [below](#the-rules-a-definition-must-meet) for a shared name. They read no file of a definition. A malformed project intent fails `list_intents` and its own runs, and no other run.
 
-### Where the files will live and how a project offers them
+### Where the files live and how a project offers them
 
-The `intents` key of the `[project]` table is to name a directory, as a path from the top level of the repository. The directory is to hold one directory per intent and one directory `queries`. An `[intent.<name>]` table is to offer an intent, as it does for a shipped one, and to accept the same `closed` key. A directory that no table names is to be ignored.
-
-The files are to be read from the working tree, and git is to track each one (`git add` is enough). One definition is to serve every ref. A run on an old tag is to apply the working tree's definition to the old model, and its provenance is to state the commit `HEAD` names and whether the definition's files differ from that commit.
-
-### A worked example
-
-The following files adapt `verification-task` to a different question. They collect the tests that are tagged with a requirement, and they need no dictionary. A test inventory can name, for each test, the short names of the requirements it covers. The adapter writes each such tag as `tst:taggedWith`, from the test to the requirement. The files follow the specification and the format of the shipped intent, and no release of Weft has run them as a project intent.
+The `intents` key of the `[project]` table names a directory, as a path from the top level of the repository. The directory holds one directory per intent and one directory `queries`. The profile corpus, a small model of a pump skid in this repository, defines the intent `issue-status`:
 
 ```text
-models/fprime-comccsds/intents/
-  test-task/
+models/profile-corpus/intents/
+  issue-status/
     intent.toml
     shape.ttl
   queries/
-    tagged-tests.rq
+    issues.rq
+    tracked-requirement.rq
 ```
 
-In `weft.toml`, one new key in the existing `[project]` table and one new table:
+Its `weft.toml` names the directory and offers the intent:
 
 ```toml
 [project]
-base = "https://example.org/weft/fprime-comccsds/"
+base = "https://example.org/weft/profile-corpus/"
 repository = "https://github.com/zwelz3/weft"
-intents = "models/fprime-comccsds/intents"
+intents = "models/profile-corpus/intents"
 
-[intent.test-task]
+# …
+
+[intent.issue-status]
 ```
 
-In `test-task/intent.toml`:
+An `[intent.<name>]` table offers a project intent as it does a shipped one and accepts the same `closed` key. A directory that no table names is ignored.
+
+The files are read from the working tree, and git must track each one (`git add` is enough). One definition serves every ref. A run on an old tag applies the working tree's definition to the old model, and its provenance states the commit `HEAD` names and whether the definition's files differ from that commit.
+
+### A worked example
+
+`issue-status` answers a question that `verification-task` does not: what is the state of the issues that track a requirement? A model names those issues in its `TraceLinks` metadata, and an issue snapshot, a CSV file that `weft sync issues` or a project's own script writes, holds their titles and states. This is `issue-status/intent.toml`:
 
 ```toml
-label = "Tests tagged with a requirement"
-contract = "0.15.2"
+contract = "0.15.4"
+label = "Status of the issues that track a requirement"
 focus = "RequirementShape"
-version = { shipped = "requirement.rq" }
+version = "tracked-requirement.rq"
 
 [sources]
-test-inventory = "tagged-tests.rq"
+issues = "issues.rq"
+test-inventory = { shipped = "test-inventory.rq" }
 ```
 
-Two things differ from the shipped file. The `contract` key is explained below. The value `{ shipped = "requirement.rq" }` is to name a query that Weft ships, while a plain string such as `"tagged-tests.rq"` is to name a file in the project's own `queries` directory.
+Two things differ from the shipped file. The `contract` key is explained below. The value `{ shipped = "test-inventory.rq" }` names a query that Weft ships, while a plain string such as `"issues.rq"` names a file in the project's own `queries` directory.
 
-In `queries/tagged-tests.rq`:
+`issues.rq` reads an issue snapshot:
 
 ```sparql
-PREFIX tst: <https://example.org/weft/test-vocab#>
+PREFIX iss: <https://example.org/weft/issue-vocab#>
 
 CONSTRUCT {
-  ?test tst:name ?name ;
-      tst:taggedWith ?requirement .
+  ?issue a iss:Issue ;
+      iss:state ?state ;
+      iss:title ?title .
 }
 WHERE {
-  ?test tst:name ?name ;
-      tst:taggedWith ?requirement .
+  ?issue a iss:Issue ;
+      iss:state ?state .
+  OPTIONAL { ?issue iss:title ?title }
 }
 ```
 
-In `test-task/shape.ttl`:
+`tracked-requirement.rq` reads the version holon in the same way and copies each requirement with its text, the issues its `trackedBy` names, and the tests its `validatedBy` names.
+
+The shape's IRIs are under the project's base. This is the part of `issue-status/shape.ttl` that concerns the issues, with the empty prefix standing for `https://example.org/weft/profile-corpus/intent/issue-status/`:
 
 ```turtle
-@prefix owl: <http://www.w3.org/2002/07/owl#> .
-@prefix proj: <https://example.org/weft/projection-vocab#> .
-@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix task: <https://example.org/weft/fprime-comccsds/intent/test-task/> .
-@prefix tst: <https://example.org/weft/test-vocab#> .
-
-<https://example.org/weft/fprime-comccsds/intent/test-task>
-    a owl:Ontology ;
-    rdfs:label "Tests tagged with a requirement" .
-
-task:RequirementShape
-    a sh:NodeShape ;
-    sh:property
-        task:TypeShape ,
-        task:MethodShape ,
-        task:TextShape ,
-        task:ComponentShape ,
-        task:TaggedTestShape ,
-        task:TestNameShape .
-
-task:TypeShape
+:IssueShape
     a sh:PropertyShape ;
-    sh:path rdf:type ;
-    sh:hasValue proj:Requirement ;
-    sh:message "The focus element is not a requirement." .
-
-task:MethodShape
-    a sh:PropertyShape ;
-    sh:path proj:verificationMethod ;
+    sh:path oslc_rm:trackedBy ;
     sh:minCount 1 ;
-    sh:message "The requirement has no verification method." .
+    sh:message "The model names no issue that tracks the requirement." .
 
-task:TextShape
+:IssueStateShape
     a sh:PropertyShape ;
-    sh:path proj:text .
-
-task:ComponentShape
-    a sh:PropertyShape ;
-    sh:path ( [ sh:inversePath proj:requirement ] proj:satisfiedBy ) ;
+    sh:path ( oslc_rm:trackedBy iss:state ) ;
     sh:minCount 1 ;
-    sh:message "No satisfy claim names the element that satisfies the requirement." .
+    sh:message "No issue snapshot holds an issue the model names for the requirement." .
 
-task:TaggedTestShape
+:IssueTitleShape
     a sh:PropertyShape ;
-    sh:path [ sh:inversePath tst:taggedWith ] ;
-    sh:minCount 1 ;
-    sh:severity sh:Warning ;
-    sh:message "No test of the inventory is tagged with the requirement." .
-
-task:TestNameShape
-    a sh:PropertyShape ;
-    sh:path ( [ sh:inversePath tst:taggedWith ] tst:name ) .
+    sh:path ( oslc_rm:trackedBy iss:title ) .
 ```
 
-`TaggedTestShape` is a Warning because an agent that writes the first test for a requirement will find none.
+The three paths start at the requirement. `IssueShape` requires that the model names an issue. `IssueStateShape` requires that a snapshot holds one. `IssueTitleShape` requires nothing and adds the titles to the content. The two required facts come from different inputs, so the messages tell a gap in the model from a gap in the snapshot.
 
-The definition was run on 0.0.4 in a substitute form, with its shape IRIs changed to the `#` form a shipped intent has. For SVC-COMQUEUE-013 on `main` it passed, and the content held the names of five tagged tests. On `fprime-capture`, whose inventory tags no test with the requirement, it passed, returned its content, and carried the Warning as a finding.
+The command runs the intent on the requirement SYS-001:
+
+```console
+$ cd models/profile-corpus
+$ weft intent run issue-status main --focus SYS-001
+{
+  "intent": "issue-status",
+  "origin": "project",
+  "ref": "refs/heads/main",
+  "commit": "763718d9a92fff4c6d5ba670776de5f6d3178c49",
+  "focus": "https://example.org/weft/profile-corpus/requirement/SYS-001",
+  "agent": {
+    "iri": "https://example.org/weft/profile-corpus/agent/weft%2F0%2E0%2E4",
+    "name": "weft",
+    "version": "0.0.4"
+  },
+  "passed": true,
+  "health": "intact",
+  "findings": [],
+  "content": "…",
+  "provenance": "…",
+  "denial": null
+}
+```
+
+The content joins the model to the snapshot and to the test inventory:
+
+```turtle
+@base <https://example.org/weft/profile-corpus/> .
+
+<requirement/SYS-001> a proj:Requirement ;
+    oslc_rm:trackedBy <https://github.com/zwelz3/weft/issues/21> ;
+    oslc_rm:validatedBy <test/pump%2Etest_mass%2Etest_dry_mass> ,
+        <test/pump%2Etest_mass%2Etest_wet_mass> ;
+    proj:text "The pump shall have a mass of no more than 40 kg. " .
+
+<https://github.com/zwelz3/weft/issues/21> iss:state "closed" ;
+    iss:title "Write the Weft profile package and alignment file" .
+
+<test/pump%2Etest_mass%2Etest_dry_mass> tst:name "pump.test_mass.test_dry_mass" .
+
+<test/pump%2Etest_mass%2Etest_wet_mass> tst:name "pump.test_mass.test_wet_mass" .
+```
+
+The provenance of a project intent's run says which definition was applied:
+
+```turtle
+<intent/issue-status> mdl:definitionHeadNamesCommit true ;
+    mdl:definitionHead "…" ;
+    mdl:definitionDiffersFromHead false .
+```
+
+The model names no issue for SYS-003, so a run on it has two Violations and no content. These are the two paths and messages:
+
+| Path | Message |
+|---|---|
+| `<http://open-services.net/ns/rm#trackedBy>` | The model names no issue that tracks the requirement. |
+| `<http://open-services.net/ns/rm#trackedBy>/<https://example.org/weft/issue-vocab#state>` | No issue snapshot holds an issue the model names for the requirement. |
 
 ### The rules a definition must meet
 
-Weft is to check these rules when it reads the definition, and is to refuse the intent with a message that names the file.
+Weft checks these rules when it reads the definition, and refuses the intent with a message that names the file.
 
-**Its IRIs are the project's.** The shape graph is to be `{project base}intent/{name}`, and every shape is to be under `{project base}intent/{name}/`. The project is to write these IRIs in `shape.ttl`. A shipped intent uses Weft's namespace and a `#` instead. Copying a shipped `shape.ttl` therefore means changing its IRIs.
+**Its IRIs are the project's.** The shape graph is `{project base}intent/{name}`, and every shape is under `{project base}intent/{name}/`. The project writes these IRIs in `shape.ttl`. A shipped intent uses Weft's namespace and a `#` instead. Copying a shipped `shape.ttl` therefore means changing its IRIs.
 
-**Its name is free.** A project intent is not to have the name of a shipped intent, and it is not to be named `queries`.
+**Its name is free.** A project intent does not have the name of a shipped intent, and it is not named `queries`.
 
-**Its form is a shipped intent's.** The grammar for shapes and the rules for query files are to be the ones described above.
+**Its form is a shipped intent's.** The grammar for shapes and the rules for query files are the ones described above.
 
-**Its queries produce what its shape requires.** For each property shape at Violation severity, every property in its path is to appear in the CONSTRUCT part of one of the intent's queries. An IRI required by `sh:hasValue` is to appear there too, as a value of the path's last step. A variable in the property position is not to count. This term check is to catch a query that forgot a property. It cannot prove that the triples join up, so a definition can pass it and still fail on every element.
+**Its queries produce what its shape requires.** For each property shape at Violation severity, every property in its path appears in the CONSTRUCT part of one of the intent's queries. An IRI required by `sh:hasValue` appears there too, as a value of the path's last step. A variable in the property position does not count. This term check catches a query that forgot a property. It cannot prove that the triples join up, so a definition can pass it and still fail on every element.
 
-**Its queries read only the run's inputs.** A query with a `FROM` clause, a `FROM NAMED` clause, or a `SERVICE` pattern is to be refused, because each makes the SPARQL engine load data from elsewhere, possibly over the network. This rule is to apply to shipped intents as well.
+**Its queries read only the run's inputs.** A query with a `FROM` clause, a `FROM NAMED` clause, or a `SERVICE` pattern is refused, because each makes the SPARQL engine load data from elsewhere, possibly over the network. This rule applies to shipped intents as well.
 
-**It states the graph contract it was written for.** [The graph contract](graph-contract.md) defines every property a query can name, and it has a version of its own, 0.15.2 in Weft 0.0.4. The `contract` key is to give the version the author wrote against. Weft is to read the intent when the installed contract has the same first two numbers and the stated third number is not later than the installed one. An intent that states `0.15.2` is to be read under 0.15.4 and refused under 0.16.0. The rule for a contract at 1.0 or later is not set. The refusal is a prompt to read the contract's "Changes from" entries, update the files, and state the new version. A shipped intent is to have no such key.
+**It states the graph contract it was written for.** [The graph contract](graph-contract.md) defines every property a query can name, and it has a version of its own. The `contract` key gives the version the author wrote against. Weft reads the intent when the installed contract has the same first two numbers and the stated third number is not later than the installed one. An intent that states `0.15.4` is read under 0.15.5 and refused under 0.16.0. The rule for a contract at 1.0 or later is not set. The refusal is a prompt to read the contract's "Changes from" entries, update the files, and state the new version. A shipped intent has no such key.
+
+A run also checks `weft.toml` before it starts. An `intents` value that names no directory, a table that names no intent, and a name that a shipped intent and a project intent share refuse every run, a run of a shipped intent included. When a table names a project intent, a shared name also refuses `weft report` and `weft docs`.
 
 ### What Weft does and does not promise
 
-The specification covers the mechanics. A well-formed definition is to be offered, listed, and run as a shipped one is, and the outputs of `list_intents` and `run_intent` are to gain a field `origin` that says `shipped` or `project`.
+Weft promises the mechanics. A well-formed definition is offered, listed, and run as a shipped one is, and the outputs of `list_intents` and of a run have a field `origin` that says `shipped` or `project`.
 
-Weft does not promise that the definition keeps working across releases without attention, because the vocabulary its queries name is still a draft. A project with intents is to pin the Weft release it installs.
+Weft does not promise that the definition keeps working across releases without attention, because the vocabulary its queries name is still a draft. A project with intents pins the Weft release it installs.
 
-A project intent is to read only what Weft's adapters produce. The specification lets a project add no adapter of its own.
+A project intent reads only what Weft's adapters produce. A project adds no adapter of its own.
 
 ### Testing a project intent
 
-A project is to test its intents with a command that needs no running service:
+`weft intent run` needs no running service, so a CI job can call it. It exits with 0 when the run passes and with 1 when the run has a Violation or is denied. When the run cannot start, the command exits with 1, writes nothing to standard output, and writes the reason to standard error:
 
-```text
-weft intent run INTENT REF --focus FOCUS
+```console
+$ weft intent run issue-status main --focus SYS-099
+weft: 'SYS-099' is not the declared short name or qualified name of an element of refs/heads/main, nor the IRI of one
 ```
 
-The command is to print one JSON object with the fields `run_intent` returns, and to exit with 0 when the run passes and with 1 when it has a Violation or is denied. When the run cannot start, the command is to exit with 1 and write only an error message. A Python function in `weft.runner` is to do the same.
+A test suite can make the same run from Python:
 
-The command is to read the model at a recorded ref and the definition from the working tree. A project that keeps a small model for this test therefore commits the model and records its ref.
+```python
+from pathlib import Path
+
+from weft.runner import run_in_checkout
+
+run = run_in_checkout(Path("models/profile-corpus"), "issue-status", "main", "SYS-001")
+assert run.content is not None, run.findings
+```
+
+Both read the model at a recorded ref and the definition from the working tree. A project that keeps a small model for this test therefore commits the model and records its ref.
 
 Two runs test a definition better than one. An element known to have every required fact shows that the shape can be satisfied, which the term check does not. An element that lacks one shows that the message names the right gap.
 
