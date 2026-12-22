@@ -19,7 +19,7 @@ The [`weft.toml` reference](../weft-toml.md) lists every table and key of the co
 
 ## Installing Weft
 
-Weft runs on Python 3.11 or later, in a git repository. [Installation](../installation.md) gives the commands of each way to install it.
+Weft runs on Python 3.11 or later, in a git repository, with git on the path. CI tests it with Python 3.11, 3.12, and 3.13. [Installation](../installation.md) gives the commands of each way to install it.
 
 Weft is the distribution `mdd-weft`, which provides the Python package `weft` and the command `weft`. It reads SysML v2 with the sysml-toolkit bindings, the Python package `sysmlv2`. Neither is installed from PyPI: Weft is not uploaded there, and the names `weft` and `sysmlv2` on PyPI belong to unrelated projects (decision [0002](../decisions/0002-sysml-toolkit-for-parsing-and-checking.md)).
 

@@ -1463,8 +1463,8 @@ def validation(project: Project, ref: str | None = None) -> Validation:
 
 
 def validate(project: Project, ref: str | None = None) -> ValidationOutput:
-    """Run the project's policy shapes over the version holon of a recorded ref, or
-    of the working tree when no ref is given.
+    """Run the profile's shapes and the project's policy shapes over the version holon
+    of a recorded ref, or of the working tree when no ref is given.
 
     ``ref`` names a recorded ref by its name or its full name, and only that
     ref is derived. Without it, the working tree's sources are derived with

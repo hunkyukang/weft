@@ -1,0 +1,5 @@
+
+[tag.baseline]
+commit = "<baseline-commit>"
+
+[branch.next]

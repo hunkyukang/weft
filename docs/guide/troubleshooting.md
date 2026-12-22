@@ -184,6 +184,23 @@ $ echo $?
 
 The part definition and the part usage share the short name `valve`, which is also the usage's name. SysML permits the shared name, because neither element's metaclass conforms to the other's. The name `valve` in `satisfy closes by valve;` resolves to the element declared first, the part definition. The target of `satisfy … by` names a feature, and a part definition is not one, so `weft check` reports the name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160)). Resolving the name to the part usage, the element the claim expects, is [zwelz3/weft#198](https://github.com/zwelz3/weft/issues/198). A short name is given to one element only, and a definition and its usage get different short names.
 
+## A requirement short name is declared twice
+
+```{literalinclude} example/troubleshooting/repeated-short-name.sysml
+:language: sysml
+:caption: valves.sysml
+```
+
+```console
+$ git add valves.sysml
+$ weft check
+valves.sysml:2:24: error: the requirement short name 'REQ-1' of Valves::closeValve is declared by ThermostatRequirements::holdTemperature at requirements.sysml:6:24 too, and both would be minted as requirement/REQ-1
+$ echo $?
+1
+```
+
+The IRI of a requirement is minted from its short name, so two requirements with one short name under one base would share an IRI. A requirement definition, a concern, and a concern definition are minted the same way, so a requirement also collides with its own definition when both have one short name. `weft validate` stops on the same finding. `weft report main` and `weft docs main` read the commit and not the working tree, so they stop on it once the file is committed. `weft check` of Weft 0.0.3 did not report it, so a model that passed that version can fail a later one. Each requirement and each definition is given a short name of its own.
+
 ## `expected a name` after a `doc` comment
 
 ```{literalinclude} example/troubleshooting/comment-end.sysml
