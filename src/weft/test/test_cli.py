@@ -1584,6 +1584,45 @@ def test_check_says_collisions_were_checked_per_library_package_when_the_configu
     assert captured.err == f"{PER_PACKAGE}{reason}\n"
 
 
+def shared_short_names(configured, *names):
+    (configured / "pump.sysml").write_text(
+        MODEL + "".join(f"package {name} {{ requirement <'R-1'> r; }}\n" for name in names),
+        encoding="utf-8",
+    )
+    commit(configured)
+
+
+SHARED_SHORT_NAME = (
+    "weft: requirement short names declared twice: pump.sysml:10:33: error: the requirement "
+    "short name 'R-1' of A::r is declared by Pump::mass at pump.sysml:6:22 too, and both would "
+    "be minted as requirement/R-1"
+)
+
+
+@pytest.mark.parametrize(
+    "arguments", [["validate"], ["validate", "main"], ["report", "main"], ["docs", "main"]]
+)
+def test_a_line_that_counts_short_name_collisions_names_the_command_that_lists_them(
+    configured, capsys, arguments
+):
+    if arguments[0] == "docs":
+        arguments = [*arguments, "--output", str(configured.parent / "site")]
+    shared_short_names(configured, "A", "B")
+    assert main(arguments) == (2 if arguments[0] == "validate" else 1)
+    assert errors(capsys) == [
+        f"{SHARED_SHORT_NAME} (and 1 more); weft check lists each one in the working tree"
+    ]
+    assert main(["check"]) == 1
+    listed = capsys.readouterr().out.splitlines()
+    assert [line.split(": ")[0] for line in listed] == ["pump.sysml:10:33", "pump.sysml:11:33"]
+
+
+def test_a_line_that_gives_the_only_short_name_collision_names_no_command(configured, capsys):
+    shared_short_names(configured, "A")
+    assert main(["validate"]) == 2
+    assert errors(capsys) == [SHARED_SHORT_NAME]
+
+
 @pytest.fixture
 def modelless_main(configured):
     """The project with ``main`` at a commit that holds the configuration and no model, and
