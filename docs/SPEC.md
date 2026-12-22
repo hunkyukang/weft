@@ -546,7 +546,7 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R7.9 A project MUST be able to define an intent in its own repository, in the definition format of an intent Weft ships, and offer it through its configuration, and Weft MUST offer, list, and run it as it does an intent Weft ships. The intent's shape graph MUST be `{project base}intent/{name}` and its shapes MUST be under `{project base}intent/{name}/`, and a project intent with the name of an intent Weft ships MUST be refused (decision 0010, Project intents).
   - priority: MUST
-  - implementation: not-started
+  - implementation: verified
   - constrains: Holons, IntentRunner, McpService
   - acceptance: Given the profile corpus, whose configuration names a project intent, in a git repository that the test builds from the corpus's files with a ref it records, when the model holon is built for a run, then it offers the intent's capability and templates as R6.6 and R7.6 state, and when `run_intent` runs the intent on that ref and a focus element, then the result is as R7.1 states.
   - acceptance: Given a project intent whose shape graph or one of whose shapes is not under `{project base}intent/{name}`, when the intent is read, then it is refused and the error names the IRI.
@@ -558,10 +558,22 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a project intent whose `shape.ttl` or a query file it names is not tracked by the index, when the intent is read, then it is refused and the error names the file.
   - acceptance: Given a configuration that marks a source-holon input of a project intent closed, when the intent runs, then the result is the denial R7.8 states.
   - acceptance: Given this repository, when the coverage test runs, then it fails unless a model in the repository defines a project intent that reads a query of its own and a shipped query, and a test runs that intent (AGENTS.md rule 8).
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_corpus_intent_runs_on_a_requirement_that_holds_what_it_requires
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_model_holon_of_a_run_offers_the_corpus_intent_and_that_of_a_report_does_not
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_is_read_with_its_iris_under_the_projects_base
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_the_rules_refuse_is_refused_naming_the_intent_and_the_file
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_a_run_refuse_a_table_or_a_value_that_names_no_one_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_string_names_the_projects_query_and_the_table_a_shipped_one_of_the_same_name
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_reads_the_working_trees_definition_and_its_provenance_states_the_difference
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_file_of_the_definition_that_git_does_not_track_is_refused
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_link_that_leads_outside_the_repository_is_refused
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_model_of_this_repository_defines_an_intent_with_its_own_and_a_shipped_query
 
 - R7.10 When Weft reads an intent, it MUST refuse a project intent whose definition the rules for an intent Weft ships refuse; it MUST refuse a project intent in which a property shape at Violation severity, which a property shape without `sh:severity` has, has a path predicate that is the predicate of no CONSTRUCT template triple of the intent's queries, or an `sh:hasValue` IRI that no such triple whose predicate is the path's last step holds at that step's far end; and it MUST refuse, in the queries of every intent, shipped intents included, a `FROM` clause, a `FROM NAMED` clause, and a `SERVICE` pattern. The error MUST name the file, and for the second refusal the shape and the term (decision 0010, Project intents; AGENTS.md rules 7 and 9).
   - priority: MUST
-  - implementation: in-progress
+  - implementation: verified
   - constrains: IntentRunner
   - acceptance: Given a project intent whose `intent.toml` holds a key the definition format does not define, whose query holds a `#` outside the IRI of a `PREFIX` or `BASE` line, or whose shape graph holds a triple the walk from the focus shape does not reach, when the intent is read, then it is refused and the error names the file.
   - acceptance: Given a project intent with a property shape at Violation severity whose path predicate no query of the intent constructs, when the intent is read, then it is refused and the error names the shape and the predicate.
@@ -572,10 +584,12 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a project intent with a query that holds a `SERVICE` pattern, when the intent is read, then it is refused and the error names the query file.
   - acceptance: Given the intents Weft ships, when they are read, then each is read, and a copy of a shipped query with a `FROM` clause added is refused.
   - verifiedBy: src/weft/test/test_intent.py::test_every_shipped_query_and_intent_is_read_and_a_copy_with_a_from_clause_is_refused
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_the_rules_refuse_is_refused_naming_the_intent_and_the_file
+  - verifiedBy: src/weft/test/test_project_intents.py::test_an_unproduced_warning_and_an_earlier_patch_version_are_read
 
 - R7.11 A project intent MUST remain an extension of Weft: `check` and `validate` MUST give the same result whether or not the configuration names project intents; `report` and `docs` MUST give that result whenever each `[intent.<name>]` table names an intent Weft ships or a directory under the `intents` directory, whatever the definitions hold, and MUST refuse a table that names neither; a run of a project intent MUST read no other project intent's definition; a run of an intent Weft ships MUST read no project intent, and `list_intents` and the result of `run_intent` MUST state for each intent whether Weft ships it or the project defines it (decision 0010, Project intents).
   - priority: MUST
-  - implementation: not-started
+  - implementation: verified
   - constrains: Cli, IntentRunner, McpService
   - acceptance: Given a project whose configuration names an intent Weft ships and a project intent whose `shape.ttl` is malformed, when `weft check`, `weft validate`, `weft report`, and `weft docs` run, then each gives the output and the status it gives when the configuration names no project intent.
   - acceptance: Given the same project, when `run_intent` runs the intent Weft ships, then the run completes as it does without the project intent, and when `list_intents` is called, then it fails and the error names the project intent.
@@ -583,6 +597,14 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given an `[intent.<name>]` table whose name is neither an intent Weft ships nor a directory under the `intents` directory, when `weft report` or `weft docs` runs, then it is refused and the error names the table.
   - acceptance: Given an `intents` value that is not a path `checked_path` accepts or that names no directory, when `weft check` and `weft validate` run, then each gives the output and the status it gives without the key.
   - acceptance: Given a project whose configuration names an intent Weft ships and a well-formed project intent, when `list_intents` is called and each intent is run, then the listing gives `origin` `shipped` for the first and `project` for the second, and each run's result gives the same `origin` as the listing.
+  - verifiedBy: src/weft/test/test_project_intents.py::test_no_core_command_changes_with_a_malformed_project_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_every_holon_graph_holds_the_triples_it_held_without_the_projects_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_check_and_validate_do_not_read_the_intents_value
+  - verifiedBy: src/weft/test/test_project_intents.py::test_report_and_docs_refuse_a_table_that_names_no_intent_and_name_it
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_of_a_shipped_intent_reads_no_project_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_each_run_state_the_same_origin
+  - verifiedBy: src/weft/test/test_service.py::test_the_tools_and_their_schemas_are_the_contract
 
 - R7.12 A project MUST be able to run one of its intents on a recorded ref and a focus element of a project, such as a fixture project, from Python and with the command `weft intent run INTENT REF --focus FOCUS` without starting the MCP service, and receive the run's findings, content, denial, and provenance; the command MUST write them as one JSON object with the fields of the output of `run_intent`, and its runs MUST name the agent `weft/{package version}`. The command MUST end with status 0 when the run passes and with status 1 when the run is denied, its report has a Violation, or the run cannot start, and when the run cannot start it MUST write the error to standard error and nothing to standard output (decision 0010, Project intents).
   - priority: MUST
@@ -595,7 +617,7 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R7.13 A project intent MUST state, in the key `contract` of its `intent.toml`, the version of the graph contract it was written against, and while the installed contract's major version is 0, Weft MUST read the intent only when that version has the installed contract's major and minor version and a patch version not later than the installed one; the rule for a contract at 1.0 or later is set with the 1.0 criteria. Weft MUST otherwise refuse the intent when it reads it, with a message that names the file, the stated version, and the installed contract's version, and MUST refuse a `contract` key in an intent Weft ships (decision 0010, Project intents; decision 0020).
   - priority: MUST
-  - implementation: in-progress
+  - implementation: verified
   - constrains: IntentRunner
   - acceptance: Given a project intent that states the installed contract's version, or an earlier patch version of the same major and minor version, when the intent is read, then it is read.
   - acceptance: Given a project intent that states an earlier minor version, a later minor version, or a later patch version of the installed contract's major and minor version, when the intent is read, then it is refused and the message names `intent.toml`, the stated version, and the installed contract's version.
@@ -605,6 +627,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_intent.py::test_a_malformed_intent_definition_is_refused
   - verifiedBy: src/weft/test/test_intent.py::test_every_shipped_query_and_intent_is_read_and_a_copy_with_a_from_clause_is_refused
   - verifiedBy: src/weft/test/test_intent.py::test_the_package_holds_the_version_the_graph_contract_states
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_the_rules_refuse_is_refused_naming_the_intent_and_the_file
+  - verifiedBy: src/weft/test/test_project_intents.py::test_an_unproduced_warning_and_an_earlier_patch_version_are_read
 
 ## R8 Reports
 

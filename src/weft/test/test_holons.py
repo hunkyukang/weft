@@ -77,6 +77,12 @@ WORKING_TREE = WorkingTreeConfiguration("f" * 40, "e" * 40, True)
 SYNCHRONIZED_AT = "2026-12-13T08:30:00Z"
 ISSUE_SYSTEM = "https://github.com/example/pump/issues/"
 SYNCHRONIZATION_TERMS = {MODEL.synchronizedAt, MODEL.synchronizedFrom}
+DEFINITION_TERMS = {
+    MODEL.definitionHead,
+    MODEL.definitionHeadNamesCommit,
+    MODEL.definitionDiffersFromHead,
+}
+"""The terms of the provenance of a run of a project's intent, which no holon holds."""
 
 EXTRACTIONS_COMMIT = "94234847af70b7c414e083cb8ff85dd139d48e5a"
 FPRIME_BUILD_SECONDS_PER_HOLON = 2
@@ -203,6 +209,7 @@ def review_intent():
         EVERY_TRIPLE,
         {"test-results": EVERY_TRIPLE, "test-inventory": EVERY_TRIPLE},
         {},
+        shape_graph(REVIEW),
     )
 
 
@@ -1132,8 +1139,10 @@ def test_the_fprime_holons_use_every_model_term_and_each_holon_kind(fprime_holon
         layer(dataset, version_holon(base, version.ref), CGA.hasContext) for version in versions
     ]
     used = {predicate for graph in graphs for _, predicate, _ in graph}
-    assert terms and terms - WORKING_TREE_TERMS - SYNCHRONIZATION_TERMS <= used
-    assert not (WORKING_TREE_TERMS | SYNCHRONIZATION_TERMS) & used
+    unused = WORKING_TREE_TERMS | SYNCHRONIZATION_TERMS | DEFINITION_TERMS
+    assert unused <= terms
+    assert terms - unused <= used
+    assert not unused & used
     for graph in graphs:
         for _, predicate, value in graph:
             if predicate in terms:

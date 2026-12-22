@@ -1,6 +1,7 @@
-"""The intents Weft ships: a shape graph and one CONSTRUCT query per input (decision 0010).
+"""The intents Weft ships and those a project defines: a shape graph and one CONSTRUCT query
+per input (decision 0010).
 
-Each intent is a directory of ``src/weft/intents/`` holding ``intent.toml`` and
+Each intent Weft ships is a directory of ``src/weft/intents/`` holding ``intent.toml`` and
 ``shape.ttl``. ``intent.toml`` names the intent's label, the node shape of
 ``shape.ttl`` that a run targets at its focus element, the query that reads
 the selected ref's version holon, and the query that reads a source holon of
@@ -27,8 +28,17 @@ file holds no ``#`` except in the IRI of a line that holds only a
 ``SERVICE`` pattern to the endpoint it names, and both are outside the run's inputs.
 
 A project's intents are the directories under the directory its configuration
-names (decision 0010, Project intents). :func:`intent_directories` lists them, and
-no function reads one.
+names (decision 0010, Project intents), and :func:`read_project_intent` reads one
+from the working tree. Its definition has the same format, with these differences:
+
+- ``contract`` states the version of the graph contract the intent was written against.
+- A query given as a string is a file of the ``queries`` directory beside the intent's
+  directory, and a query given as the table ``{ shipped = "<file>" }`` is a file of
+  ``src/weft/intents/queries/``.
+- The shape graph's IRI is ``{project base}intent/{name}``, and its shapes are minted
+  under ``{project base}intent/{name}/``.
+- A term that a property shape at Violation severity requires and that no query of the
+  intent constructs (:func:`unproduced`) refuses the intent.
 """
 
 from __future__ import annotations
@@ -37,8 +47,9 @@ import os
 import re
 import tomllib
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping
-from pathlib import Path
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from pathlib import Path, PurePath, PurePosixPath
+from typing import Literal as OneOf
 from typing import NamedTuple
 
 from rdflib import OWL, RDF, RDFS, XSD, BNode, Graph, Literal, Namespace, URIRef
@@ -55,9 +66,23 @@ from weft.configuration import (
     intent_setting,
     intents_setting,
 )
+from weft.normative import escape_name
+from weft.refs import (
+    RefError,
+    check_tracked_file,
+    commit_named,
+    entry_at,
+    index_modes,
+    source_text,
+    staged_entries,
+    top_level,
+)
 from weft.vocabulary import CONTRACT_VERSION, INTENT
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
+
+Origin = OneOf["shipped", "project"]
+"""Whether Weft ships an intent or the project defines it."""
 
 INTENTS = Path(__file__).with_name("intents")
 """The directory of the intents Weft ships, one subdirectory per intent."""
@@ -67,6 +92,10 @@ QUERIES = INTENTS / "queries"
 
 DEFINITION_FILE = "intent.toml"
 SHAPES_FILE = "shape.ttl"
+QUERY_DIRECTORY = "queries"
+"""The name of the directory of queries beside the directories of a project's intents."""
+SHIPPED_QUERY_KEY = "shipped"
+"""The key of the table that names a query Weft ships in a project's ``intent.toml``."""
 DEFINITION_KEYS = frozenset({"label", "focus", "version", "sources"})
 """The keys of the ``intent.toml`` of an intent Weft ships."""
 CONTRACT_KEY = "contract"
@@ -110,8 +139,26 @@ def shape_graph(name: str) -> str:
     return f"{INTENT}{name}"
 
 
+def project_shape_graph(base: str, name: str) -> str:
+    """Return the IRI of the shape graph of the intent ``name`` of the project with base
+    ``base``.
+    """
+    return f"{base}intent/{escape_name(name)}"
+
+
+class WorkingTreeDefinition(NamedTuple):
+    """The files of a project intent's definition as git identifies them in the working tree."""
+
+    head: str | None
+    """The full hash of the commit ``HEAD`` names, or ``None`` when ``HEAD`` names no
+    commit."""
+    differs_from_head: bool
+    """``False`` when the tree of :attr:`head` holds each file of the definition with the
+    mode and object id ``git add`` would give it, and ``True`` otherwise."""
+
+
 class IntentDefinition(NamedTuple):
-    """An intent Weft ships."""
+    """An intent Weft ships or a project defines."""
 
     name: str
     """The intent's name, its directory's name."""
@@ -128,12 +175,19 @@ class IntentDefinition(NamedTuple):
     source_queries: Mapping[str, str]
     """The CONSTRUCT query that reads a source holon, by the adapter that wrote it."""
     query_files: Mapping[str, str]
-    """The file in :data:`QUERIES` of each query, by input: ``version`` or an adapter."""
+    """The file of each query, by input: ``version`` or an adapter. A query Weft ships is
+    named by its file in :data:`QUERIES`, and a project's by its ``/``-separated path from
+    the top level of the repository."""
+    iri: str
+    """The IRI of the intent's shape graph."""
+    working_tree: WorkingTreeDefinition | None = None
+    """The state of the files the definition was read from, or ``None`` for an intent Weft
+    ships."""
 
     @property
-    def iri(self) -> str:
-        """Return the IRI of the intent's shape graph."""
-        return shape_graph(self.name)
+    def origin(self) -> Origin:
+        """Whether Weft ships the intent or the project defines it."""
+        return "shipped" if self.working_tree is None else "project"
 
 
 def shipped_intents() -> list[str]:
@@ -202,6 +256,53 @@ def refuse_shared_names(
         raise ConfigurationError(*problems)
 
 
+def project_intents(root: Path, configuration: Configuration, named: str) -> list[str]:
+    """Return the names of the project's own intents that its configuration offers.
+
+    The directories of the project's intents are listed, and no file in them is read.
+
+    Args:
+        root: A directory inside the project's git working tree.
+        configuration: The working tree's configuration.
+        named: The configuration file's name in error messages.
+
+    Returns:
+        The name of each ``[intent.<name>]`` table that names no intent Weft
+        ships, in name order.
+
+    Raises:
+        weft.configuration.ConfigurationError: The ``intents`` value is
+            refused as :func:`intent_directories` states; a table is refused
+            as :func:`refuse_shared_names` states; or a table names neither
+            an intent Weft ships nor a listed directory.
+        weft.refs.RefError: ``root`` is not in a git working tree.
+        OSError: The directory cannot be listed.
+    """
+    directories = (
+        []
+        if configuration.intents_directory is None
+        else intent_directories(top_level(root), configuration, named)
+    )
+    refuse_shared_names(configuration, directories, named)
+    shipped = shipped_intents()
+    offered = [intent.name for intent in configuration.intents if intent.name not in shipped]
+    listed = (
+        f"{intents_setting()} is not set"
+        if configuration.intents_directory is None
+        else f"the project's, in {configuration.intents_directory!r}, are "
+        f"{[name for name in directories if name != QUERY_DIRECTORY]}"
+    )
+    problems = [
+        f"{named}: {intent_setting(name)} names neither an intent Weft ships nor one of the "
+        f"project's; the intents Weft ships are {shipped}, and {listed}"
+        for name in offered
+        if name not in directories
+    ]
+    if problems:
+        raise ConfigurationError(*problems)
+    return offered
+
+
 def contract_version(value: object) -> tuple[int, int, int]:
     """Return the major, minor, and patch version ``value`` states.
 
@@ -216,7 +317,7 @@ def contract_version(value: object) -> tuple[int, int, int]:
     return major, minor, patch
 
 
-def reads_contract(stated: str, installed: str = CONTRACT_VERSION) -> bool:
+def reads_contract(stated: object, installed: str = CONTRACT_VERSION) -> bool:
     """Return whether a project intent written against the contract ``stated`` is read.
 
     It is read when ``stated`` has the major and minor version of
@@ -233,6 +334,35 @@ def reads_contract(stated: str, installed: str = CONTRACT_VERSION) -> bool:
     if held[0] != 0:
         raise NotImplementedError(f"no rule states which intents contract {installed} reads")
     return (major, minor) == held[:2] and patch <= held[2]
+
+
+def check_contract(stated: object, named: str) -> None:
+    """Refuse a project intent written against a contract version this package does not read.
+
+    Args:
+        stated: The value of the definition's ``contract`` key, or ``None``.
+        named: The definition file's name in error messages.
+
+    Raises:
+        IntentError: ``stated`` is ``None``, is no version
+            (:func:`contract_version`), or is one :func:`reads_contract`
+            does not read.
+    """
+    if stated is None:
+        raise IntentError(
+            f"{named}: the key {CONTRACT_KEY!r} is not set; it states the version of the graph "
+            f'contract the intent was written against, such as "{CONTRACT_VERSION}"'
+        )
+    try:
+        read = reads_contract(stated)
+    except IntentError as error:
+        raise IntentError(f"{named}: {CONTRACT_KEY}: {error}") from error
+    if not read:
+        raise IntentError(
+            f"{named}: {CONTRACT_KEY} states version {stated} of the graph contract, and the "
+            f"installed version is {CONTRACT_VERSION}, which reads intents of its own minor "
+            "version up to its patch version"
+        )
 
 
 def fragment(data: Graph, paths: Iterable[PropertyPath], node: Node) -> Graph:
@@ -324,17 +454,37 @@ def check_query(text: str, named: str) -> None:
         )
 
 
-def read_query(file: object, setting: str, directory: Path) -> tuple[str, str]:
+def shipped_text(path: Path) -> str:
+    """Return the text of a file of an intent Weft ships.
+
+    Raises:
+        IntentError: The file is not UTF-8.
+        OSError: The file cannot be read.
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise IntentError(f"{path} is not UTF-8") from error
+
+
+def read_query(file: object, setting: str, named: PurePath) -> tuple[str, str]:
     """Return the name and text of the CONSTRUCT query in the file :data:`QUERIES` holds.
+
+    Args:
+        file: The value that names the query.
+        setting: The value's key.
+        named: The definition file that holds the value, as error messages name it.
 
     Raises:
         IntentError: ``file`` is not the name of a file in :data:`QUERIES`,
-            or :func:`check_query` refuses the query it holds.
+            the file is not UTF-8, or :func:`check_query` refuses the query
+            it holds.
     """
-    if not isinstance(file, str) or "/" in file or not (QUERIES / file).is_file():
-        raise IntentError(f"{directory}: {setting} names no file of {QUERIES}: {file!r}")
-    text = (QUERIES / file).read_text(encoding="utf-8")
-    check_query(text, f"{directory}: {setting} names {file}")
+    if file not in [path.name for path in QUERIES.iterdir()]:
+        raise IntentError(f"{named}: {setting} names no file of {QUERIES}: {file!r}")
+    file = str(file)
+    text = shipped_text(QUERIES / file)
+    check_query(text, f"{named}: {setting} names {file}")
     return file, text
 
 
@@ -481,11 +631,13 @@ def read_path(shapes: Graph, path: Node, walked: set[Node]) -> PropertyPath:
     return PropertyPath(tuple(steps))
 
 
-def read_shapes(shapes: Graph, graph: URIRef, focus: URIRef) -> dict[URIRef, PropertyPath]:
+def read_shapes(
+    shapes: Graph, graph: URIRef, focus: URIRef, namespace: str
+) -> dict[URIRef, PropertyPath]:
     """Return the path of each property shape of ``focus``, in IRI order.
 
     The walk reads ``graph``, the node shape ``focus``, each IRI under
-    ``{graph}#`` that ``focus`` names with ``sh:property``, each property
+    ``namespace`` that ``focus`` names with ``sh:property``, each property
     shape's path, and each list cell and inverse path of a path. Each node
     holds only the predicates its rules (:data:`GRAPH_RULES`,
     :data:`PROPERTY_SHAPE_RULES`, :data:`INVERSE_PATH_RULES`,
@@ -500,7 +652,6 @@ def read_shapes(shapes: Graph, graph: URIRef, focus: URIRef) -> dict[URIRef, Pro
             step, or a triple's subject is not reached. The error names the
             triple, or the node and the predicate it lacks.
     """
-    namespace = f"{graph}#"
     focus_rules = {
         RDF.type: Rule("sh:NodeShape", one_of(SH.NodeShape), 1, 1),
         SH.property: Rule(
@@ -589,33 +740,51 @@ def unproduced(definition: IntentDefinition) -> list[Unproduced]:
     return missing
 
 
-def read_intent(name: str, directory: Path | None = None) -> IntentDefinition:
-    """Read the intent ``name`` from its directory, by default the one Weft ships.
+class DefinitionSource(NamedTuple):
+    """Where the definition of an intent is read, and what its shapes are minted under."""
+
+    directory: PurePath
+    """The intent's directory, as error messages name it."""
+    keys: frozenset[str]
+    """The keys ``intent.toml`` may hold."""
+    iri: str
+    """The IRI of the intent's shape graph."""
+    namespace: str
+    """What the IRI of each shape begins with."""
+    location: str
+    """The ``file`` IRI of the directory, ending in ``/``, which a relative IRI of
+    ``shape.ttl`` is resolved against."""
+    text: Callable[[str], str]
+    """Return the text of a file of the directory, by its name."""
+    query: Callable[[object, str], tuple[str, str]]
+    """Return the name and text of the query a value of ``intent.toml`` names, given the
+    value and its key."""
+
+
+def read_definition(name: str, source: DefinitionSource) -> IntentDefinition:
+    """Read the intent ``name`` from ``source``, with the checks every intent passes.
 
     Raises:
-        IntentError: The directory holds no definition, or the definition
-            holds a key other than ``label``, ``focus``, ``version``, and
-            ``sources``, names a query :func:`read_query` refuses or an adapter
-            that is not one of ``weft.configuration.ADAPTERS``, names a
-            focus that is not a node shape of the shape graph, or the shape
-            graph is one :func:`read_shapes` refuses.
+        IntentError: As :func:`read_intent` states of a definition, or
+            :func:`check_contract` refuses the ``contract`` value of a
+            definition whose keys include it.
         OSError: A file cannot be read.
     """
-    directory = INTENTS / name if directory is None else directory
-    definition_path = directory / DEFINITION_FILE
-    if not definition_path.is_file():
-        raise IntentError(f"{directory}: no {DEFINITION_FILE}; Weft ships no intent {name!r}")
+    definition_path = source.directory / DEFINITION_FILE
+    shapes_path = source.directory / SHAPES_FILE
     try:
-        definition = tomllib.loads(definition_path.read_text(encoding="utf-8"))
+        definition = tomllib.loads(source.text(DEFINITION_FILE))
     except tomllib.TOMLDecodeError as error:
         raise IntentError(f"{definition_path}: {error}") from error
-    unknown = sorted(set(definition) - DEFINITION_KEYS)
+    if CONTRACT_KEY in source.keys:
+        check_contract(definition.get(CONTRACT_KEY), str(definition_path))
+    unknown = sorted(set(definition) - source.keys)
     if unknown:
         raise IntentError(f"{definition_path}: unknown keys {unknown}")
-    label = definition.get("label")
-    if not isinstance(label, str) or not label:
-        raise IntentError(f"{definition_path}: label must be a non-empty string")
-    version_file, version_query = read_query(definition.get("version"), "version", directory)
+    for key in ("label", "focus"):
+        if not isinstance(definition.get(key), str) or not definition[key]:
+            raise IntentError(f"{definition_path}: {key} must be a non-empty string")
+    version_file, version_query = source.query(definition.get("version"), "version")
     files = {"version": version_file}
     sources = definition.get("sources", {})
     if not isinstance(sources, dict):
@@ -626,18 +795,203 @@ def read_intent(name: str, directory: Path | None = None) -> IntentDefinition:
             raise IntentError(
                 f"{definition_path}: sources.{adapter} is not one of {list(ADAPTERS)}"
             )
-        files[adapter], source_queries[adapter] = read_query(file, f"sources.{adapter}", directory)
-    shapes = Graph().parse(directory / SHAPES_FILE, format="turtle")
-    focus = URIRef(f"{shape_graph(name)}#{definition.get('focus')}")
+        files[adapter], source_queries[adapter] = source.query(file, f"sources.{adapter}")
+    text = source.text(SHAPES_FILE)
+    try:
+        shapes = Graph().parse(
+            data=text, format="turtle", publicID=f"{source.location}{SHAPES_FILE}"
+        )
+    except Exception as error:
+        raise IntentError(f"{shapes_path} is not Turtle: {error}") from error
+    graph = URIRef(source.iri)
+    focus = URIRef(f"{source.namespace}{definition['focus']}")
+    minted = (focus, RDF.type, SH.NodeShape) in shapes and (graph, None, None) in shapes
+    outside = sorted(
+        subject
+        for subject in set(shapes.subjects())
+        if isinstance(subject, URIRef)
+        and subject != graph
+        and not subject.startswith(source.namespace)
+    )
+    if outside and not minted:
+        raise IntentError(
+            f"{shapes_path} holds {outside[0].n3()}; the intent's shape graph is {graph.n3()}, "
+            f"and the IRI of each of its shapes begins with {source.namespace}"
+        )
     if (focus, RDF.type, SH.NodeShape) not in shapes:
         raise IntentError(
             f"{definition_path}: focus names {focus}, which is not a node shape of {SHAPES_FILE}"
         )
     try:
-        paths = read_shapes(shapes, URIRef(shape_graph(name)), focus)
+        paths = read_shapes(shapes, graph, focus, source.namespace)
     except IntentError as error:
-        raise IntentError(f"{definition_path}: {SHAPES_FILE} {error}") from error
-    return IntentDefinition(name, label, shapes, focus, paths, version_query, source_queries, files)
+        raise IntentError(f"{shapes_path} {error}") from error
+    return IntentDefinition(
+        name,
+        definition["label"],
+        shapes,
+        focus,
+        paths,
+        version_query,
+        source_queries,
+        files,
+        source.iri,
+    )
+
+
+def read_intent(name: str, directory: Path | None = None) -> IntentDefinition:
+    """Read the intent ``name`` in the form Weft ships it, by default from the package.
+
+    Raises:
+        IntentError: The directory holds no definition; ``intent.toml`` or
+            ``shape.ttl`` is not UTF-8, or not TOML or Turtle; or the definition
+            holds a key other than ``label``, ``focus``, ``version``, and
+            ``sources``, names a query :func:`read_query` refuses or an adapter
+            that is not one of ``weft.configuration.ADAPTERS``, names a
+            focus that is not a node shape of the shape graph, or the shape
+            graph is one :func:`read_shapes` refuses or holds a subject IRI
+            outside the intent's. The error names the file.
+        OSError: A file cannot be read.
+    """
+    located = INTENTS / name if directory is None else directory
+    if not (located / DEFINITION_FILE).is_file():
+        raise IntentError(f"{located}: no {DEFINITION_FILE}; Weft ships no intent {name!r}")
+    return read_definition(
+        name,
+        DefinitionSource(
+            located,
+            DEFINITION_KEYS,
+            shape_graph(name),
+            f"{shape_graph(name)}#",
+            f"{located.resolve().as_uri()}/",
+            lambda file: shipped_text(located / file),
+            lambda value, setting: read_query(value, setting, located / DEFINITION_FILE),
+        ),
+    )
+
+
+def tracked_text(top: Path, modes: Mapping[str, str], path: str) -> str:
+    """Return the text of a tracked file, with the contents the working tree holds.
+
+    Args:
+        top: The top level of the working tree, resolved.
+        modes: The index's modes, as ``weft.refs.index_modes`` returns them.
+        path: The file's ``/``-separated path from ``top``.
+
+    Returns:
+        The text, decoded as ``weft.refs.source_text`` decodes a source.
+
+    Raises:
+        IntentError: The index does not hold ``path``, or the file is refused
+            as ``weft.refs.check_tracked_file`` states or is not UTF-8. The
+            error names ``path``.
+        OSError: The file cannot be read.
+    """
+    if path not in modes:
+        found = "git does not track it" if os.path.lexists(top / path) else "no such file"
+        raise IntentError(f"{path}: {found} in the working tree at {top}")
+    try:
+        check_tracked_file(top, modes, path)
+        return source_text((top / path).read_bytes(), path)
+    except RefError as error:
+        raise IntentError(str(error)) from error
+
+
+def working_tree_definition(top: Path, paths: Sequence[str]) -> WorkingTreeDefinition:
+    """Return the state of the files at ``paths``, tracked files of the working tree at ``top``.
+
+    Raises:
+        weft.refs.RefError: git cannot read ``HEAD``'s tree or stage a file.
+    """
+    head = commit_named(top, "HEAD")
+    if head is None:
+        return WorkingTreeDefinition(None, True)
+    staged = staged_entries(top, head, paths)
+    return WorkingTreeDefinition(
+        head, any(entry_at(top, head, path) != staged.get(path) for path in paths)
+    )
+
+
+def read_project_intent(
+    root: Path, configuration: Configuration, name: str, named: str
+) -> IntentDefinition:
+    """Read the project's intent ``name`` from the files of the working tree the index tracks.
+
+    The files of the definition are the ``intent.toml`` and ``shape.ttl`` of
+    the intent's directory and each file of the project's ``queries``
+    directory that ``intent.toml`` names. No file of another intent is read.
+
+    Args:
+        root: A directory inside the project's git working tree.
+        configuration: The working tree's configuration, which names the
+            project's base and the directory of its intents.
+        name: The intent's name, one that :func:`project_intents` returns.
+        named: The configuration file's name in error messages.
+
+    Raises:
+        IntentError: ``name`` is ``queries``; a file of the definition is
+            refused as :func:`tracked_text` states; the definition is refused
+            as :func:`read_intent` states of one Weft ships, with the key
+            ``contract`` allowed; :func:`check_contract` refuses the contract
+            version it states; a query is neither a string nor a table that
+            holds only ``shipped``; or :func:`unproduced` returns a term. The
+            error names the intent and the file.
+        weft.configuration.ConfigurationError: The ``intents`` value is not a
+            path, or the project's base is not configured.
+        weft.refs.RefError: ``root`` is not in a git working tree, or git
+            cannot identify the files.
+        OSError: A file cannot be read.
+    """
+    intents = checked_path(configuration.intents_directory, intents_setting(), named)
+    iri = project_shape_graph(configuration.project_base(), name)
+    top = top_level(root).resolve()
+    modes = index_modes(root)
+    directory = PurePosixPath(intents, name)
+    queries = PurePosixPath(intents, QUERY_DIRECTORY)
+
+    def query(value: object, setting: str) -> tuple[str, str]:
+        if isinstance(value, dict) and set(value) == {SHIPPED_QUERY_KEY}:
+            return read_query(value[SHIPPED_QUERY_KEY], setting, directory / DEFINITION_FILE)
+        if not isinstance(value, str) or not value or "/" in value:
+            raise IntentError(
+                f"{directory / DEFINITION_FILE}: {setting} must name a file of {queries}, or a "
+                f'query Weft ships as {{ {SHIPPED_QUERY_KEY} = "<file>" }}, not {value!r}'
+            )
+        path = str(queries / value)
+        text = tracked_text(top, modes, path)
+        check_query(text, f"{directory / DEFINITION_FILE}: {setting} names {path}")
+        return path, text
+
+    try:
+        if name == QUERY_DIRECTORY:
+            raise IntentError(
+                f"{directory} is the directory of the project's queries; an intent needs "
+                "another name"
+            )
+        definition = read_definition(
+            name,
+            DefinitionSource(
+                directory,
+                PROJECT_DEFINITION_KEYS,
+                iri,
+                f"{iri}/",
+                f"{(top / directory).as_uri()}/",
+                lambda file: tracked_text(top, modes, str(directory / file)),
+                query,
+            ),
+        )
+        missing = unproduced(definition)
+        if missing:
+            terms = "; ".join(f"{shape.n3()} requires {term.n3()}" for shape, term in missing)
+            raise IntentError(
+                f"{directory / SHAPES_FILE}: a term required at Violation severity is one no "
+                f"query of the intent constructs: {terms}"
+            )
+    except IntentError as error:
+        raise IntentError(f"the project's intent {name!r}: {error}") from error
+    own = [path for path in definition.query_files.values() if path.startswith(f"{queries}/")]
+    files = [str(directory / DEFINITION_FILE), str(directory / SHAPES_FILE), *own]
+    return definition._replace(working_tree=working_tree_definition(top, sorted(set(files))))
 
 
 def shipped_definitions() -> dict[str, IntentDefinition]:

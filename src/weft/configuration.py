@@ -62,8 +62,9 @@ and the source holons the model draws on (decision 0010)::
     tested-commit = "89abcdef0123456789abcdef0123456789abcdef"
 
 A project's file can also name the intents the model offers, each an intent
-Weft ships, and close an intent's input from a source holon the file names
-(decision 0010, Intents; Guidance, not enforcement)::
+Weft ships or one of the project's own, and close an intent's input from a
+source holon the file names (decision 0010, Intents; Guidance, not
+enforcement)::
 
     [intent.verification-task]
     closed = ["tests-v1"]
@@ -253,8 +254,7 @@ SCHEMA = (
                 f"path relative to {REPOSITORY_TOP}",
                 (
                     "The directory that holds the directories of the project's own intents "
-                    "(decision 0010), read from the working tree's file only; no command reads "
-                    "it yet (zwelz3/weft#227)."
+                    "(decision 0010), read from the working tree's file only."
                 ),
             ),
         ),
@@ -387,7 +387,7 @@ SCHEMA = (
     ),
     Table(
         INTENT_TABLE,
-        "An intent Weft ships that the model offers (decision 0010).",
+        "An intent the model offers, which Weft ships or the project defines (decision 0010).",
         (
             Key(
                 CLOSED_KEY,

@@ -3,6 +3,8 @@
 import re
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from holonic import SealedPortalError
@@ -45,7 +47,7 @@ from weft.intent import (
     unproduced,
 )
 from weft.projection import Projection
-from weft.runner import Denial, run_intent
+from weft.runner import Denial, findings, run_intent
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import (
     DROP_COUNT_CHANNELS,
@@ -684,7 +686,11 @@ CELL = f"holds {BLANK} .*{REFUSED}: a path list cell holds no"
             None,
             r"intent\.toml: unknown keys \['contract'\]",
         ),
-        (lambda text: text.replace('"requirement.rq"', '"absent.rq"'), None, "names no file"),
+        (
+            lambda text: text.replace('"requirement.rq"', '"absent.rq"'),
+            None,
+            r"intent\.toml: version names no file",
+        ),
         (lambda text: text.replace('"requirement.rq"', '"../x.rq"'), None, "names no file"),
         (
             lambda text: text.replace('"requirement.rq"', '"../queries/requirement.rq"'),
@@ -1022,6 +1028,23 @@ READS_OUTSIDE = [
 ]
 
 
+class Tokens:
+    """An iterable that is no registered ``Sequence``, as ``ParseResults`` is in pyparsing 2."""
+
+    def __init__(self, nodes):
+        self.nodes = nodes
+
+    def __iter__(self):
+        return iter(self.nodes)
+
+
+@pytest.mark.parametrize(("query", "forms"), READS_OUTSIDE)
+def test_the_refusal_does_not_depend_on_what_pyparsing_registers(monkeypatch, query, forms):
+    parse = intent.parseQuery
+    monkeypatch.setattr(intent, "parseQuery", lambda text: Tokens(parse(text)))
+    assert outside_reads(query) == forms
+
+
 @pytest.mark.parametrize(("query", "forms"), READS_OUTSIDE)
 def test_a_query_that_reads_a_graph_from_outside_its_input_is_refused(
     tmp_path, monkeypatch, query, forms
@@ -1300,7 +1323,7 @@ def derivable(shapes, kind, node, predicate, value):
 def refusal_of(shapes):
     """The error ``read_shapes`` raises for ``shapes``, or ``None`` when it reads them."""
     try:
-        read_shapes(shapes, TASK_GRAPH, FOCUS)
+        read_shapes(shapes, TASK_GRAPH, FOCUS, str(TASK_SHAPES))
     except IntentError as error:
         return str(error)
     return None
@@ -1428,3 +1451,27 @@ def test_a_fragment_holds_only_the_triples_its_paths_traverse_from_the_node():
 def test_an_intent_weft_does_not_ship_is_refused():
     with pytest.raises(IntentError, match="Weft ships no intent 'absent'"):
         read_intent("absent")
+
+
+def test_the_findings_of_a_run_have_one_order_whatever_order_the_results_come_in():
+    results = [
+        SimpleNamespace(severity=severity, focus_node=focus, shape_iri=None, message=message)
+        for severity, focus, message in (
+            ("Warning", "urn:b", "second"),
+            ("Violation", "urn:b", "first"),
+            ("Violation", "urn:a", "first"),
+            ("Info", "urn:a", "unreported"),
+        )
+    ]
+    definition: Any = SimpleNamespace(paths={})
+
+    def found(order):
+        report: Any = SimpleNamespace(shape_violations=order)
+        return findings(definition, report)
+
+    assert found(results) == found(results[::-1])
+    assert [(finding.severity, finding.focus) for finding in found(results)] == [
+        ("Violation", "urn:a"),
+        ("Violation", "urn:b"),
+        ("Warning", "urn:b"),
+    ]

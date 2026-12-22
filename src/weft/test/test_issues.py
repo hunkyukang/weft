@@ -833,7 +833,12 @@ def test_the_corpus_source_holons_load_and_a_report_shows_the_tracked_issues_sta
     versions = derive_versions(
         top, configuration, path, patterns, library, [profile.source()], [profile.CONFIGURATION]
     )
-    dataset = build_holons(configuration, versions, read_sources(top, configuration, versions))
+    dataset = build_holons(
+        configuration,
+        versions,
+        read_sources(top, configuration, versions),
+        left_out=["issue-status"],
+    )
     base = configuration.project_base()
     holon = URIRef(source_holon(base, "issues-main"))
     info = dataset.get_holon(str(holon))

@@ -42,12 +42,17 @@ from weft.configuration import (
     ConfigurationError,
     ModelSettings,
     RecordedRef,
-    intent_setting,
     is_absolute_iri,
     read_configuration,
 )
 from weft.holons import CGA, Version, build_holons, build_version_holon, version_holon
-from weft.intent import IntentDefinition, shipped_definitions
+from weft.intent import (
+    IntentDefinition,
+    Origin,
+    project_intents,
+    read_project_intent,
+    shipped_definitions,
+)
 from weft.metamodel import load_metamodel
 from weft.normative import DerivationError, derive, element_iris, standard_library_iri
 from weft.refs import resolve, root_prefix, source_text, top_level
@@ -339,6 +344,7 @@ class IntentSummary(TypedDict):
     """An intent the model offers."""
 
     name: str
+    origin: Origin
     label: str
     shape_graph: str
     focus_shape: str
@@ -381,6 +387,7 @@ class RunOutput(TypedDict):
     """The output of ``run_intent``."""
 
     intent: str
+    origin: Origin
     ref: str
     commit: str
     focus: str
@@ -1501,24 +1508,26 @@ def validate(project: Project, ref: str | None = None) -> ValidationOutput:
     return validation(project, ref).output
 
 
-def offered_definitions(configuration: Configuration) -> dict[str, IntentDefinition]:
-    """Return the intents ``configuration`` offers, by name, in the order it names them.
+def offered_definitions(project: Project, configuration: Configuration) -> list[IntentDefinition]:
+    """Return the intents ``configuration`` offers, in the order it names them.
 
     Raises:
-        ServiceError: An ``[intent.<name>]`` table names no intent Weft ships.
-        weft.intent.IntentError: A shipped intent's definition is malformed.
+        weft.configuration.ConfigurationError: The intents are refused as
+            ``weft.intent.project_intents`` states.
+        weft.intent.IntentError: A project's intent is refused as
+            ``weft.intent.read_project_intent`` states.
+        weft.refs.RefError: The project's root is not in a git working tree.
+        OSError: A definition cannot be read.
     """
-    definitions = shipped_definitions()
-    offered = {}
-    for configured in configuration.intents:
-        definition = definitions.get(configured.name)
-        if definition is None:
-            raise ServiceError(
-                f"{intent_setting(configured.name)} names no intent Weft ships; the intents "
-                f"are {sorted(definitions)}"
-            )
-        offered[configured.name] = definition
-    return offered
+    named = str(project.configuration_file)
+    own = project_intents(project.root, configuration, named)
+    shipped = shipped_definitions()
+    return [
+        read_project_intent(project.root, configuration, intent.name, named)
+        if intent.name in own
+        else shipped[intent.name]
+        for intent in configuration.intents
+    ]
 
 
 def intent_properties(definition: IntentDefinition) -> list[IntentProperty]:
@@ -1546,13 +1555,19 @@ def list_intents(project: Project) -> IntentsOutput:
 
     The intents are those the working tree's configuration names, each with
     the property shapes of the focus shape a run targets at its focus
-    element. ``refs`` gives the full name of each recorded ref, which
+    element. ``origin`` is ``shipped`` for an intent Weft ships and
+    ``project`` for one the project defines, whose definition is read from
+    the working tree. ``refs`` gives the full name of each recorded ref, which
     ``run_intent`` takes.
 
     Raises:
-        ServiceError: The configuration names an intent Weft does not ship.
-        weft.configuration.ConfigurationError: The configuration is invalid.
-        OSError: The configuration cannot be read.
+        weft.configuration.ConfigurationError: The configuration is invalid,
+            or the intents it names are refused as
+            ``weft.intent.project_intents`` states.
+        weft.intent.IntentError: A project's intent is refused as
+            ``weft.intent.read_project_intent`` states.
+        weft.refs.RefError: The project's root is not in a git working tree.
+        OSError: The configuration or a definition cannot be read.
     """
     configuration = project_configuration(project)
     return {
@@ -1560,12 +1575,13 @@ def list_intents(project: Project) -> IntentsOutput:
         "intents": [
             {
                 "name": definition.name,
+                "origin": definition.origin,
                 "label": definition.label,
                 "shape_graph": definition.iri,
                 "focus_shape": str(definition.focus),
                 "properties": intent_properties(definition),
             }
-            for definition in offered_definitions(configuration).values()
+            for definition in offered_definitions(project, configuration)
         ],
     }
 
@@ -1732,6 +1748,7 @@ def run_output(run: IntentRun, name: str, version: str) -> RunOutput:
     """
     return {
         "intent": run.intent,
+        "origin": run.origin,
         "ref": run.ref.full_name,
         "commit": run.commit,
         "focus": run.focus,
@@ -1776,13 +1793,18 @@ def run_intent(
     ``meta``, the request's ``_meta``, and ``handshake``, the client's
     ``initialize`` request's ``clientInfo``. ``passed`` is true when the run was not denied and
     its report has no Violation, and ``content`` is ``null`` otherwise.
-    ``content`` and ``provenance`` are Turtle.
+    ``content`` and ``provenance`` are Turtle. ``origin`` states whether Weft
+    ships the intent or the project defines it, as ``list_intents`` does. The
+    definition of a project's intent is read from the working tree, and no
+    other project intent's is.
 
     Raises:
         ServiceError: The client is refused as :func:`client_agent` states; the
-            configuration does not offer ``intent`` or names an intent Weft
-            does not ship; ``focus`` is not given; ``ref`` is not a recorded
-            ref; or ``focus`` is refused as :func:`focus_element` states.
+            configuration does not offer ``intent``; ``focus`` is not given;
+            ``ref`` is not a recorded ref; or ``focus`` is refused as
+            :func:`focus_element` states.
+        weft.intent.IntentError: ``intent`` is the project's and is refused as
+            ``weft.intent.read_project_intent`` states.
         weft.refs.RefError: A ref, a configuration, a source, or a source
             holon's file cannot be read.
         weft.configuration.ConfigurationError: A configuration is invalid, or
@@ -1795,10 +1817,15 @@ def run_intent(
     """
     client_name, client_version = client_agent(meta, handshake)
     configuration = project_configuration(project)
-    offered = offered_definitions(configuration)
-    definition = offered.get(intent)
-    if definition is None:
-        raise ServiceError(f"the model offers no intent {intent!r}; it offers {sorted(offered)}")
+    named = str(project.configuration_file)
+    own = project_intents(project.root, configuration, named)
+    offered = sorted(configured.name for configured in configuration.intents)
+    if intent not in offered:
+        raise ServiceError(f"the model offers no intent {intent!r}; it offers {offered}")
+    definitions = shipped_definitions()
+    if intent in own:
+        definitions[intent] = read_project_intent(project.root, configuration, intent, named)
+    definition = definitions[intent]
     if focus is None:
         raise ServiceError(
             f"the intent {intent!r} targets its focus shape {definition.focus} at a focus "
@@ -1817,7 +1844,13 @@ def run_intent(
     element = focus_element(version, focus)
     sources = read_sources(project.root, configuration, versions)
     run = runner.run_intent(
-        build_holons(configuration, versions, sources),
+        build_holons(
+            configuration,
+            versions,
+            sources,
+            definitions=definitions,
+            left_out=[name for name in own if name != intent],
+        ),
         configuration,
         definition,
         selected.full_name,

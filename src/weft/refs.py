@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -184,6 +184,32 @@ def index_modes(root: Path) -> dict[str, str]:
     return modes
 
 
+def check_tracked_file(top: Path, modes: Mapping[str, str], path: str) -> None:
+    """Refuse a tracked path that is not a regular file in the index and in the working tree.
+
+    Args:
+        top: The top level of the working tree, resolved.
+        modes: The index's modes, as :func:`index_modes` returns them.
+        path: A path ``modes`` holds.
+
+    Raises:
+        RefError: ``path`` is not a regular file in the index, is a
+            symbolic link or lies under one in the working tree, is missing
+            from the working tree, or is not a regular file there.
+    """
+    located = top / path
+    if modes[path] not in FILE_MODES:
+        raise RefError(
+            f"{path} in the working tree at {top} is not a regular file (index mode {modes[path]})"
+        )
+    if Path(os.path.realpath(located)) != located:
+        raise RefError(f"{path} in the working tree at {top} is a symbolic link or lies under one")
+    if not os.path.lexists(located):
+        raise RefError(f"{path} is tracked but missing from the working tree at {top}")
+    if not located.is_file():
+        raise RefError(f"{path} in the working tree at {top} is not a regular file")
+
+
 def root_prefix(root: Path) -> str:
     """Return the path of ``root`` from the top level of its git working tree.
 
@@ -307,11 +333,13 @@ def writes_only_the_index_file(hooks: Path) -> tuple[str, ...]:
     )
 
 
-def staged_entry(top: Path, commit: str | None, path: str) -> tuple[str, str]:
+def staged_entries(
+    top: Path, commit: str | None, paths: Sequence[str]
+) -> dict[str, tuple[str, str]]:
     """Return the mode and object id ``git add`` would give the working tree's file at
-    ``path`` in an index read from the tree of ``commit``.
+    each of ``paths`` in an index read from the tree of ``commit``.
 
-    The index is a temporary file outside the repository, the file is added
+    The index is a temporary file outside the repository, the files are added
     with ``git update-index --info-only``, and the repository's hooks do not
     run, so neither the repository's index nor its object store is written.
 
@@ -319,13 +347,13 @@ def staged_entry(top: Path, commit: str | None, path: str) -> tuple[str, str]:
         top: The top level of the git working tree.
         commit: The commit whose tree the index is read from, or ``None`` for
             an empty index.
-        path: The file's ``/``-separated path from ``top``.
+        paths: Each file's ``/``-separated path from ``top``, at least one.
 
     Returns:
-        ``(mode, object id)``.
+        ``(mode, object id)`` by path.
 
     Raises:
-        RefError: ``git`` cannot read the tree of ``commit`` or add the file.
+        RefError: ``git`` cannot read the tree of ``commit`` or add a file.
     """
     with tempfile.TemporaryDirectory() as directory:
         index = Path(directory) / "index"
@@ -342,7 +370,7 @@ def staged_entry(top: Path, commit: str | None, path: str) -> tuple[str, str]:
             "--replace",
             "--info-only",
             "--",
-            path,
+            *paths,
             index=index,
         )
         listing = git(
@@ -352,12 +380,26 @@ def staged_entry(top: Path, commit: str | None, path: str) -> tuple[str, str]:
             "ls-files",
             "--stage",
             "-z",
+            "--full-name",
             "--",
-            path,
+            *paths,
             index=index,
         )
-    mode, object_id, _ = listing.split(b"\t", 1)[0].decode("ascii").split(" ")
-    return mode, object_id
+    entries = {}
+    for entry in filter(None, listing.split(b"\0")):
+        header, path = entry.split(b"\t", 1)
+        mode, object_id, _ = header.decode("ascii").split(" ")
+        entries[path.decode("utf-8", "surrogateescape")] = (mode, object_id)
+    return entries
+
+
+def staged_entry(top: Path, commit: str | None, path: str) -> tuple[str, str]:
+    """Return the mode and object id :func:`staged_entries` gives the file at ``path``.
+
+    Raises:
+        RefError: As :func:`staged_entries` states.
+    """
+    return staged_entries(top, commit, [path])[path]
 
 
 def file_at(root: Path, commit: str, path: str) -> bytes | None:

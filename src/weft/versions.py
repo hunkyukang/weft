@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 import shlex
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -31,9 +31,9 @@ from weft.holons import Version, WorkingTreeConfiguration
 from weft.normative import derive, element_iris
 from weft.projection import project
 from weft.refs import (
-    FILE_MODES,
     NoSources,
     RefError,
+    check_tracked_file,
     commit_named,
     entry_at,
     file_at,
@@ -57,32 +57,6 @@ from weft.toolkit import Export, export_texts
 def caseless(path: str) -> str:
     """Return ``path`` with its letter case and its Unicode normalization folded."""
     return unicodedata.normalize("NFC", unicodedata.normalize("NFD", path).casefold())
-
-
-def check_tracked_file(top: Path, modes: Mapping[str, str], path: str) -> None:
-    """Refuse a tracked path that is not a regular file in the index and in the working tree.
-
-    Args:
-        top: The top level of the working tree, resolved.
-        modes: The index's modes, as ``weft.refs.index_modes`` returns them.
-        path: A path ``modes`` holds.
-
-    Raises:
-        weft.refs.RefError: ``path`` is not a regular file in the index, is a
-            symbolic link or lies under one in the working tree, is missing
-            from the working tree, or is not a regular file there.
-    """
-    located = top / path
-    if modes[path] not in FILE_MODES:
-        raise RefError(
-            f"{path} in the working tree at {top} is not a regular file (index mode {modes[path]})"
-        )
-    if Path(os.path.realpath(located)) != located:
-        raise RefError(f"{path} in the working tree at {top} is a symbolic link or lies under one")
-    if not os.path.lexists(located):
-        raise RefError(f"{path} is tracked but missing from the working tree at {top}")
-    if not located.is_file():
-        raise RefError(f"{path} in the working tree at {top} is not a regular file")
 
 
 def configuration_path(root: Path, configuration_file: str | Path) -> str:
@@ -112,7 +86,7 @@ def configuration_path(root: Path, configuration_file: str | Path) -> str:
             index holds; the index holds the path only in another letter
             case or Unicode normalization, and the message names the
             index's spelling; or the file is refused as
-            :func:`check_tracked_file` states; or the path names a directory
+            ``weft.refs.check_tracked_file`` states; or the path names a directory
             inside the working tree through a symbolic link. Each message
             names ``configuration_file``.
     """
@@ -311,7 +285,7 @@ def working_tree_sources(root: Path, patterns: Sequence[str]) -> list[tuple[str,
             pattern selects a tracked file, in which case the message gives
             the ``git add`` that tracks the untracked files the patterns
             select; or a selected file is refused as
-            :func:`check_tracked_file` states.
+            ``weft.refs.check_tracked_file`` states.
     """
     top = top_level(root).resolve()
     prefix = root_prefix(root)
