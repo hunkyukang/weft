@@ -1090,7 +1090,7 @@ def test_a_changed_row_paired_by_its_short_name_is_rendered_with_its_changes():
         "refs/tags/v1",
         "a" * 40,
         (),
-        (requirement_row(old, "old"),),
+        (requirement_row(old, "old, wet"),),
         (),
         (),
         short_names=((old, "R-1"),),
@@ -1099,13 +1099,30 @@ def test_a_changed_row_paired_by_its_short_name_is_rendered_with_its_changes():
         "refs/heads/main",
         "b" * 40,
         (),
-        (requirement_row(new, "new"),),
+        (requirement_row(new, "new, dry"),),
         (),
         (),
         short_names=((new, "R-1"),),
     )
     lines = render_comparison(compare(base, other)).splitlines()
-    assert "| changed | R-1 | Text: +new, -old |" in lines
+    assert "| changed | R-1 | Text: +new, dry<br>-old, wet |" in lines
+
+
+def test_a_column_that_loses_one_of_two_equal_values_is_named_without_a_value():
+    def satisfying(iri, *requirements):
+        return report.Component(
+            report.Labeled(iri, "CMP-1"),
+            tuple(report.Labeled(requirement, "R-1") for requirement in requirements),
+            (),
+        )
+
+    comparison = compared_components(
+        (satisfying("urn:x:c", "urn:x:r1", "urn:x:r2"),),
+        (),
+        (satisfying("urn:x:c", "urn:x:r1"),),
+        (),
+    )
+    assert "| changed | CMP-1 | Satisfies:  |" in render_comparison(comparison).splitlines()
 
 
 def test_only_the_unpaired_nodes_that_hold_a_short_name_are_counted():
@@ -1807,7 +1824,7 @@ def test_a_comparison_states_an_issues_key_and_its_state_on_each_side():
     comparison = compare(base, other)
     rendered = render_comparison(comparison)
     assert (
-        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
+        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed)<br>"
         "-issue:9 (trackedBy, open) |"
     ) in rendered.splitlines()
     assert "issue:10" not in rendered
@@ -1972,9 +1989,10 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
     comparison = compare(base, other)
     rendered = render_comparison(comparison, KEY_BASES).splitlines()
     assert (
-        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
+        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed)<br>"
         "-issue:9 (trackedBy, open)<br>"
-        f"Tests: +suite.case10 (validatedBy, inventoried, passed at [c2](<{NUMBERED}commit/c2>)), "
+        f"Tests: +suite.case10 (validatedBy, inventoried, passed at [c2](<{NUMBERED}commit/c2>))"
+        "<br>"
         "-test:suite.case10 (validatedBy, not inventoried, "
         f"failed at [c1](<{NUMBERED}commit/c1>)) |"
     ) in rendered

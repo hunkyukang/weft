@@ -1608,7 +1608,8 @@ def result_links(rows: Iterable[Row], commits: Mapping[str, str]) -> dict[str, M
 def described(
     changed: Changed, headings: Mapping[str, str], tests: Mapping[str, Markup] | None = None
 ) -> Markup:
-    """Return the changes of one requirement or component as one Markdown table cell.
+    """Return the changes of one requirement or component as one Markdown table cell, with
+    each value on a line of its own.
 
     A value of the ``tests`` column that ``tests`` has is written as it holds
     it, and every other value as text.
@@ -1618,7 +1619,8 @@ def described(
         written = (tests or {}) if change.column == "tests" else {}
         values = [markup("+{}", written.get(value, value)) for value in change.added]
         values += [markup("-{}", written.get(value, value)) for value in change.removed]
-        lines.append(markup("{}: {}", headings[change.column], joined(", ", values)))
+        first, *rest = values or [BLANK]
+        lines += [markup("{}: {}", headings[change.column], first), *rest]
     return cell(lines)
 
 
