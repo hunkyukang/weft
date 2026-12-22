@@ -39,6 +39,8 @@ $ weft report main
 
 The Tests column lists the test twice: as `tag`, because the inventory tags it with `REQ-1`, and as `validatedBy`, because the model's key resolves to it. `inventoried` states that the inventory holds the test the key names. The inventory names the test, so the report labels it by that name and does not link it. A `validatedBy` key that resolves to no test of the inventory is listed under `Test keys that resolve to no inventoried test`, a gap the analysis lists only for a ref paired with a test inventory.
 
+A `[source.<name>]` table paired with a ref is read from the `weft.toml` at that ref's commit, so it takes effect once it is committed on the ref. Until then `weft report` leaves the source out and gives no message. A table added later for a tag that already exists is not read for that tag. When the ref's commit holds no `weft.toml`, the working tree's file is read in its place.
+
 ## Test results
 
 A JUnit XML report is the result of one run of the tests at one commit:
@@ -76,7 +78,7 @@ Each test a requirement links to is shown with its latest result for each tested
 
 ## Issues
 
-`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. It writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues` and whose `kind` is `issue`, which it is when the table states none. The repository is the one the `issue` key-kind base names, which has the form `https://github.com/{owner}/{name}/issues/`. The issues of this guide's project are not on GitHub, so the command refuses:
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. It writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues` and whose `kind` is `issue`, which it is when the table states none. It leaves a table that sets `at` alone, because `at` fixes the commit the table's file is read at. The repository is the one the `issue` key-kind base names, which has the form `https://github.com/{owner}/{name}/issues/`. The issues of this guide's project are not on GitHub, so the command refuses:
 
 ```{literalinclude} example/5-tests/issues-source.toml
 :language: toml

@@ -18,6 +18,7 @@ Most clients read a JSON object of this form, under a key such as `mcpServers`:
 - `command` is the `weft` executable. A client that does not start in the environment Weft is installed in needs the executable's absolute path, such as `/path/to/venv/bin/weft`.
 - `--configuration` names the project's `weft.toml` by an absolute path, so the server does not depend on the directory the client starts it in. The project's root is that file's directory. A client that starts the server in the project's directory needs only `["mcp"]`.
 - The server finds the standard library as every command does. A client that passes environment variables to the server can set `WEFT_SYSML_LIBRARY`, and `--library` in `args` names the directory directly.
+- `SYSMLV2_CACHE_DIR`, set in the same way to a directory, lets sysml-toolkit keep its prepared copy of the standard library there. Without it the server keeps no copy, writes nothing outside the checkout, and prepares the library again in each call that reads the model. Measured on one small model of three packages ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)), `validate` then takes about 8 seconds where `weft validate` takes about 2, `check` about 3 where `weft check` takes under 1, and `describe_element` about 7. In one measurement on this guide's project, setting the variable shortened a `validate` call from about 6 seconds to about 1.
 
 The client's documentation states the file this object belongs in and the key it is nested under.
 
@@ -35,6 +36,10 @@ The client's documentation states the file this object belongs in and the key it
 | `run_intent` | Runs one intent on a recorded ref and a focus element, as `weft intent run` does |
 
 [Holons and intents](../holons-and-intents.md) explains what an intent is, what a run of one returns, and how to read its definition.
+
+`list_intents` and `run_intent` offer only the intents that `weft.toml` names, each in an `[intent.<name>]` table. The table can be empty, as `[intent.test-evidence]` is on [Defining an intent](project-intents.md). Without such a table, `list_intents` returns no intent and `run_intent` refuses every name.
+
+Weft ships one intent, `verification-task`, which the table `[intent.verification-task]` offers. It needs a dictionary source, a `[source.<name>]` table whose adapter is `dictionary` and whose `ref` is the ref of the run, because it requires a dictionary entry that the component satisfying the requirement defines. In a project without one, as in this guide's, every run returns no content and the Violation `The satisfying component defines no dictionary entry.` Such a project [defines an intent of its own](project-intents.md) that requires only the facts it holds.
 
 Each call reads the sources the index tracks from the working tree, so the agent sees an edit as soon as the file is saved. Only `apply_transformation` writes, and only to the sources it read. The server does not commit, stage, or push, and makes no network request.
 
