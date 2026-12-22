@@ -783,6 +783,9 @@ def problems_of(error: Exception) -> Sequence[str]:
     if isinstance(error, CommandError | ConfigurationError):
         return error.problems
     if isinstance(error, reported_failures()):
+        read_at = getattr(error, "read_at", None)
+        if read_at is not None:
+            return [f"{read_at}: {error}"]
         if len(getattr(error, "collisions", ())) > 1:
             return [f"{one_line(str(error))}; weft check lists each one in the working tree"]
         return [str(error)]

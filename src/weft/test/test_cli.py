@@ -1670,24 +1670,19 @@ def shared_short_names(configured, *names):
 
 
 SHARED_SHORT_NAME = (
-    "weft: requirement short names declared twice: pump.sysml:10:33: error: the requirement "
+    "requirement short names declared twice: pump.sysml:10:33: error: the requirement "
     "short name 'R-1' of A::r is declared by Pump::mass at pump.sysml:6:22 too, and both would "
     "be minted as requirement/R-1"
 )
 
 
-@pytest.mark.parametrize(
-    "arguments", [["validate"], ["validate", "main"], ["report", "main"], ["docs", "main"]]
-)
-def test_a_line_that_counts_short_name_collisions_names_the_command_that_lists_them(
-    configured, capsys, arguments
+def test_a_line_that_counts_the_working_trees_collisions_names_the_command_that_lists_them(
+    configured, capsys
 ):
-    if arguments[0] == "docs":
-        arguments = [*arguments, "--output", str(configured.parent / "site")]
     shared_short_names(configured, "A", "B")
-    assert main(arguments) == (2 if arguments[0] == "validate" else 1)
+    assert main(["validate"]) == 2
     assert errors(capsys) == [
-        f"{SHARED_SHORT_NAME} (and 1 more); weft check lists each one in the working tree"
+        f"weft: {SHARED_SHORT_NAME} (and 1 more); weft check lists each one in the working tree"
     ]
     assert main(["check"]) == 1
     listed = capsys.readouterr().out.splitlines()
@@ -1697,7 +1692,27 @@ def test_a_line_that_counts_short_name_collisions_names_the_command_that_lists_t
 def test_a_line_that_gives_the_only_short_name_collision_names_no_command(configured, capsys):
     shared_short_names(configured, "A")
     assert main(["validate"]) == 2
-    assert errors(capsys) == [SHARED_SHORT_NAME]
+    assert errors(capsys) == [f"weft: {SHARED_SHORT_NAME}"]
+
+
+@pytest.mark.parametrize(("names", "count"), [("A", ""), ("AB", " (and 1 more)")])
+@pytest.mark.parametrize("arguments", [["validate", "v1"], ["report", "main"], ["docs", "main"]])
+def test_the_line_on_a_recorded_refs_collisions_names_the_ref_and_its_commit(
+    configured, capsys, arguments, names, count
+):
+    if arguments[0] == "docs":
+        arguments = [*arguments, "--output", str(configured.parent / "site")]
+    shared_short_names(configured, *names)
+    git(configured, "tag", "v1")
+    tagged = git(configured, "rev-parse", "v1^{commit}")
+    (configured / "pump.sysml").write_text(MODEL, encoding="utf-8")
+    with (configured / "weft.toml").open("a", encoding="utf-8") as file:
+        file.write(f'\n[tag.v1]\ncommit = "{tagged}"\n')
+    commit(configured, "Give each requirement a short name of its own")
+    assert main(["check"]) == 0
+    capsys.readouterr()
+    assert main(arguments) == (2 if arguments[0] == "validate" else 1)
+    assert errors(capsys) == [f"weft: refs/tags/v1 at {tagged}: {SHARED_SHORT_NAME}{count}"]
 
 
 @pytest.fixture

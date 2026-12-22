@@ -88,6 +88,9 @@ class RequirementCollisionError(ToolkitError):
 
     collisions: tuple[Collision, ...]
     """Each such requirement after the first, in the order the message lists them."""
+    read_at: str | None = None
+    """The recorded ref the sources were read from and its commit, as ``{ref} at {commit}``,
+    or ``None`` when no recorded ref is known; the message does not hold it."""
 
     def __init__(self, collisions: Iterable[Collision]) -> None:
         self.collisions = tuple(collisions)

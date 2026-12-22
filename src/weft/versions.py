@@ -51,7 +51,7 @@ from weft.refs import (
     utf8,
 )
 from weft.settings import Selection, library_configurations, packaged_sources
-from weft.toolkit import Export, export_texts
+from weft.toolkit import Export, RequirementCollisionError, export_texts
 
 
 def caseless(path: str) -> str:
@@ -686,11 +686,14 @@ def derive_ref(
         weft.toolkit.ToolkitError: As :func:`derive_version` states.
         weft.normative.DerivationError: As :func:`derive_version` states.
     """
-    return projected(
-        ref,
-        commit,
-        derive_ref_at(root, commit, selection, library, configuration, configuration_file),
-    )
+    try:
+        derivation = derive_ref_at(
+            root, commit, selection, library, configuration, configuration_file
+        )
+    except RequirementCollisionError as error:
+        error.read_at = f"{ref.full_name} at {commit}"
+        raise
+    return projected(ref, commit, derivation)
 
 
 def derive_refs(

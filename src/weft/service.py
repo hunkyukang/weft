@@ -62,6 +62,7 @@ from weft.sources import read_sources
 from weft.toolkit import (
     PARSE,
     Collision,
+    RequirementCollisionError,
     ToolkitError,
     export_texts,
     requirement_collisions,
@@ -1427,6 +1428,9 @@ def validation(project: Project, ref: str | None = None) -> Validation:
             )
         except NoSources as error:
             raise NoSources(f"{found.full_name} holds no model: {error}") from error
+        except RequirementCollisionError as error:
+            error.read_at = f"{found.full_name} at {commit}"
+            raise
         holon = version_holon(base, found)
         label, normative, project_policy = found.full_name, derivation.normative, derivation.policy
         configured_at = derivation.configured_at
