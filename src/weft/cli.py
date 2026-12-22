@@ -465,10 +465,11 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
 
     Raises:
         CommandError: The command cannot start; the error holds each of: no
-            standard library directory is found, no configuration file is
-            found, the configuration is invalid, no source pattern is given
-            or configured, the configuration names no repository, and a ref
-            of ``refs`` is not recorded; or a ref of ``refs`` holds no model.
+            standard library directory is found, or the one found does not
+            hold the library, no configuration file is found, the
+            configuration is invalid, no source pattern is given or
+            configured, the configuration names no repository, and a ref of
+            ``refs`` is not recorded; or a ref of ``refs`` holds no model.
         weft.configuration.ConfigurationError: A configuration at a commit is
             invalid, or its sources are malformed; or an ``[intent.<name>]``
             table names no intent Weft ships and is refused, or the
@@ -657,9 +658,9 @@ def run_mcp(arguments: argparse.Namespace) -> str:
 
     Raises:
         CommandError: The MCP Python SDK is not installed; or the error holds
-            each of: no standard library directory is found, and no
-            configuration file is found; or the root is not in a git working
-            tree.
+            each of: no standard library directory is found, or the one
+            found does not hold the library, and no configuration file is
+            found; or the root is not in a git working tree.
     """
     if importlib.util.find_spec("mcp") is None:
         raise CommandError("weft mcp needs the MCP Python SDK; install the extra mdd-weft[mcp]")
@@ -695,9 +696,10 @@ def served_project(arguments: argparse.Namespace) -> Project:
 
     Raises:
         CommandError: The error holds each of: no standard library directory
-            is found, no configuration file is found, and, when the command
-            line leaves a model setting to the configuration, the
-            configuration is invalid or names no source pattern.
+            is found, or the one found does not hold the library, no
+            configuration file is found, and, when the command line leaves a
+            model setting to the configuration, the configuration is invalid
+            or names no source pattern.
     """
     from weft.service import Project
 
