@@ -97,6 +97,17 @@ def test_report_finds_the_configuration_from_a_directory_below_it(
     assert capsys.readouterr().out.startswith("# Traceability of refs/heads/main\n")
 
 
+@pytest.mark.parametrize(
+    "command",
+    [[], ["report"], ["docs"], ["mcp"], ["check"], ["validate"], ["init"], ["library"], ["sync"]],
+)
+def test_the_help_holds_no_restructuredtext_markup(capsys, command):
+    with pytest.raises(SystemExit) as exited:
+        main([*command, "--help"])
+    assert exited.value.code == 0
+    assert "`" not in capsys.readouterr().out
+
+
 def test_an_option_overrides_the_model_table(project, library, monkeypatch, capsys):
     monkeypatch.setenv(VARIABLE, str(library))
     assert main([*INIT, "--profile"]) == 0

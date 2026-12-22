@@ -219,7 +219,10 @@ def add_sync_command(commands: Any) -> None:
 
 def parser() -> argparse.ArgumentParser:
     """Return the parser of the ``weft`` command's arguments."""
-    command = argparse.ArgumentParser(prog="weft", description=__doc__.splitlines()[0])
+    command = argparse.ArgumentParser(
+        prog="weft",
+        description="Check, validate, report on, and document a SysML v2 model kept in git.",
+    )
     command.add_argument(
         "--traceback",
         action="store_true",
