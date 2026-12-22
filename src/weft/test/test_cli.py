@@ -1,6 +1,7 @@
 """The ``weft`` command on a project that states its own settings (decision 0021;
 docs/SPEC.md R10.2 to R10.6), and its ``check`` and ``validate`` (R10.1)."""
 
+import argparse
 import gc
 import io
 import json
@@ -58,6 +59,7 @@ def project(tmp_path, monkeypatch):
     (directory / "pump.sysml").write_text(MODEL, encoding="utf-8")
     monkeypatch.chdir(directory)
     monkeypatch.delenv(VARIABLE, raising=False)
+    monkeypatch.delenv(standard_library.DEEP_VARIABLE, raising=False)
     monkeypatch.setattr(standard_library, "data_directory", lambda: tmp_path / "user-data")
     return directory
 
@@ -389,6 +391,81 @@ def test_every_command_refuses_a_directory_that_does_not_hold_the_library(
     monkeypatch.setenv(VARIABLE, str(other))
     assert main(["library", "path"]) == 1
     assert errors(capsys) == refused
+
+
+def subparsers(command):
+    """Yield ``command`` and each parser below it, with its program name."""
+    yield command.prog, command
+    for action in command._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for below in action.choices.values():
+                yield from subparsers(below)
+
+
+def test_every_command_that_takes_a_library_takes_the_deep_search():
+    taking = {
+        name
+        for name, command in subparsers(cli.parser())
+        if "--library" in command._option_string_actions
+    }
+    assert taking >= {f"weft {name}" for name in ("report", "docs", "mcp", "check", "validate")}
+    assert taking == {
+        name
+        for name, command in subparsers(cli.parser())
+        if standard_library.DEEP_OPTION in command._option_string_actions
+    }
+
+
+@pytest.fixture
+def nested(tmp_path, library):
+    """A directory nine levels above a copy of the standard library's directory."""
+    top = tmp_path / "nested"
+    above = top.joinpath("a", "b", "c", "d", "e", "f", "g", "h")
+    above.mkdir(parents=True)
+    shutil.copytree(library, above / "i")
+    return top
+
+
+def test_the_deep_search_writes_one_line_to_standard_error_before_the_result(
+    configured, nested, monkeypatch, capsys
+):
+    monkeypatch.setenv(VARIABLE, str(nested))
+    announced = (
+        f"weft: the search of {nested} for the standard library is not limited in depth and "
+        "can take minutes in a large directory"
+    )
+    assert main(["check", "--json"]) == 2
+    (refused,) = errors(capsys)
+    assert "at most 8 levels below it; give --deep-library-search or set " in refused
+    assert main(["check", "--json", "--deep-library-search"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err.splitlines() == [announced]
+    assert json.loads(captured.out)["passed"] is True
+    assert json.loads(captured.out)["warnings"] == []
+    monkeypatch.setenv(standard_library.DEEP_VARIABLE, "1")
+    assert main(["library", "path"]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err.splitlines()) == (f"{nested}\n", [announced])
+
+
+def test_the_deep_search_of_weft_mcp_writes_nothing_to_standard_output(
+    configured, nested, monkeypatch, capsys
+):
+    pytest.importorskip("mcp")
+    from weft import service
+
+    served: list[service.Project] = []
+    monkeypatch.setattr(service, "serve", served.append)
+    monkeypatch.setenv(VARIABLE, str(nested))
+    monkeypatch.setenv(standard_library.DEEP_VARIABLE, "1")
+    assert main(["mcp"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"weft: the search of {nested} ")
+    assert [project.library for project in served] == [nested]
+    monkeypatch.setattr(sys, "stderr", None)
+    assert main(["mcp"]) == 0
+    assert capsys.readouterr().out == ""
 
 
 def test_library_path_prints_the_directory_a_command_would_use(

@@ -17,7 +17,7 @@ Most clients read a JSON object of this form, under a key such as `mcpServers`:
 
 - `command` is the `weft` executable. A client that does not start in the environment Weft is installed in needs the executable's absolute path, such as `/path/to/venv/bin/weft`.
 - `--configuration` names the project's `weft.toml` by an absolute path, so the server does not depend on the directory the client starts it in. The project's root is that file's directory. A client that starts the server in the project's directory needs only `["mcp"]`.
-- The server finds the standard library as every command does. A client that passes environment variables to the server can set `WEFT_SYSML_LIBRARY`, and `--library` in `args` names the directory directly.
+- The server finds the standard library as every command does. A client that passes environment variables to the server can set `WEFT_SYSML_LIBRARY`, and `--library` in `args` names the directory directly. The library is in that directory or at most eight levels below it, and [the installation page](../installation.md) states how to search deeper.
 
 The client's documentation states the file this object belongs in and the key it is nested under.
 

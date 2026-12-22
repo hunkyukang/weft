@@ -189,6 +189,15 @@ def add_project_options(command: argparse.ArgumentParser) -> None:
         ),
     )
     command.add_argument(
+        standard_library.DEEP_OPTION,
+        action="store_true",
+        help=(
+            "search the standard library directory for the library's files at every depth, "
+            f"in place of at most {standard_library.SEARCH_DEPTH} levels below it, which can "
+            f"take minutes (default: as ${standard_library.DEEP_VARIABLE}=1 states)"
+        ),
+    )
+    command.add_argument(
         "--profile",
         action=argparse.BooleanOptionalAction,
         help=(
@@ -435,6 +444,22 @@ class Derived(NamedTuple):
     """The version holons, the source holons, and the model holon."""
 
 
+def write_line(text: str) -> None:
+    """Write ``text`` to standard error as one of Weft's lines, unless it is closed."""
+    if sys.stderr is not None:
+        print(escaped(f"weft: {text}"), file=sys.stderr, flush=True)
+
+
+def library_directory(arguments: argparse.Namespace) -> Path:
+    """Return the standard library directory the options of :func:`add_project_options` and
+    the environment give.
+
+    Raises:
+        weft.standard_library.LibraryError: As ``weft.standard_library.resolve`` states.
+    """
+    return standard_library.resolve(arguments.library, arguments.deep_library_search, write_line)
+
+
 def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Derived:
     """Derive every recorded ref of the project a command runs on that holds a model, and
     build its holons.
@@ -489,7 +514,7 @@ def derived_project(arguments: argparse.Namespace, refs: Sequence[str]) -> Deriv
 
     checks = Preconditions()
     selected = selection(arguments)
-    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    library = checks.attempt(lambda: library_directory(arguments))
     located = checks.attempt(lambda: locate(arguments))
     own = None
     if located is not None:
@@ -668,7 +693,7 @@ def run_mcp(arguments: argparse.Namespace) -> str:
 
     checks = Preconditions()
     selected = selection(arguments)
-    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    library = checks.attempt(lambda: library_directory(arguments))
     located = checks.attempt(lambda: locate(arguments))
     if library is None or located is None:
         raise checks.error()
@@ -705,7 +730,7 @@ def served_project(arguments: argparse.Namespace) -> Project:
 
     checks = Preconditions()
     selected = selection(arguments)
-    library = checks.attempt(lambda: standard_library.resolve(arguments.library))
+    library = checks.attempt(lambda: library_directory(arguments))
     located = checks.attempt(lambda: locate(arguments))
     if located is not None and None in selected:
         file = located.configuration_file
@@ -1008,7 +1033,7 @@ def run_library(arguments: argparse.Namespace) -> str:
     """
     if arguments.action == "install":
         return str(standard_library.install())
-    return str(standard_library.resolve())
+    return str(standard_library.resolve(announce=write_line))
 
 
 def run_sync(arguments: argparse.Namespace) -> str:
