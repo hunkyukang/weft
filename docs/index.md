@@ -16,6 +16,7 @@ guide/first-model
 guide/reporting
 guide/tests-and-issues
 guide/agent
+holons-and-intents
 guide/publishing-model-documentation
 guide/troubleshooting
 ```
