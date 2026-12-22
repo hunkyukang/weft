@@ -1,0 +1,15 @@
+PREFIX oslc_rm: <http://open-services.net/ns/rm#>
+PREFIX proj: <https://example.org/weft/projection-vocab#>
+
+CONSTRUCT {
+  ?requirement a proj:Requirement ;
+      proj:text ?text ;
+      oslc_rm:trackedBy ?issue ;
+      oslc_rm:validatedBy ?test .
+}
+WHERE {
+  ?requirement a proj:Requirement .
+  OPTIONAL { ?requirement proj:text ?text }
+  OPTIONAL { ?requirement oslc_rm:trackedBy ?issue }
+  OPTIONAL { ?requirement oslc_rm:validatedBy ?test }
+}

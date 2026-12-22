@@ -2,13 +2,11 @@ PREFIX iss: <https://example.org/weft/issue-vocab#>
 
 CONSTRUCT {
   ?issue a iss:Issue ;
-      iss:label ?label ;
       iss:state ?state ;
       iss:title ?title .
 }
 WHERE {
   ?issue a iss:Issue ;
-      iss:label ?label ;
-      iss:state ?state ;
-      iss:title ?title .
+      iss:state ?state .
+  OPTIONAL { ?issue iss:title ?title }
 }

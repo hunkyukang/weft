@@ -467,8 +467,13 @@ def shipped_text(path: Path) -> str:
         raise IntentError(f"{path} is not UTF-8") from error
 
 
-def read_query(file: object, setting: str, directory: PurePath) -> tuple[str, str]:
+def read_query(file: object, setting: str, named: PurePath) -> tuple[str, str]:
     """Return the name and text of the CONSTRUCT query in the file :data:`QUERIES` holds.
+
+    Args:
+        file: The value that names the query.
+        setting: The value's key.
+        named: The definition file that holds the value, as error messages name it.
 
     Raises:
         IntentError: ``file`` is not the name of a file in :data:`QUERIES`,
@@ -476,10 +481,10 @@ def read_query(file: object, setting: str, directory: PurePath) -> tuple[str, st
             it holds.
     """
     if file not in [path.name for path in QUERIES.iterdir()]:
-        raise IntentError(f"{directory}: {setting} names no file of {QUERIES}: {file!r}")
+        raise IntentError(f"{named}: {setting} names no file of {QUERIES}: {file!r}")
     file = str(file)
     text = shipped_text(QUERIES / file)
-    check_query(text, f"{directory}: {setting} names {file}")
+    check_query(text, f"{named}: {setting} names {file}")
     return file, text
 
 
@@ -746,6 +751,9 @@ class DefinitionSource(NamedTuple):
     """The IRI of the intent's shape graph."""
     namespace: str
     """What the IRI of each shape begins with."""
+    location: str
+    """The ``file`` IRI of the directory, ending in ``/``, which a relative IRI of
+    ``shape.ttl`` is resolved against."""
     text: Callable[[str], str]
     """Return the text of a file of the directory, by its name."""
     query: Callable[[object, str], tuple[str, str]]
@@ -790,7 +798,9 @@ def read_definition(name: str, source: DefinitionSource) -> IntentDefinition:
         files[adapter], source_queries[adapter] = source.query(file, f"sources.{adapter}")
     text = source.text(SHAPES_FILE)
     try:
-        shapes = Graph().parse(data=text, format="turtle", publicID=shapes_path.as_posix())
+        shapes = Graph().parse(
+            data=text, format="turtle", publicID=f"{source.location}{SHAPES_FILE}"
+        )
     except Exception as error:
         raise IntentError(f"{shapes_path} is not Turtle: {error}") from error
     graph = URIRef(source.iri)
@@ -805,8 +815,8 @@ def read_definition(name: str, source: DefinitionSource) -> IntentDefinition:
     )
     if outside and not minted:
         raise IntentError(
-            f"{definition_path}: {SHAPES_FILE} holds {outside[0].n3()}; the intent's shape graph "
-            f"is {graph.n3()}, and the IRI of each of its shapes begins with {source.namespace}"
+            f"{shapes_path} holds {outside[0].n3()}; the intent's shape graph is {graph.n3()}, "
+            f"and the IRI of each of its shapes begins with {source.namespace}"
         )
     if (focus, RDF.type, SH.NodeShape) not in shapes:
         raise IntentError(
@@ -815,7 +825,7 @@ def read_definition(name: str, source: DefinitionSource) -> IntentDefinition:
     try:
         paths = read_shapes(shapes, graph, focus, source.namespace)
     except IntentError as error:
-        raise IntentError(f"{definition_path}: {SHAPES_FILE} {error}") from error
+        raise IntentError(f"{shapes_path} {error}") from error
     return IntentDefinition(
         name,
         definition["label"],
@@ -853,8 +863,9 @@ def read_intent(name: str, directory: Path | None = None) -> IntentDefinition:
             DEFINITION_KEYS,
             shape_graph(name),
             f"{shape_graph(name)}#",
+            f"{located.resolve().as_uri()}/",
             lambda file: shipped_text(located / file),
-            lambda value, setting: read_query(value, setting, located),
+            lambda value, setting: read_query(value, setting, located / DEFINITION_FILE),
         ),
     )
 
@@ -940,7 +951,7 @@ def read_project_intent(
 
     def query(value: object, setting: str) -> tuple[str, str]:
         if isinstance(value, dict) and set(value) == {SHIPPED_QUERY_KEY}:
-            return read_query(value[SHIPPED_QUERY_KEY], setting, directory)
+            return read_query(value[SHIPPED_QUERY_KEY], setting, directory / DEFINITION_FILE)
         if not isinstance(value, str) or not value or "/" in value:
             raise IntentError(
                 f"{directory / DEFINITION_FILE}: {setting} must name a file of {queries}, or a "
@@ -964,6 +975,7 @@ def read_project_intent(
                 PROJECT_DEFINITION_KEYS,
                 iri,
                 f"{iri}/",
+                f"{(top / directory).as_uri()}/",
                 lambda file: tracked_text(top, modes, str(directory / file)),
                 query,
             ),

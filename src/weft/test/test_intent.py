@@ -684,7 +684,11 @@ CELL = f"holds {BLANK} .*{REFUSED}: a path list cell holds no"
             None,
             r"intent\.toml: unknown keys \['contract'\]",
         ),
-        (lambda text: text.replace('"requirement.rq"', '"absent.rq"'), None, "names no file"),
+        (
+            lambda text: text.replace('"requirement.rq"', '"absent.rq"'),
+            None,
+            r"intent\.toml: version names no file",
+        ),
         (lambda text: text.replace('"requirement.rq"', '"../x.rq"'), None, "names no file"),
         (
             lambda text: text.replace('"requirement.rq"', '"../queries/requirement.rq"'),

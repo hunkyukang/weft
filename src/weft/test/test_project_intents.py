@@ -2,6 +2,7 @@
 service's tools, and the commands that read none (decision 0010, Project intents;
 docs/SPEC.md R7.9 to R7.11 and R7.13)."""
 
+import os
 import re
 import shutil
 
@@ -14,6 +15,7 @@ from weft.configuration import CONFIGURATION_FILE, ConfigurationError, read_conf
 from weft.holons import CGA, build_holons, capability, model_holon, source_holon, version_holon
 from weft.intent import (
     QUERIES,
+    SH,
     IntentError,
     contract_version,
     project_intents,
@@ -26,7 +28,7 @@ from weft.refs import RefError
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import git
 from weft.test._model import CORPUS
-from weft.vocabulary import CONTRACT_VERSION, ISSUE, MODEL, PROJECTION
+from weft.vocabulary import CONTRACT_VERSION, ISSUE, MODEL, OSLC_RM, PROJECTION, TEST
 
 BASE = "https://example.org/pump/"
 REVIEW = "review"
@@ -182,6 +184,24 @@ def test_an_intents_name_is_escaped_and_the_base_can_end_in_a_hash(pump):
     assert (definition.iri, str(definition.focus)) == (iri, f"{iri}/RequirementShape")
 
 
+@pytest.mark.parametrize(
+    "name", ["two words", 'a "quoted" name', "a<b>{c}|d^e`f", "Prüfung", "50%"]
+)
+def test_every_name_of_a_directory_gives_a_valid_iri_that_rdflib_accepts(pump, caplog, name):
+    iri = project_shape_graph(BASE, name)
+    assert re.fullmatch(rf"{re.escape(BASE)}intent/(?:[A-Za-z0-9_-]|%[0-9A-F]{{2}})+", iri)
+    files = {
+        f"own/intents/{name}/intent.toml": DEFINITION,
+        f"own/intents/{name}/shape.ttl": SHAPE.replace(f"{BASE}intent/{REVIEW}", iri),
+    }
+    try:
+        edited(pump, files)
+    except OSError as error:
+        pytest.skip(f"the file system refuses the name: {error}")
+    assert read(pump, name).iri == iri
+    assert caplog.records == []
+
+
 def test_a_string_names_the_projects_query_and_the_table_a_shipped_one_of_the_same_name(pump):
     own = QUERY.replace("CONSTRUCT {", "CONSTRUCT\n{")
     edited(
@@ -225,82 +245,120 @@ STATED = f'contract = "{CONTRACT_VERSION}"\n'
 FROM = replaced("\nWHERE", f"\nFROM <{OUTSIDE}>\nWHERE")
 FROM_NAMED = replaced("\nWHERE", f"\nFROM NAMED <{OUTSIDE}>\nWHERE")
 SERVICE = replaced("WHERE {", f"WHERE {{ SERVICE <{OUTSIDE}> {{ ?s ?p ?o }}")
+NAMED_QUERY = f"{TOML_FILE}: version names {QUERY_FILE}"
+UNPRODUCED = (
+    f"{SHAPE_FILE}: a term required at Violation severity is one no query of the intent constructs"
+)
 REFUSED = {
-    "an unknown key": (TOML_FILE, lambda text: 'kind = "x"\n' + text, "unknown keys ['kind']"),
-    "no TOML": (TOML_FILE, lambda text: text + "[", "intent.toml: "),
-    "no label": (TOML_FILE, replaced("Review of a requirement", ""), "label must be a non-empty"),
-    "no focus": (TOML_FILE, replaced("focus =", "# focus ="), "focus must be a non-empty string"),
-    "no focus shape": (TOML_FILE, replaced('"RequirementShape"', '"Absent"'), "not a node shape"),
-    "an unknown adapter": (TOML_FILE, replaced("dictionary =", "jira ="), "sources.jira is not"),
+    "an unknown key": (
+        TOML_FILE,
+        lambda text: 'kind = "x"\n' + text,
+        f"{TOML_FILE}: unknown keys ['kind']",
+    ),
+    "no TOML": (TOML_FILE, lambda text: text + "[", f"{TOML_FILE}: "),
+    "no label": (
+        TOML_FILE,
+        replaced("Review of a requirement", ""),
+        f"{TOML_FILE}: label must be a non-empty",
+    ),
+    "no focus": (
+        TOML_FILE,
+        replaced("focus =", "# focus ="),
+        f"{TOML_FILE}: focus must be a non-empty string",
+    ),
+    "no focus shape": (
+        TOML_FILE,
+        replaced('"RequirementShape"', '"Absent"'),
+        f"{TOML_FILE}: focus names {SHAPES.Absent}, which is not a node shape",
+    ),
+    "an unknown adapter": (
+        TOML_FILE,
+        replaced("dictionary =", "jira ="),
+        f"{TOML_FILE}: sources.jira is not",
+    ),
     "definition not UTF-8": (TOML_FILE, b"\xff", f"{TOML_FILE} is not UTF-8"),
     "shapes not UTF-8": (SHAPE_FILE, b"# \xff", f"{SHAPE_FILE} is not UTF-8"),
     "query not UTF-8": (QUERY_FILE, b"# \xff", f"{QUERY_FILE} is not UTF-8"),
     "shapes not Turtle": (SHAPE_FILE, "<a> <b>", f"{SHAPE_FILE} is not Turtle"),
-    "a comment in a query": (QUERY_FILE, lambda text: "# note\n" + text, f"{QUERY_FILE}, which"),
-    "no query": (QUERY_FILE, "CONSTRUCT {", f"{QUERY_FILE}, which rdflib does not read"),
+    "a comment in a query": (QUERY_FILE, lambda text: "# note\n" + text, f"{NAMED_QUERY}, which"),
+    "no query": (QUERY_FILE, "CONSTRUCT {", f"{NAMED_QUERY}, which rdflib does not read"),
     "a SELECT query": (
         QUERY_FILE,
         "SELECT ?s WHERE { ?s ?p ?o }",
-        f"{QUERY_FILE}, which is not a CONSTRUCT query",
+        f"{NAMED_QUERY}, which is not a CONSTRUCT query",
     ),
-    "a FROM clause": (QUERY_FILE, FROM, f"{QUERY_FILE}, which holds a FROM clause"),
+    "a FROM clause": (QUERY_FILE, FROM, f"{NAMED_QUERY}, which holds a FROM clause"),
     "a FROM NAMED clause": (
         QUERY_FILE,
         FROM_NAMED,
-        f"{QUERY_FILE}, which holds a FROM NAMED clause",
+        f"{NAMED_QUERY}, which holds a FROM NAMED clause",
     ),
-    "a SERVICE pattern": (QUERY_FILE, SERVICE, f"{QUERY_FILE}, which holds a SERVICE pattern"),
+    "a SERVICE pattern": (QUERY_FILE, SERVICE, f"{NAMED_QUERY}, which holds a SERVICE pattern"),
     "an unreached triple": (
         SHAPE_FILE,
         lambda text: text + ":Other a sh:NodeShape .\n",
-        f"shape.ttl holds {SHAPES.Other.n3()}",
+        f"{SHAPE_FILE} holds {SHAPES.Other.n3()}",
     ),
     "a target": (
         SHAPE_FILE,
         lambda text: text + ":RequirementShape sh:targetClass proj:Requirement .\n",
-        "which the intent shape grammar does not allow",
+        f"{SHAPE_FILE} holds {SHAPES.RequirementShape.n3()} {SH.targetClass.n3()} "
+        f"{PROJECTION.Requirement.n3()}, which the intent shape grammar does not allow",
     ),
     "a required predicate no query constructs": (
         SHAPE_FILE,
         required("sh:path proj:owner ; sh:minCount 1 ; sh:severity sh:Violation"),
-        f"{SHAPE_FILE}: a term required at Violation severity is one no query of the intent "
-        f"constructs: {OWNER}",
+        f"{UNPRODUCED}: {OWNER}",
     ),
-    "the same with no severity": (SHAPE_FILE, required("sh:path proj:owner"), OWNER),
+    "the same with no severity": (
+        SHAPE_FILE,
+        required("sh:path proj:owner"),
+        f"{UNPRODUCED}: {OWNER}",
+    ),
     "a value stated only of another predicate": (
         SHAPE_FILE,
         required("sh:path proj:text ; sh:hasValue proj:Component"),
-        COMPONENT,
+        f"{UNPRODUCED}: {COMPONENT}",
     ),
     "a shape graph of another base": (
         SHAPE_FILE,
         replaced(f"<{BASE}intent/{REVIEW}>", f"<{OUTSIDE}>"),
-        f"shape.ttl holds <{OUTSIDE}>",
+        f"{SHAPE_FILE} holds <{OUTSIDE}>",
     ),
     "shapes of another base": (
         SHAPE_FILE,
         replaced(f"@prefix : <{SHAPES}>", f"@prefix : <{OUTSIDE}/>"),
-        f"shape.ttl holds <{OUTSIDE}/RequirementShape>",
+        f"{SHAPE_FILE} holds <{OUTSIDE}/RequirementShape>",
     ),
     "a shape in Weft's namespace": (
         SHAPE_FILE,
         replaced(f"@prefix : <{SHAPES}>", f"@prefix : <https://example.org/weft/intent/{REVIEW}#>"),
-        f"shape.ttl holds <https://example.org/weft/intent/{REVIEW}#RequirementShape>",
+        f"{SHAPE_FILE} holds <https://example.org/weft/intent/{REVIEW}#RequirementShape>",
     ),
     "a property shape of another base": (
         SHAPE_FILE,
         replaced(":TextShape", f"<{OUTSIDE}>"),
-        f"<{OUTSIDE}>",
+        f"{SHAPE_FILE} holds {SHAPES.RequirementShape.n3()} {SH.property.n3()} <{OUTSIDE}>",
     ),
     "a hash in place of the slash": (
         SHAPE_FILE,
         replaced(f"@prefix : <{SHAPES}>", f"@prefix : <{BASE}intent/{REVIEW}#>"),
-        f"shape.ttl holds <{BASE}intent/{REVIEW}#RequirementShape>",
+        f"{SHAPE_FILE} holds <{BASE}intent/{REVIEW}#RequirementShape>",
+    ),
+    "a relative IRI": (
+        SHAPE_FILE,
+        lambda text: text + "<a> <b> <c> .\n",
+        f"{SHAPE_FILE} holds <{{directory}}/a> <{{directory}}/b> <{{directory}}/c>, which",
+    ),
+    "a version query that names no shipped file": (
+        TOML_FILE,
+        replaced('"review.rq"', '{ shipped = "absent.rq" }'),
+        f"{TOML_FILE}: version names no file of",
     ),
     "a query under a directory": (
         TOML_FILE,
         replaced('"review.rq"', '"../queries/review.rq"'),
-        "version must name a file of own/intents/queries",
+        f"{TOML_FILE}: version must name a file of own/intents/queries",
     ),
     "a shipped query as a string": (
         TOML_FILE,
@@ -310,39 +368,39 @@ REFUSED = {
     "a table with another key": (
         TOML_FILE,
         replaced('{ shipped = "dictionary.rq" }', '{ shipped = "dictionary.rq", at = "x" }'),
-        "sources.dictionary must name a file of own/intents/queries",
+        f"{TOML_FILE}: sources.dictionary must name a file of own/intents/queries",
     ),
     "an own query as a shipped one": (
         TOML_FILE,
         replaced("dictionary.rq", "review.rq"),
-        "sources.dictionary names no file of",
+        f"{TOML_FILE}: sources.dictionary names no file of",
     ),
     "a shipped query under a directory": (
         TOML_FILE,
         replaced("dictionary.rq", "../queries/dictionary.rq"),
-        "sources.dictionary names no file of",
+        f"{TOML_FILE}: sources.dictionary names no file of",
     ),
     "a shipped query that is a list": (
         TOML_FILE,
         replaced('shipped = "dictionary.rq"', "shipped = [1]"),
-        "sources.dictionary names no file of",
+        f"{TOML_FILE}: sources.dictionary names no file of",
     ),
-    "no contract": (TOML_FILE, replaced(STATED, ""), "intent.toml: the key 'contract' is not set"),
+    "no contract": (TOML_FILE, replaced(STATED, ""), f"{TOML_FILE}: the key 'contract' is not set"),
     "a contract that is no version": (
         TOML_FILE,
         replaced(STATED, 'contract = "0.15"\n'),
-        "intent.toml: contract: '0.15' is not three non-negative integers",
+        f"{TOML_FILE}: contract: '0.15' is not three non-negative integers",
     ),
     "a contract that is a number": (
         TOML_FILE,
         replaced(STATED, "contract = 0.15\n"),
-        "intent.toml: contract: 0.15 is not three non-negative integers",
+        f"{TOML_FILE}: contract: 0.15 is not three non-negative integers",
     ),
     **{
         f"contract {stated}": (
             TOML_FILE,
             replaced(STATED, f'contract = "{stated}"\nkey-of-another-version = 1\n'),
-            f"intent.toml: contract states version {stated} of the graph contract, and the "
+            f"{TOML_FILE}: contract states version {stated} of the graph contract, and the "
             f"installed version is {CONTRACT_VERSION}",
         )
         for stated in (
@@ -352,6 +410,8 @@ REFUSED = {
         )
     },
 }
+"""By case: the file changed, the change, and how the refusal begins after the intent's name, the
+file it names first. ``{directory}`` is the ``file`` IRI of the intent's directory."""
 
 
 @pytest.mark.parametrize("case", REFUSED)
@@ -360,8 +420,8 @@ def test_a_projects_intent_the_rules_refuse_is_refused_naming_the_intent_and_the
     edited(pump, {path: change})
     with pytest.raises(IntentError) as refused:
         read(pump)
-    assert str(refused.value).startswith(f"the project's intent '{REVIEW}': own/intents/")
-    assert message in str(refused.value)
+    beginning = message.replace("{directory}", (pump / TOML_FILE).parent.as_uri())
+    assert str(refused.value).startswith(f"the project's intent '{REVIEW}': {beginning}")
 
 
 @pytest.mark.parametrize(
@@ -397,14 +457,14 @@ def test_a_tracked_file_that_is_a_symbolic_link_or_is_deleted_is_refused(pump, p
 
 
 OUTSIDE_THE_REPOSITORY = {
-    "own/intents": SHAPE_FILE,
+    "own/intents": TOML_FILE,
     f"own/intents/{REVIEW}": TOML_FILE,
     "own/intents/queries": QUERY_FILE,
     TOML_FILE: TOML_FILE,
     SHAPE_FILE: SHAPE_FILE,
     QUERY_FILE: QUERY_FILE,
 }
-"""Each path of the project's intents, and a file whose reading a link in its place refuses."""
+"""Each path of the project's intents, and the file the refusal of a link in its place names."""
 
 
 @pytest.mark.parametrize("staged", [False, True])
@@ -423,8 +483,9 @@ def test_a_link_that_leads_outside_the_repository_is_refused(pump, tmp_path, pat
     with pytest.raises(IntentError) as refused:
         read(pump)
     message = str(refused.value)
-    assert message.startswith("the project's intent 'review': own/intents/")
-    linked_directory = staged and path != OUTSIDE_THE_REPOSITORY[path]
+    named = OUTSIDE_THE_REPOSITORY[path]
+    assert message.startswith(f"the project's intent 'review': {named}")
+    linked_directory = staged and path != named
     reason = (
         "git does not track it"
         if linked_directory
@@ -433,8 +494,6 @@ def test_a_link_that_leads_outside_the_repository_is_refused(pump, tmp_path, pat
         else "is a symbolic link or lies under one"
     )
     assert reason in message
-    if path != "own/intents":
-        assert OUTSIDE_THE_REPOSITORY[path] in message
 
 
 def test_an_intent_named_as_the_directory_of_queries_is_refused(pump):
@@ -461,6 +520,12 @@ def test_the_definition_states_the_commit_head_names_and_whether_a_file_differs_
         assert read(pump).working_tree == (head, True), path
         write(pump, {path: text})
         git(pump, "add", path)
+    assert read(pump).working_tree == (head, False)
+    git(pump, "config", "core.fileMode", "true")
+    for path in (TOML_FILE, SHAPE_FILE, QUERY_FILE) if os.name == "posix" else ():
+        (pump / path).chmod(0o755)
+        assert read(pump).working_tree == (head, True), path
+        (pump / path).chmod(0o644)
     assert read(pump).working_tree == (head, False)
     index = (pump / ".git" / "index").read_bytes()
     read(pump)
@@ -726,16 +791,29 @@ def test_every_holon_graph_holds_the_triples_it_held_without_the_projects_intent
         assert isomorphic(graph, left_out[name]), name
     offering = holon_graphs(pump, library, PROJECT_FILE, runs=True)
     assert set(before) <= set(offering)
+    model = model_holon(BASE)
+    template = URIRef(f"{model}/template/{REVIEW}/branch/main")
+    stated = {triple for triple in offering[f"{model}/boundary"] if triple[0] == template}
+    assert (template, RDF.type, CGA.PortalTemplate) in stated
+    described = {*stated, (URIRef(model), CGA.offersTemplate, template)}
+    # holonic's registry repeats the triples of each template, counts the repeated triples, and
+    # counts the templates.
+    registry = URIRef("urn:holarchy:registry")
+    inventory = before.pop(str(registry))
+    held, holds = set(inventory), set(offering[str(registry)])
+    (counted,) = inventory.subjects(CGA["class"], CGA.PortalTemplate)
+    counts = {(registry, CGA.tripleCount): len(described), (counted, CGA["count"]): 1}
+    assert {triple[:2] for triple in held - holds} == set(counts)
+    assert holds - held == described | {
+        (subject, predicate, Literal(value.toPython() + counts[(subject, predicate)]))
+        for subject, predicate, value in held - holds
+    }
     changed = set()
-    # holonic's registry counts the triples and the templates of the other graphs.
-    counted = before.pop("urn:holarchy:registry")
-    assert not isomorphic(counted, offering["urn:holarchy:registry"])
     for name, graph in before.items():
         ground = {triple for triple in graph if not any(isinstance(t, BNode) for t in triple)}
         assert ground <= set(offering[name]), name
         if not isomorphic(graph, offering[name]):
             changed.add(name)
-    model = model_holon(BASE)
     assert changed
     assert all(name.startswith(model) for name in changed)
 
@@ -763,7 +841,10 @@ def test_report_lists_no_directory_when_every_table_names_a_shipped_intent(pump,
 CORPUS_PATH = "models/profile-corpus"
 CORPUS_INTENT = "issue-status"
 SHAPED = Namespace(f"https://example.org/weft/profile-corpus/intent/{CORPUS_INTENT}/")
-SYS_002 = URIRef("https://example.org/weft/profile-corpus/requirement/SYS-002")
+CORPUS_BASE = "https://example.org/weft/profile-corpus/"
+ISSUES = "https://github.com/zwelz3/weft/issues/"
+TICKETS = f"{CORPUS_BASE}ticket/"
+CORPUS_SOURCES = ("issues-main", "test-inventory-main", "tickets-main")
 
 
 @pytest.fixture(scope="module")
@@ -787,12 +868,27 @@ def corpus(tmp_path_factory):
 
 
 @needs_checkout
-def test_the_corpus_intent_runs_on_a_requirement_that_holds_what_it_requires(corpus, library):
+@pytest.mark.parametrize(
+    ("focus", "issue", "state", "title", "tests"),
+    [
+        (
+            "SYS-001",
+            f"{ISSUES}21",
+            "closed",
+            "Write the Weft profile package and alignment file",
+            {"pump.test_mass.test_dry_mass", "pump.test_mass.test_wet_mass"},
+        ),
+        ("SYS-002", f"{TICKETS}PROJ-7", "open", "Weigh the motor on the bench", set()),
+    ],
+)
+def test_the_corpus_intent_runs_on_a_requirement_that_holds_what_it_requires(
+    corpus, library, focus, issue, state, title, tests
+):
     project = served(corpus, library)
     (entry,) = listed(project)["intents"]
     assert (entry["name"], entry["origin"]) == (CORPUS_INTENT, "project")
     assert entry["shape_graph"] == str(SHAPED).rstrip("/")
-    ran = run(project, CORPUS_INTENT, focus="SYS-002")
+    ran = run(project, CORPUS_INTENT, focus=focus)
     assert (ran["passed"], ran["origin"], ran["findings"], ran["denial"]) == (
         True,
         "project",
@@ -800,16 +896,17 @@ def test_the_corpus_intent_runs_on_a_requirement_that_holds_what_it_requires(cor
         None,
     )
     content = Graph().parse(data=ran["content"], format="turtle")
-    (issue,) = content.subjects(ISSUE.label, Literal("SYS-002"))
-    assert content.value(issue, ISSUE.key) is None
-    assert content.value(issue, ISSUE.state) == Literal("open")
-    assert content.value(issue, ISSUE.title) == Literal("Weigh the motor on the bench")
-    assert (SYS_002, RDF.type, PROJECTION.Requirement) in content
+    requirement = URIRef(f"{CORPUS_BASE}requirement/{focus}")
+    assert (requirement, RDF.type, PROJECTION.Requirement) in content
+    assert set(content.objects(requirement, OSLC_RM.trackedBy)) == {URIRef(issue)}
+    assert set(content.subject_objects(ISSUE.state)) == {(URIRef(issue), Literal(state))}
+    assert set(content.subject_objects(ISSUE.title)) == {(URIRef(issue), Literal(title))}
+    assert {str(name) for name in content.objects(None, TEST.name)} == tests
     head = git(corpus, "rev-parse", "HEAD")
     record = provenance_of(ran)
-    base = "https://example.org/weft/profile-corpus/"
-    for name in ("issues-main", "tickets-main"):
-        assert (URIRef(source_holon(base, name)), MODEL.sourceCommit, Literal(head)) in record
+    for name in CORPUS_SOURCES:
+        read = URIRef(source_holon(CORPUS_BASE, name))
+        assert (read, MODEL.sourceCommit, Literal(head)) in record
     assert set(record.predicate_objects(URIRef(entry["shape_graph"]))) == {
         (MODEL.definitionHeadNamesCommit, Literal(True)),
         (MODEL.definitionHead, Literal(head)),
@@ -818,12 +915,14 @@ def test_the_corpus_intent_runs_on_a_requirement_that_holds_what_it_requires(cor
 
 
 @needs_checkout
-def test_the_corpus_intent_names_the_path_a_requirement_lacks(corpus, library):
-    ran = run(served(corpus, library), CORPUS_INTENT, focus="SYS-001")
+def test_the_corpus_intent_names_the_paths_a_requirement_lacks(corpus, library):
+    ran = run(served(corpus, library), CORPUS_INTENT, focus="SYS-003")
     assert (ran["passed"], ran["content"]) == (False, None)
-    ((shape, path),) = [(finding["shape"], finding["path"]) for finding in ran["findings"]]
-    assert shape == str(SHAPED.LabeledIssueShape)
-    assert path == f"{PROJECTION.shortName.n3()}/^{ISSUE.label.n3()}"
+    tracked = OSLC_RM.trackedBy.n3()
+    assert {(finding["shape"], finding["path"]) for finding in ran["findings"]} == {
+        (str(SHAPED.IssueShape), tracked),
+        (str(SHAPED.IssueStateShape), f"{tracked}/{ISSUE.state.n3()}"),
+    }
 
 
 @needs_checkout
@@ -839,11 +938,16 @@ def test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial(corpus, 
         )(text),
         encoding="utf-8",
     )
-    ran = run(served(top / CORPUS_PATH, library), CORPUS_INTENT, focus="SYS-002")
-    base = "https://example.org/weft/profile-corpus/"
+    ran = run(served(top / CORPUS_PATH, library), CORPUS_INTENT, focus="SYS-001")
     assert ran["denial"] == {
-        "template": f"{base}holon/model/template/{CORPUS_INTENT}/source/issues-main",
-        "source": source_holon(base, "issues-main"),
+        "template": f"{CORPUS_BASE}holon/model/template/{CORPUS_INTENT}/source/issues-main",
+        "source": source_holon(CORPUS_BASE, "issues-main"),
+    }
+    head = git(top, "rev-parse", "HEAD")
+    assert set(provenance_of(ran).predicate_objects(URIRef(str(SHAPED).rstrip("/")))) == {
+        (MODEL.definitionHeadNamesCommit, Literal(True)),
+        (MODEL.definitionHead, Literal(head)),
+        (MODEL.definitionDiffersFromHead, Literal(False)),
     }
     assert (ran["passed"], ran["content"], ran["origin"]) == (False, None, "project")
 
@@ -869,7 +973,7 @@ def test_the_model_holon_of_a_run_offers_the_corpus_intent_and_that_of_a_report_
     )
     described = offering.backend.get_graph(f"{model_holon(base)}/interior")
     assert described.value(URIRef(offered), CGA.producesOutput) == URIRef(definition.iri)
-    read = [source_holon(base, name) for name in ("issues-main", "tickets-main")]
+    read = [source_holon(base, name) for name in CORPUS_SOURCES]
     assert {str(holon) for holon in described.objects(URIRef(offered), CGA.requiresInput)} == set(
         read
     )
@@ -890,7 +994,7 @@ def test_the_model_holon_of_a_run_offers_the_corpus_intent_and_that_of_a_report_
 CORPUS_RUNS = {
     (CORPUS_PATH, CORPUS_INTENT): (
         test_the_corpus_intent_runs_on_a_requirement_that_holds_what_it_requires,
-        test_the_corpus_intent_names_the_path_a_requirement_lacks,
+        test_the_corpus_intent_names_the_paths_a_requirement_lacks,
         test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial,
     ),
 }

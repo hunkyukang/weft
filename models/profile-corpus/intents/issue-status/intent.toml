@@ -1,7 +1,8 @@
 contract = "0.15.4"
-label = "Status of a requirement's issues"
+label = "Status of the issues that track a requirement"
 focus = "RequirementShape"
-version = { shipped = "requirement.rq" }
+version = "tracked-requirement.rq"
 
 [sources]
-issues = "labeled-issues.rq"
+issues = "issues.rq"
+test-inventory = { shipped = "test-inventory.rq" }

@@ -1,24 +1,27 @@
 @prefix : <https://example.org/weft/profile-corpus/intent/issue-status/> .
 @prefix iss: <https://example.org/weft/issue-vocab#> .
+@prefix oslc_rm: <http://open-services.net/ns/rm#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix proj: <https://example.org/weft/projection-vocab#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix tst: <https://example.org/weft/test-vocab#> .
 
 <https://example.org/weft/profile-corpus/intent/issue-status>
     a owl:Ontology ;
-    rdfs:label "Status of a requirement's issues" ;
-    rdfs:comment "What a reviewer of a requirement holds: the requirement and the title and state of each issue whose labels include the requirement's short name." .
+    rdfs:label "Status of the issues that track a requirement" ;
+    rdfs:comment "What a reviewer of a requirement holds: the requirement, the title and state of each issue the model's trackedBy names (decision 0013), and the name of each inventoried test the model's validatedBy names. A run has a Violation when the model names no issue for the requirement, and when no issue snapshot holds an issue it names." .
 
 :RequirementShape
     a sh:NodeShape ;
     sh:property
         :RequirementTypeShape ,
         :RequirementTextShape ,
-        :LabeledIssueShape ,
+        :IssueShape ,
         :IssueStateShape ,
-        :IssueTitleShape .
+        :IssueTitleShape ,
+        :TestNameShape .
 
 :RequirementTypeShape
     a sh:PropertyShape ;
@@ -33,16 +36,22 @@
     sh:severity sh:Warning ;
     sh:message "The requirement has no text." .
 
-:LabeledIssueShape
+:IssueShape
     a sh:PropertyShape ;
-    sh:path ( proj:shortName [ sh:inversePath iss:label ] ) ;
+    sh:path oslc_rm:trackedBy ;
     sh:minCount 1 ;
-    sh:message "No issue is labeled with the requirement's short name." .
+    sh:message "The model names no issue that tracks the requirement." .
 
 :IssueStateShape
     a sh:PropertyShape ;
-    sh:path ( proj:shortName [ sh:inversePath iss:label ] iss:state ) .
+    sh:path ( oslc_rm:trackedBy iss:state ) ;
+    sh:minCount 1 ;
+    sh:message "No issue snapshot holds an issue the model names for the requirement." .
 
 :IssueTitleShape
     a sh:PropertyShape ;
-    sh:path ( proj:shortName [ sh:inversePath iss:label ] iss:title ) .
+    sh:path ( oslc_rm:trackedBy iss:title ) .
+
+:TestNameShape
+    a sh:PropertyShape ;
+    sh:path ( oslc_rm:validatedBy tst:name ) .
