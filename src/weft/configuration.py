@@ -1428,8 +1428,15 @@ def read_configuration(*paths: Path) -> Configuration:
         The combined configuration.
 
     Raises:
-        ConfigurationError: As :func:`parse_configuration` states, each error
-            message naming the file's path.
+        ConfigurationError: A file is not valid UTF-8, or its contents are invalid
+            as :func:`parse_configuration` states. Each message names the file's path.
         OSError: A file cannot be read.
     """
-    return parse_configuration(*((str(path), path.read_text(encoding="utf-8")) for path in paths))
+    documents = []
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            raise ConfigurationError(f"{path}: not valid UTF-8") from error
+        documents.append((str(path), text))
+    return parse_configuration(*documents)

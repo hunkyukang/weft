@@ -110,6 +110,17 @@ def test_a_malformed_file_is_refused(tmp_path, text, message):
         read_configuration(write(tmp_path / "weft.toml", text))
 
 
+def test_non_utf8_configuration_names_the_unreadable_file(tmp_path):
+    project = write(tmp_path / "weft.toml", "")
+    library = tmp_path / "library.toml"
+    library.write_bytes(b"# \xff")
+
+    with pytest.raises(ConfigurationError) as caught:
+        read_configuration(project, library)
+
+    assert caught.value.problems == (f"{library}: not valid UTF-8",)
+
+
 def test_two_project_bases_are_refused(tmp_path):
     first = write(tmp_path / "a.toml", '[project]\nbase = "https://example.org/a/"\n')
     second = write(tmp_path / "b.toml", '[project]\nbase = "https://example.org/b/"\n')
