@@ -1436,6 +1436,12 @@ def test_a_finding_keeps_the_text_after_a_character_that_is_no_line_end():
     )
 
 
+@pytest.mark.parametrize("blank", ["\u00a0", "\x1c"])
+def test_a_first_line_that_holds_only_whitespace_does_not_hide_the_text(blank):
+    assert cli.one_line(f"{blank}\nreal") == "real"
+    assert cli.one_line(f" {blank}real\t\n{blank}\n") == f"{blank}real"
+
+
 def test_validate_writes_the_whole_message_of_a_shape_that_holds_a_line_separator(
     configured, capsys
 ):

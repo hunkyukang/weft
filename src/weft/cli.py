@@ -640,7 +640,7 @@ def one_line(message: str) -> str:
     line ends at each :data:`LINE_END`, and every other control character and
     separator is kept for :func:`escaped` to write.
     """
-    lines = [line.strip(" \t") for line in LINE_END.split(message) if line.strip(" \t")]
+    lines = [line.strip(" \t") for line in LINE_END.split(message) if line.strip()]
     if len(lines) <= 1:
         return lines[0] if lines else message
     shown = 2 if lines[0].endswith(":") else 1
