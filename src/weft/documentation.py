@@ -433,7 +433,8 @@ def index_page(
         markup("# Model documentation of {}", report.ref),
         BLANK,
         markup(
-            "{}{}Rows of the traceability matrix: {}. Component sections: {}. Gaps: {}.",
+            "{}{}Rows of the traceability matrix: {}. Component sections: {}. "
+            "Entries of the gap analysis: {}.",
             origin,
             configured,
             len(report.rows),
