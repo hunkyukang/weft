@@ -1163,6 +1163,17 @@ def test_the_fprime_holons_use_every_model_term_and_each_holon_kind(fprime_holon
     assert (None, RDF.type, CGA.PortalTemplate) in kinds
 
 
+FPRIME_BOUNDARY = Path(__file__).with_name("data") / "fprime-model-boundary-0.15.2.nt"
+
+
+@needs_checkout
+def test_the_fprime_models_boundary_holds_the_triples_contract_0_15_2_gave_it(fprime_holons):
+    configuration, _, dataset, _ = fprime_holons
+    assert configuration.intents_directory is None
+    boundary = dataset.backend.get_graph(f"{model_holon(configuration.project_base())}/boundary")
+    assert set(boundary) == set(Graph().parse(FPRIME_BOUNDARY, format="nt"))
+
+
 @needs_checkout
 def test_building_the_fprime_holons_takes_a_bounded_time(fprime_holons):
     _, _, dataset, built = fprime_holons

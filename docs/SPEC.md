@@ -561,7 +561,7 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R7.10 When Weft reads an intent, it MUST refuse a project intent whose definition the rules for an intent Weft ships refuse; it MUST refuse a project intent in which a property shape at Violation severity, which a property shape without `sh:severity` has, has a path predicate that is the predicate of no CONSTRUCT template triple of the intent's queries, or an `sh:hasValue` IRI that no such triple whose predicate is the path's last step holds at that step's far end; and it MUST refuse, in the queries of every intent, shipped intents included, a `FROM` clause, a `FROM NAMED` clause, and a `SERVICE` pattern. The error MUST name the file, and for the second refusal the shape and the term (decision 0010, Project intents; AGENTS.md rules 7 and 9).
   - priority: MUST
-  - implementation: not-started
+  - implementation: in-progress
   - constrains: IntentRunner
   - acceptance: Given a project intent whose `intent.toml` holds a key the definition format does not define, whose query holds a `#` outside the IRI of a `PREFIX` or `BASE` line, or whose shape graph holds a triple the walk from the focus shape does not reach, when the intent is read, then it is refused and the error names the file.
   - acceptance: Given a project intent with a property shape at Violation severity whose path predicate no query of the intent constructs, when the intent is read, then it is refused and the error names the shape and the predicate.
@@ -571,6 +571,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a project intent with a query that holds a `FROM NAMED` clause, when the intent is read, then it is refused and the error names the query file.
   - acceptance: Given a project intent with a query that holds a `SERVICE` pattern, when the intent is read, then it is refused and the error names the query file.
   - acceptance: Given the intents Weft ships, when they are read, then each is read, and a copy of a shipped query with a `FROM` clause added is refused.
+  - verifiedBy: src/weft/test/test_intent.py::test_every_shipped_query_and_intent_is_read_and_a_copy_with_a_from_clause_is_refused
 
 - R7.11 A project intent MUST remain an extension of Weft: `check` and `validate` MUST give the same result whether or not the configuration names project intents; `report` and `docs` MUST give that result whenever each `[intent.<name>]` table names an intent Weft ships or a directory under the `intents` directory, whatever the definitions hold, and MUST refuse a table that names neither; a run of a project intent MUST read no other project intent's definition; a run of an intent Weft ships MUST read no project intent, and `list_intents` and the result of `run_intent` MUST state for each intent whether Weft ships it or the project defines it (decision 0010, Project intents).
   - priority: MUST
@@ -594,13 +595,16 @@ This specification states what Weft builds, as requirements with acceptance crit
 
 - R7.13 A project intent MUST state, in the key `contract` of its `intent.toml`, the version of the graph contract it was written against, and while the installed contract's major version is 0, Weft MUST read the intent only when that version has the installed contract's major and minor version and a patch version not later than the installed one; the rule for a contract at 1.0 or later is set with the 1.0 criteria. Weft MUST otherwise refuse the intent when it reads it, with a message that names the file, the stated version, and the installed contract's version, and MUST refuse a `contract` key in an intent Weft ships (decision 0010, Project intents; decision 0020).
   - priority: MUST
-  - implementation: not-started
+  - implementation: in-progress
   - constrains: IntentRunner
   - acceptance: Given a project intent that states the installed contract's version, or an earlier patch version of the same major and minor version, when the intent is read, then it is read.
   - acceptance: Given a project intent that states an earlier minor version, a later minor version, or a later patch version of the installed contract's major and minor version, when the intent is read, then it is refused and the message names `intent.toml`, the stated version, and the installed contract's version.
   - acceptance: Given a project intent with no `contract` key, or with a value that is not three non-negative integers joined by `.`, when the intent is read, then it is refused and the message names the file and the key.
   - acceptance: Given an intent Weft ships, when the shipped intents are read, then no definition holds a `contract` key, and a copy of one with the key added is refused.
   - acceptance: Given the installed package, when the contract version test runs, then the version the package holds is the version `docs/graph-contract.md` states.
+  - verifiedBy: src/weft/test/test_intent.py::test_a_malformed_intent_definition_is_refused
+  - verifiedBy: src/weft/test/test_intent.py::test_every_shipped_query_and_intent_is_read_and_a_copy_with_a_from_clause_is_refused
+  - verifiedBy: src/weft/test/test_intent.py::test_the_package_holds_the_version_the_graph_contract_states
 
 ## R8 Reports
 

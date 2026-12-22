@@ -21,6 +21,7 @@ EVERY_KEY = f"""
 base = "https://example.org/reference/"
 repository = "https://example.org/reference.git"
 shapes = ["policy/*.ttl"]
+intents = "intents"
 
 [model]
 sources = ["*.sysml"]
