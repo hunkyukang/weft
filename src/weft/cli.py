@@ -261,6 +261,11 @@ def add_intent_command(commands: Any) -> None:
             "qualified name, or its IRI"
         ),
     )
+    running.add_argument(
+        "--json",
+        action="store_true",
+        help="write JSON, which the command writes without the option too",
+    )
     add_project_options(running)
 
 

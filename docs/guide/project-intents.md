@@ -76,7 +76,7 @@ $ weft intent run test-evidence main --focus REQ-1
 $ git commit -m "Add the test evidence intent"
 ```
 
-The command writes one JSON object with the fields of the `run_intent` tool of `weft mcp`. `content` holds the facts as Turtle: the requirement's text, the name of its test, and the outcome `passed`. `provenance` records what the run read: the commits of the ref and of each source, the agent, which is `weft/` followed by the package's version, and whether a file of the definition differs from the commit `HEAD` names. In this run the definition is staged and not committed, so it differs. The model is read at the commit `main` names, so the run does not see an edit of the model that is not committed.
+The command writes one JSON object with the fields of the `run_intent` tool of `weft mcp`, with the option `--json` and without it. `content` holds the facts as Turtle: the requirement's text, the name of its test, and the outcome `passed`. `provenance` records what the run read: the commits of the ref and of each source, the agent, which is `weft/` followed by the package's version, and whether a file of the definition differs from the commit `HEAD` names. In this run the definition is staged and not committed, so it differs. The model is read at the commit `main` names, so the run does not see an edit of the model that is not committed.
 
 The command takes the project options `weft report` takes. It derives every recorded ref, so a ref whose model does not derive stops every run.
 

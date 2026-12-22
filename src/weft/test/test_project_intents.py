@@ -1037,6 +1037,19 @@ def test_the_command_runs_with_the_project_options_it_is_given(
     assert json.loads(capsys.readouterr().out)["passed"]
 
 
+def test_the_command_writes_the_same_fields_with_the_json_option_and_without_it(
+    pump, library, capsys
+):
+    arguments = ("intent", "run", REVIEW, "main", "--focus", "P-1")
+    status, written, _ = commanded(capsys, pump, library, *arguments)
+    status_with_option, written_with_option, _ = commanded(
+        capsys, pump, library, *arguments, "--json"
+    )
+    without, with_option = json.loads(written), json.loads(written_with_option)
+    assert (status, status_with_option, without["intent"]) == (0, 0, REVIEW)
+    assert without_identifiers(with_option) == without_identifiers(without)
+
+
 def test_the_command_runs_with_a_library_below_the_search_limit_when_the_deep_search_is_asked(
     pump, library, tmp_path, capsys
 ):
