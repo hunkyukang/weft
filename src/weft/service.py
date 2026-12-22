@@ -1738,6 +1738,14 @@ def element_name(normative: Graph, element: Node) -> str | None:
     return None
 
 
+def element_names(normative: Graph, elements: Iterable[Node]) -> str:
+    """Return the names (:func:`element_name`) of ``elements`` in code point order, separated
+    by commas; an element without a name is left out.
+    """
+    names = {element_name(normative, element) for element in elements} - {None}
+    return ", ".join(sorted(map(str, names)))
+
+
 def element_kind(normative: Graph, element: Node) -> str | None:
     """Return what the element ``element`` of ``normative`` is.
 
@@ -1763,18 +1771,22 @@ def element_label(normative: Graph, iri: str) -> str:
         The element's name (:func:`element_name`). For an element without
         one, ``{kind} of {names}``: its :func:`element_kind`, and the names
         of the elements it annotates, or of its owner when it annotates none,
-        in code point order. ``iri`` when none of those elements has a name.
+        in code point order. `` (in {owner})`` follows when its owner has a
+        name and is not among the elements it annotates. ``iri`` when none
+        of the elements ``{names}`` gives has a name.
     """
     element = URIRef(iri)
     name = element_name(normative, element)
     if name is not None:
         return name
-    related = set(normative.objects(element, TOOLKIT_PROPERTY.annotatedElement)) or set(
-        normative.objects(element, TOOLKIT_PROPERTY.owner)
-    )
-    names = {element_name(normative, other) for other in related} - {None}
+    owners = set(normative.objects(element, TOOLKIT_PROPERTY.owner))
+    annotated = set(normative.objects(element, TOOLKIT_PROPERTY.annotatedElement))
     kind = element_kind(normative, element)
-    return f"{kind} of {', '.join(sorted(map(str, names)))}" if kind and names else iri
+    names = element_names(normative, annotated or owners)
+    if kind is None or not names:
+        return iri
+    holder = element_names(normative, owners - annotated) if annotated else ""
+    return f"{kind} of {names}" + (f" (in {holder})" if holder else "")
 
 
 def turtle(graph: Graph) -> str:

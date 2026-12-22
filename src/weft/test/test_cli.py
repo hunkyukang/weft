@@ -664,6 +664,9 @@ UNNAMED = """package Pumps {
 	part valve { @Component; }
 	part { @Component; }
 	part <'BOX'> box { metadata Component about pump, valve; }
+	part rack { metadata Component about pump; }
+	part { metadata Component about box; }
+	part <'TANK'> tank { metadata Component about tank, pump; }
 	requirement { doc /* The pump moves water. */ }
 }
 """
@@ -686,7 +689,10 @@ def test_validate_names_an_unnamed_element_by_the_one_it_annotates_or_its_owner(
     assert labels - by_iri == {
         "  Component metadata of CMP-1",
         "  Component metadata of Pumps::valve",
-        "  Component metadata of CMP-1, Pumps::valve",
+        "  Component metadata of CMP-1, Pumps::valve (in BOX)",
+        "  Component metadata of CMP-1 (in Pumps::rack)",
+        "  Component metadata of BOX",
+        "  Component metadata of CMP-1, TANK",
     }
     assert len(by_iri) == 1
     assert "  RequirementUsage of Pumps: A requirement has no declared short name." in lines
