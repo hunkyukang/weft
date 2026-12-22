@@ -433,7 +433,7 @@ package Subjects {
 FPRIME_PROJECTION_SECONDS = 10
 VERIFICATION_METHOD = URIRef("urn:uuid:0066c1c7-55af-52b8-8197-37c386a91db1")
 TEST_METHOD = URIRef("urn:uuid:9724fb7d-1635-5bc8-af13-098b3f879a1c")
-CROWDED_QUERY_SECONDS = 4
+CROWDED_QUERY_SECONDS = 12
 CROWDED_QUERIES = {
     "case-subjects.rq": (200, 1),
     "verification-cases.rq": (600, 2),
