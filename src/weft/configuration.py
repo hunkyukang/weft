@@ -1139,18 +1139,23 @@ def configured_intent(
     if not isinstance(closed, list) or not all(isinstance(item, str) for item in closed):
         problems.add(f"{path}: {setting} must be a list of source holon names")
         problems.check()
+    choices = (
+        f"the {SOURCE_TABLE} tables of this file are {sorted(sources)}"
+        if sources
+        else f"this file has no {SOURCE_TABLE} table"
+    )
     for item in closed:
         if sources is None or item in sources:
             continue
         if short_ref_name(item) in refs:
             problems.add(
                 f"{path}: {setting} names the recorded ref {item!r}; the input that reads "
-                "the selected ref's version holon cannot be closed"
+                f"the selected ref's version holon cannot be closed; {choices}"
             )
         else:
             problems.add(
                 f"{path}: {setting} names {item!r}, which no {SOURCE_TABLE} table of this "
-                "file names"
+                f"file names; {choices}"
             )
     problems.check()
     return ConfiguredIntent(name, tuple(sorted(set(closed))))

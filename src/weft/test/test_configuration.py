@@ -1,6 +1,7 @@
 """Reading a project's Weft configuration (decision 0009)."""
 
 import gc
+import re
 import shutil
 import subprocess
 import weakref
@@ -475,6 +476,10 @@ def test_a_project_names_the_intents_it_offers_and_closes_a_source_holons_input(
     assert read_configuration(write(tmp_path / "plain.toml", SOURCES)).intents == ()
 
 
+SOURCE_NAMES = ["dictionary-main", "issues-main", "results", "tests-v1", "tickets-main"]
+"""The names of the source tables of ``INTENTS``."""
+
+
 def closing(*names):
     return INTENTS.replace('["tests-v1"]', "[" + ", ".join(f'"{name}"' for name in names) + "]")
 
@@ -485,10 +490,24 @@ def closing(*names):
         (
             closing("main"),
             r'^.*weft\.toml: intent\."verification-task"\.closed names the recorded ref '
-            r"'main'; the input that reads the selected ref's version holon cannot be closed",
+            r"'main'; the input that reads the selected ref's version holon cannot be closed; "
+            rf"the source tables of this file are {re.escape(str(SOURCE_NAMES))}$",
         ),
         (closing("refs/heads/main"), r'intent\."verification-task"\.closed names the recorded'),
-        (closing("other"), r"names 'other', which no source table of this file names"),
+        (
+            closing("other"),
+            r"names 'other', which no source table of this file names; "
+            rf"the source tables of this file are {re.escape(str(SOURCE_NAMES))}$",
+        ),
+        (
+            PROJECT + '[intent.verification-task]\nclosed = ["other"]\n',
+            r"names 'other', which no source table of this file names; "
+            r"this file has no source table$",
+        ),
+        (
+            PROJECT + '[branch.main]\n\n[intent.verification-task]\nclosed = ["main"]\n',
+            r"cannot be closed; this file has no source table$",
+        ),
         (INTENTS.replace('closed = ["tests-v1"]', 'closed = "tests-v1"'), r"must be a list"),
         (INTENTS.replace("closed =", "open ="), r"has unknown keys \['open'\]"),
         (INTENTS + "[intent]\nx = 1\n", r'intent\."x" must be a table'),

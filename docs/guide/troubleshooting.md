@@ -92,6 +92,22 @@ $ echo $?
 
 `weft report` and `weft docs` build the model holon, which names the project's repository. `weft init` writes the key from `--repository`. A `weft.toml` written by hand needs `repository` in its `[project]` table. `weft check` and `weft validate` run without it.
 
+## A `closed` list names no source table
+
+```{literalinclude} example/troubleshooting/unknown-closed.toml
+:language: toml
+:caption: weft.toml (append)
+```
+
+```console
+$ weft check
+weft: <path>: intent."verification-task".closed names 'unit-tests', which no source table of this file names; the source tables of this file are ['results-1', 'tests-main']
+$ echo $?
+2
+```
+
+An intent's `closed` key lists names of `[source.<name>]` tables of the same file. A list that names no such table makes `weft.toml` invalid, so every command that reads the file stops, `weft check` and `weft validate` included. The message ends with the names the list can hold.
+
 ## `A Component metadata usage gives no bearer value.`
 
 ```{literalinclude} example/troubleshooting/bare-component.sysml
