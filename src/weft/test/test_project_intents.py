@@ -1037,6 +1037,26 @@ def test_the_command_runs_with_the_project_options_it_is_given(
     assert json.loads(capsys.readouterr().out)["passed"]
 
 
+def test_the_command_runs_with_a_library_below_the_search_limit_when_the_deep_search_is_asked(
+    pump, library, tmp_path, capsys
+):
+    nested = tmp_path / "nested"
+    above = nested.joinpath("a", "b", "c", "d", "e", "f", "g", "h")
+    above.mkdir(parents=True)
+    shutil.copytree(library, above / "i")
+    arguments = ("intent", "run", REVIEW, "main", "--focus", "P-1")
+    status, written, errors = commanded(capsys, pump, nested, *arguments)
+    assert (status, written) == (1, "")
+    assert "at most 8 levels below it; give --deep-library-search" in errors
+    status, written, errors = commanded(capsys, pump, nested, *arguments, "--deep-library-search")
+    assert (status, json.loads(written)["passed"]) == (0, True)
+    assert errors.splitlines() == [
+        f"weft: the search of {nested} for the standard library is not limited in depth and "
+        "can take minutes in a large directory"
+    ]
+    assert run(served(pump, nested), REVIEW)["passed"] is True
+
+
 def test_the_command_without_a_focus_ends_with_status_2(capsys):
     from weft.cli import main
 
