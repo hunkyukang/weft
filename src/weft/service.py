@@ -65,6 +65,7 @@ from weft.toolkit import (
     Collision,
     RequirementCollisionError,
     ToolkitError,
+    character_column,
     export_texts,
     requirement_collisions,
 )
@@ -555,9 +556,7 @@ def open_model(project: Project, tree: WorkingTree) -> Model:
 
 def point(source: Source, line: int, byte_column: int) -> Point:
     """Return the point at a 1-based line and a 1-based column counted in UTF-8 bytes."""
-    text = source.lines[line - 1] if 0 < line <= len(source.lines) else ""
-    preceding = text.encode("utf-8")[: max(byte_column - 1, 0)]
-    return {"line": line, "column": len(preceding.decode("utf-8", "replace")) + 1}
+    return {"line": line, "column": character_column(source.lines, line, byte_column)}
 
 
 def offset_point(source: Source, offset: int) -> Point:

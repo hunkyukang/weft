@@ -253,6 +253,25 @@ def test_the_parse_errors_are_reported_before_the_references_they_leave_unresolv
     ]
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "package N { /* éééé */ part x }",
+            "sources that do not parse:\nn.sysml:1:31: expected `;` or `{`, found `}`",
+        ),
+        (
+            "package N { /* éééé */ part x : Y; }",
+            "unresolved references:\nn.sysml:1:33: unresolved reference `Y`",
+        ),
+    ],
+)
+def test_the_column_of_a_finding_counts_characters(library, text, expected):
+    with pytest.raises(toolkit.ToolkitError) as raised:
+        toolkit.export_texts([("n.sysml", text)], library)
+    assert str(raised.value) == expected
+
+
 def test_a_project_source_with_a_packaged_sources_name_is_refused(tmp_path):
     path = tmp_path / "weft" / "library" / "WeftProfile.sysml"
     path.parent.mkdir(parents=True)
