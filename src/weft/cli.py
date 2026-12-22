@@ -207,7 +207,9 @@ def add_sync_command(commands: Any) -> None:
             "Read the state of every issue and pull request of the repository on github.com "
             'whose issues key-kind."issue".base names (https://github.com/{owner}/{name}/issues/) '
             "from GitHub's REST API, and write it to the path of each [source.<name>] table "
-            'whose adapter is "issues" and that sets no "at". Sends the token of '
+            'whose adapter is "issues", whose kind is "issue", as it is when the table states '
+            'no kind, and that sets no "at". A table of another kind is left as it is. Sends '
+            "the token of "
             "$GITHUB_TOKEN or $GH_TOKEN when one is set."
         ),
     )

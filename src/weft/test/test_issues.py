@@ -588,6 +588,15 @@ def test_weft_sync_issues_writes_the_snapshot_the_configuration_names(
     assert len(set(read.graph.subjects(RDF.type, ISSUE.Issue))) == 3
 
 
+def test_the_help_of_weft_sync_states_which_tables_it_leaves(capsys):
+    with pytest.raises(SystemExit) as exited:
+        main(["sync", "--help"])
+    assert exited.value.code == 0
+    described = " ".join(capsys.readouterr().out.split())
+    assert 'whose kind is "issue", as it is when the table states no kind,' in described
+    assert "A table of another kind is left as it is." in described
+
+
 def test_weft_sync_issues_finds_the_configuration_above_the_working_directory(
     tmp_path, monkeypatch, capsys
 ):
