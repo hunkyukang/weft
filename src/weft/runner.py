@@ -260,7 +260,10 @@ def boundary(definition: IntentDefinition, focus: str) -> Graph:
 
 
 def findings(definition: IntentDefinition, report: MembraneResult) -> list[Finding]:
-    """Return the Violation and Warning results of ``report``, each with its property's path."""
+    """Return the Violation and Warning results of ``report``, each with its property's path.
+
+    The findings are sorted, because the order of ``report``'s results differs between runs.
+    """
     found = []
     for result in report.shape_violations:
         if result.severity not in SEVERITIES:
@@ -276,7 +279,7 @@ def findings(definition: IntentDefinition, report: MembraneResult) -> list[Findi
                 result.shape_iri,
             )
         )
-    return found
+    return sorted(found, key=lambda finding: tuple(part or "" for part in finding))
 
 
 def definition_state(definition: IntentDefinition) -> Graph:

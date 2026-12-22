@@ -3,6 +3,8 @@
 import re
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from holonic import SealedPortalError
@@ -45,7 +47,7 @@ from weft.intent import (
     unproduced,
 )
 from weft.projection import Projection
-from weft.runner import Denial, run_intent
+from weft.runner import Denial, findings, run_intent
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import (
     DROP_COUNT_CHANNELS,
@@ -1449,3 +1451,27 @@ def test_a_fragment_holds_only_the_triples_its_paths_traverse_from_the_node():
 def test_an_intent_weft_does_not_ship_is_refused():
     with pytest.raises(IntentError, match="Weft ships no intent 'absent'"):
         read_intent("absent")
+
+
+def test_the_findings_of_a_run_have_one_order_whatever_order_the_results_come_in():
+    results = [
+        SimpleNamespace(severity=severity, focus_node=focus, shape_iri=None, message=message)
+        for severity, focus, message in (
+            ("Warning", "urn:b", "second"),
+            ("Violation", "urn:b", "first"),
+            ("Violation", "urn:a", "first"),
+            ("Info", "urn:a", "unreported"),
+        )
+    ]
+    definition: Any = SimpleNamespace(paths={})
+
+    def found(order):
+        report: Any = SimpleNamespace(shape_violations=order)
+        return findings(definition, report)
+
+    assert found(results) == found(results[::-1])
+    assert [(finding.severity, finding.focus) for finding in found(results)] == [
+        ("Violation", "urn:a"),
+        ("Violation", "urn:b"),
+        ("Warning", "urn:b"),
+    ]
