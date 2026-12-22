@@ -35,6 +35,8 @@ Git is the record. Every core feature works on a git checkout without a server, 
 
 The package does not ship the SysML v2 standard library. `weft library install` fetches it with git into a per-user directory, and a person runs it once for each pinned library commit (every run makes a request), and `weft sync issues` reads GitHub's REST API. These two are the commands that make network requests. Every other command runs without network access once the library is installed: `weft report`, `weft docs`, `weft check`, `weft validate`, `weft intent run`, `weft init`, `weft library path`, and every tool of `weft mcp`. A command that needs the library, when no directory is given and none is installed, exits with an error that names `--library`, `WEFT_SYSML_LIBRARY`, and `weft library install`, and does not fetch it. When `--library` or `WEFT_SYSML_LIBRARY` names a path that is not a directory, the error names that path.
 
+Each command that reads the library, except `weft mcp`, lets sysml-toolkit keep a prepared copy of it in a per-user cache directory, `~/.cache/sysmlv2` on Linux unless `XDG_CACHE_HOME` is set. The environment variable `SYSMLV2_CACHE_DIR` names another directory. `weft mcp` keeps the copy only when that variable is set ([MCP service](#mcp-service)).
+
 ## Starting a project
 
 A project states its settings once, in `weft.toml`, and `weft` run inside the project needs no option (decision [0021](docs/decisions/0021-project-settings.md)). In a git repository that holds the model's SysML files:
@@ -46,7 +48,7 @@ git add weft.toml "*.sysml" && git commit -m "Configure Weft"
 weft report main
 ```
 
-`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use.
+`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory. `weft library path`, which takes no option, prints the directory a command run without `--library` reads, and fails when there is none.
 
 `weft init` writes `weft.toml` with the base and the repository it is given, a `[model]` table, and the current branch as the recorded ref marked current. It invents no base and does not write over an existing file. The `[model]` table's `sources` key lists the patterns that select the model's sources, relative to the project's root and `*.sysml` unless `--sources` is given, and its `profile` key states whether the model imports `WeftProfile`.
 
@@ -99,7 +101,7 @@ identifier = "pytest-node-id"
 
 A `[source.<name>]` table with the adapter `test-results` names a JUnit XML report and the commit its run tested. `weft report` then shows, beside each test a requirement links to, whether the paired inventory holds it and its latest result with that commit, and lists the test keys that resolve to no inventoried test.
 
-`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues` and whose key kind is `issue`, and the snapshot is committed with the model. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
+`weft sync issues` reads the state of every issue and pull request of one repository on github.com from GitHub's REST API. The repository is the one whose issues the `issue` key-kind base names (`https://github.com/{owner}/{name}/issues/`), so an issue's state is recorded only under the IRI the model's `issue:` keys resolve to. The command writes a snapshot to the path of each `[source.<name>]` table whose adapter is `issues` and whose key kind is `issue`, and the snapshot is committed with the model. It leaves a table that sets `at` alone, because `at` fixes the commit the table's file is read at. It makes network requests (see Requirements) and requests only URLs under `https://api.github.com/`, and it sends the token of `GITHUB_TOKEN` or `GH_TOKEN` when one is set:
 
 ```sh
 weft sync issues
@@ -133,6 +135,8 @@ An intent states the facts one task needs about one element, as a SHACL shape an
 ```sh
 weft intent run verification-task main --focus SYS-001
 ```
+
+`verification-task`, the intent Weft ships, needs a source of the adapter `dictionary` paired with the ref. In a project without one, every run fails with the Violation `The satisfying component defines no dictionary entry.` Such a project defines an intent of its own.
 
 The command takes the project options `weft report` takes, and writes one JSON object with the fields of the MCP service's `run_intent`, without starting the service. It exits with 0 when the run passes, and with 1 when a result is at Violation or the configuration closes an input the run reads. When the run cannot start, for example because the ref is not recorded, the command exits with 1, writes the error to standard error, and writes nothing to standard output. The agent of the run's provenance is `weft/` and the package's version. `weft.runner.run_in_checkout` makes the same run from Python.
 

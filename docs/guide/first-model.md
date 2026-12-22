@@ -57,7 +57,7 @@ Untargeted nodes (Info): <count> typed nodes are the target of no shape
 :caption: requirements.sysml
 ```
 
-The `doc` comment is the requirement's text. The short name `REQ-1` identifies the requirement: its IRI is `https://example.org/thermostat/requirement/REQ-1`, and a test or an issue refers to it by that name.
+The `doc` comment is the requirement's text. The short name `REQ-1` identifies the requirement: its IRI is `https://example.org/thermostat/requirement/REQ-1`, and a test or an issue refers to it by that name. The IRI of an element that is not a requirement or a concern, such as a component or a verification case, comes from sysml-toolkit's identifier of the element, and so does the IRI of a requirement with no short name. That identifier changes when the element's source file is renamed or moved to another directory.
 
 ```console
 $ weft check

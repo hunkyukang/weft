@@ -1,6 +1,6 @@
 # Installation
 
-Weft runs on Python 3.11 or later and needs three things: the distribution `mdd-weft`, which provides the Python package `weft` and the command `weft`, the sysml-toolkit bindings (the Python package `sysmlv2`), and a directory holding the SysML v2 standard library.
+Weft runs on Python 3.11 or later with git on the path, whichever way it is installed, and needs three things: the distribution `mdd-weft`, which provides the Python package `weft` and the command `weft`, the sysml-toolkit bindings (the Python package `sysmlv2`), and a directory holding the SysML v2 standard library.
 
 Neither distribution is installed from PyPI. Weft is not uploaded there. The names `weft` and `sysmlv2` on PyPI belong to unrelated projects, so `pip install weft` and `pip install sysmlv2` install something else (decision [0002](decisions/0002-sysml-toolkit-for-parsing-and-checking.md) records the second). Both come from a release's assets or from a checkout of [zwelz3/weft](https://github.com/zwelz3/weft).
 
@@ -37,18 +37,22 @@ Then install the bindings wheel first, and Weft's wheel with the `mcp` extra, in
 ```sh
 python -m venv .venv
 . .venv/bin/activate
-pip install sysmlv2-*.whl
-pip install "mdd_weft-<version>-py3-none-any.whl[mcp]"
+python -m pip install sysmlv2-*.whl
+python -m pip install "mdd_weft-<version>-py3-none-any.whl[mcp]"
 ```
+
+An environment `uv venv` makes has no pip. In it, `pip install` runs another interpreter's pip, when one is on the path, and does not install into the environment, and `python -m pip` fails with `No module named pip`. `uv pip install` takes the same arguments and installs into the active environment.
 
 On Windows, activate the environment with `.venv\Scripts\activate` and give each wheel's full file name. The `mcp` extra installs the MCP Python SDK that `weft mcp` needs; `weft report` works without it.
 
 To check the installation, run:
 
 ```sh
-python -c "import sysmlv2, weft; print(sysmlv2.__version__, weft.__version__)"
+python -c "import sysmlv2, weft; from importlib.metadata import version; print(version('sysmlv2'), version('mdd-weft'))"
 weft --help
 ```
+
+The version of `sysmlv2` holds the local version label, which states the patch series the bindings carry. `sysmlv2.__version__` leaves the label out.
 
 A platform without a wheel in the table (Linux on ARM, macOS on Intel, or Linux with a glibc older than 2.28) installs from a checkout.
 
@@ -86,9 +90,9 @@ Without further options, the wheel is tagged for the oldest manylinux policy tha
 
 ## The standard library
 
-`weft report` and `weft mcp` find the SysML v2 standard library through the option `--library` or, without it, the environment variable `WEFT_SYSML_LIBRARY`. Either names the `sysml.library` directory of [SysML-v2-Release](https://github.com/Systems-Modeling/SysML-v2-Release) at the commit [VERSIONS.md](VERSIONS.md) records. In a checkout, `python scripts/build_toolkit.py --library DIR` checks out only that directory at the pinned commit and prints its path, `DIR/sysml.library`.
+Every command that reads the SysML v2 standard library finds it in the option `--library`, then in the environment variable `WEFT_SYSML_LIBRARY`, then in the per-user directory `weft library install` fills. The option and the variable each name the `sysml.library` directory of [SysML-v2-Release](https://github.com/Systems-Modeling/SysML-v2-Release) at the commit [VERSIONS.md](VERSIONS.md) records. In a checkout, `python scripts/build_toolkit.py --library DIR` checks out only that directory at the pinned commit and prints its path, `DIR/sysml.library`.
 
-An installation from a release has no such script. `weft library install` checks out the directory at the commit the package pins into a per-user directory, over the network, and every command then finds it without `--library` or `WEFT_SYSML_LIBRARY`. The git commands the script runs give the same directory for `--library` or `WEFT_SYSML_LIBRARY` to name, `sysml-v2-release/sysml.library`, with the SysML-v2-Release commit of the `sysml-toolkit` row of [VERSIONS.md](VERSIONS.md) in place of `<commit>`:
+`weft library install` checks out the directory at the commit the package pins into the per-user directory, over the network. An installation from a release does not hold `scripts/build_toolkit.py`. These git commands make the same checkout in a directory of the reader's choice, whose `sysml-v2-release/sysml.library` is then the directory for `--library` or `WEFT_SYSML_LIBRARY` to name, with the SysML-v2-Release commit of the `sysml-toolkit` row of [VERSIONS.md](VERSIONS.md) in place of `<commit>`:
 
 ```sh
 git init sysml-v2-release

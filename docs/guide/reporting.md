@@ -81,7 +81,46 @@ $ weft report main
 
 The sensor `CMP-1` is listed because no requirement of this model is satisfied by it. The gap analysis reports the gap and does not fail a command.
 
-`weft report main --compare REF` adds what differs between two recorded refs, such as a tag that records a baseline and the current branch.
+## Comparing two refs
+
+`weft report main --compare REF` adds what differs between two recorded refs, such as a tag that records a baseline and the current branch. Both are recorded in `weft.toml`: a tag in a `[tag.<name>]` table whose `commit` is the full hash of the commit the tag names, and a branch in a `[branch.<name>]` table, which can be empty. This section records one of each and removes them at its end:
+
+```console
+$ git tag baseline
+$ git rev-parse baseline
+<baseline-commit>
+$ git branch next
+```
+
+```{literalinclude} example/compare/refs.toml
+:language: toml
+:caption: weft.toml (append)
+```
+
+`<baseline-commit>` stands for the hash `git rev-parse` prints. The recorded refs are read from the working tree's `weft.toml`, so the tables take effect before they are committed. A command that derives the recorded refs stops when a tag names another commit than its table does.
+
+```console
+$ weft report next --compare baseline
+...
+# Comparison of refs/tags/baseline with refs/heads/next
+...
+The comparison covers requirements, components, and gaps. It does not cover other architecture elements, such as ports, interfaces, and connections.
+...
+$ git checkout -- weft.toml
+$ git tag -d baseline
+$ git branch -D next
+```
+
+The comparison lists what `next` adds to `baseline`, what it removes, and what it changes. The two refs name one commit here, so it lists nothing. An element of one ref is paired with the element of the other ref that has its IRI. An element left unpaired is then paired with the unpaired element that holds its short name, when exactly one unpaired element of each ref holds it. A component whose source file is renamed is therefore not listed as new and removed, although its IRI changes. A requirement whose short name changes is listed as both.
+
+When exactly one of the two refs is paired with an issue snapshot, the comparison leaves out the issue states and the gaps computed from them. When exactly one is paired with a test inventory, it leaves out the inventory's states and tags and the gaps computed from them. A sentence of the report names what is left out ([Tests, results, and issues](tests-and-issues.md) describes both sources).
+
+With `--json`, the object under `comparison` holds two keys that state these limits:
+
+| Key | Content |
+|---|---|
+| `scope` | The sentence that states what the comparison covers |
+| `incomparable` | A list with one object for each kind of evidence left out: `column` (`issues` or `tests`), `ref` (the full name of the ref with no such source), and `gaps` (the gap kinds not compared). The list is empty when nothing is left out |
 
 ## Model documentation
 
