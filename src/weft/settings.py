@@ -29,7 +29,7 @@ from weft.configuration import (
     model_setting,
     parse_configuration,
 )
-from weft.refs import RefError, top_level
+from weft.refs import RefError, in_no_repository, top_level
 
 
 class Selection(NamedTuple):
@@ -117,22 +117,20 @@ def discover(start: Path) -> Path:
 
     Raises:
         weft.configuration.ConfigurationError: No such file exists; the message
-            names ``weft init`` and ``--configuration``, and ``git init`` when git
-            reports that ``start`` is in no repository.
+            names ``weft init`` and ``--configuration``, and ``git init`` when
+            ``weft.refs.in_no_repository`` holds of ``start``.
     """
     start = start.resolve()
-    in_repository = True
     try:
         top = top_level(start).resolve()
-    except RefError as error:
+    except RefError:
         top = start
-        in_repository = "not a git repository" not in str(error)
     for directory in (start, *start.parents):
         if (directory / CONFIGURATION_FILE).is_file():
             return directory / CONFIGURATION_FILE
         if directory == top:
             break
-    if not in_repository:
+    if in_no_repository(start):
         raise ConfigurationError(
             f"no {CONFIGURATION_FILE} in {start}, which is not in a git working tree; run git "
             "init and then weft init to write one, or give --configuration"

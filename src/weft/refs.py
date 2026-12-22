@@ -27,11 +27,24 @@ class RefError(ValueError):
     """
 
 
+class GitError(RefError):
+    """git exits with a nonzero status."""
+
+    stderr: str
+    """What git wrote to its standard error, without the whitespace at its ends."""
+
+    def __init__(self, message: str, stderr: str) -> None:
+        super().__init__(message)
+        self.stderr = stderr
+
+
 class NoSources(RefError):
     """No source pattern selects a file at a commit."""
 
 
-def git(root: Path, *arguments: str, index: Path | None = None) -> bytes:
+def git(
+    root: Path, *arguments: str, index: Path | None = None, untranslated: bool = False
+) -> bytes:
     """Return the standard output of ``git -C root <arguments>``.
 
     Args:
@@ -39,12 +52,19 @@ def git(root: Path, *arguments: str, index: Path | None = None) -> bytes:
         arguments: The arguments after ``git -C root``.
         index: The index file git reads and writes in place of the
             repository's, or ``None`` for the repository's.
+        untranslated: Whether git writes its messages in English whatever the
+            process's locale is.
 
     Raises:
-        RefError: ``git`` is not on the path, or exits with a nonzero status;
-            the message holds its standard error.
+        GitError: ``git`` exits with a nonzero status; the message holds its
+            standard error.
+        RefError: ``git`` is not on the path.
     """
-    environment = None if index is None else {**os.environ, "GIT_INDEX_FILE": str(index)}
+    environment = dict(os.environ)
+    if index is not None:
+        environment["GIT_INDEX_FILE"] = str(index)
+    if untranslated:
+        environment["LC_ALL"] = "C"
     try:
         completed = subprocess.run(
             ["git", "-C", str(root), *arguments],
@@ -56,7 +76,7 @@ def git(root: Path, *arguments: str, index: Path | None = None) -> bytes:
         raise RefError("git is not on the path") from error
     if completed.returncode != 0:
         stderr = completed.stderr.decode("utf-8", errors="replace").strip()
-        raise RefError(f"git {' '.join(arguments)} failed in {root}: {stderr}")
+        raise GitError(f"git {' '.join(arguments)} failed in {root}: {stderr}", stderr)
     return completed.stdout
 
 
@@ -450,6 +470,24 @@ def files_at(root: Path, commit: str, patterns: Sequence[str]) -> list[tuple[str
         if modes[path] not in FILE_MODES:
             raise RefError(f"{path} at {commit} is not a regular file (mode {modes[path]})")
     return [(path, blob(root, commit, path)) for path in paths]
+
+
+def in_no_repository(directory: Path) -> bool:
+    """Return whether ``directory`` is in no git repository.
+
+    The answer is false when ``directory`` or a directory above it holds an
+    entry ``.git``, a file that names a missing repository included, and when
+    git fails for any reason but finding no repository.
+    """
+    if any(os.path.lexists(holder / ".git") for holder in (directory, *directory.parents)):
+        return False
+    try:
+        git(directory, "rev-parse", "--git-dir", untranslated=True)
+    except GitError as error:
+        return error.stderr.startswith("fatal: not a git repository")
+    except RefError:
+        return False
+    return False
 
 
 def top_level(root: Path) -> Path:
