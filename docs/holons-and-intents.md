@@ -2,7 +2,7 @@
 
 This page explains how Weft organizes the graphs it derives from a repository, and how an intent collects from them the facts that one task needs. It is written for a reader who models in SysML v2, has read a little RDF and SHACL, and will write an intent for a project of their own. It assumes no knowledge of [holonic](https://github.com/zwelz3/holonic), the Python package Weft builds holons with.
 
-Everything up to [Project intents](#project-intents) describes Weft 0.0.4 with holonic 0.9.0, and the graphs and outputs it quotes come from runs of that code at commit `5de388c`, with one exception: the output of `run_intent` under [A run that passes returns the facts](#a-run-that-passes-returns-the-facts) comes from a run of Weft at commit `cb3dd4c`, because it holds the field `origin`. Three things were built after 0.0.4, and that release does not have them: the command `weft intent run`, the field `origin` in the outputs of `list_intents` and `run_intent`, and project intents.
+The page describes Weft 0.0.5 with holonic 0.9.0. The graphs and outputs it quotes up to [Project intents](#project-intents) come from runs of Weft 0.0.4 at commit `5de388c`, with one exception: the output of `run_intent` under [A run that passes returns the facts](#a-run-that-passes-returns-the-facts) comes from a run of Weft at commit `cb3dd4c`, because it holds the field `origin`. The runs were made before the release of 0.0.5, so the versions they state are `0.0.4`. Weft 0.0.4 does not have the command `weft intent run`, the field `origin` in the outputs of `list_intents` and `run_intent`, or project intents.
 
 ## A task needs facts from several places
 
@@ -298,7 +298,7 @@ The parts are separate because they answer separate questions. A query finds not
 
 ### A definition is two files and its queries
 
-Weft 0.0.4 ships one intent, `verification-task`, in the package directory `src/weft/intents/`:
+Weft 0.0.5 ships one intent, `verification-task`, in the package directory `src/weft/intents/`:
 
 ```text
 src/weft/intents/
@@ -579,7 +579,7 @@ A denial says that the project closed the input. A finding says that the data is
 
 Closing an input is guidance and not access control. Anyone with the checkout can open the CSV file.
 
-## What a newcomer must know about 0.0.4
+## What a newcomer must know about 0.0.5
 
 - **`verification-task` needs a dictionary.** It requires an F Prime dictionary entry of the satisfying component, so it fails on every requirement of a project that has no `dictionary` source ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)). The finding is the one shown above for `main`. Such a project can define an intent of its own ([Project intents](#project-intents)).
 - **One bad ref stops every run.** A run of an intent derives every recorded ref and is refused when any of them holds no model or does not derive, even if the run names another ref ([zwelz3/weft#232](https://github.com/zwelz3/weft/issues/232)). Removing the ref from `weft.toml`, together with each `[source.<name>]` table that names it, clears it, and so does recording a commit whose model derives.
@@ -588,7 +588,7 @@ Closing an input is guidance and not access control. Anyone with the checkout ca
 
 ## Project intents
 
-This section describes project intents as they were built after Weft 0.0.4, and its outputs come from runs of that code on `models/profile-corpus/`, with the model read at commit `763718d`. Decision [0010](decisions/0010-model-holon.md#intents) (Intents, Project intents) and requirements R7.9 to R7.13 of [the specification](SPEC.md#r7-intents) state them. [Defining an intent](guide/project-intents.md) is a tutorial that writes one step by step.
+This section describes project intents, which Weft 0.0.5 adds. Its outputs come from runs on `models/profile-corpus/` made before that release, with the model read at commit `763718d`, so the version they state is `0.0.4`. Decision [0010](decisions/0010-model-holon.md#intents) (Intents, Project intents) and requirements R7.9 to R7.13 of [the specification](SPEC.md#r7-intents) state them. [Defining an intent](guide/project-intents.md) is a tutorial that writes one step by step.
 
 ### A project intent is an extension of Weft
 

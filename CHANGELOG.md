@@ -4,6 +4,172 @@ Entries are written at release time, from what shipped (AGENTS.md rule 10).
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-22
+
+0.0.5 is a pre-alpha release. `docs/SPEC.md` (status `draft`) states which requirements it implements. The graph contract in `docs/graph-contract.md` is at version 0.15.4, where 0.0.4 shipped 0.15.2, and is a draft. Both increments between them are additive. Every IRI under `https://example.org/weft/`, the namespace of Weft's vocabularies, shapes, and shipped intent, is a draft until [zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15) chooses the domain.
+
+### Changes a script or a program can notice
+
+A script that worked with 0.0.4 can see these differences. The exit statuses that change are those of a refused standard library directory, the first two items.
+
+- A directory given as the standard library that does not hold it is refused before the toolkit runs. The directory is the one `--library`, `WEFT_SYSML_LIBRARY`, or the per-user directory gives, and it is refused when `ScalarValues.kerml` or `SysML.sysml` is not found in it or below it. The command writes `weft: the standard library directory DIR does not hold the SysML v2 standard library: no ScalarValues.kerml or SysML.sysml is at or below it`, followed by `; run weft library install to complete it` for the per-user directory. `weft check` and `weft validate` exit with 2, and `weft report`, `weft docs`, `weft mcp`, and `weft library path` with 1. In 0.0.4 `weft check` reported each library name as an unresolved reference and exited with 1, `weft validate` exited with 2 on the unresolved references, `weft mcp` started, and `weft library path` printed the directory. A model that needs no library, such as `package N { part def A; }`, passed `weft check` and `weft validate` in 0.0.4 with an empty directory, and both commands now exit with 2. `weft check --json` then writes no JSON.
+- The library's two files are looked for in the directory and at most eight levels below it. In 0.0.4 a library at any depth was read. A directory whose library is deeper is refused, and the message ends with `is in it or at most 8 levels below it; give --deep-library-search or set WEFT_SYSML_LIBRARY_DEEP_SEARCH=1 to search below that`. With the option or the variable, a command that searches below the eighth level writes one line on standard error first, `weft: the search of DIR for the standard library is not limited in depth and can take minutes in a large directory`.
+- `weft report --json` gives the state of an issue in two fields. An issue closed as completed held `"state": "closed: completed"` in 0.0.4 and holds `"state": "closed"` and `"state_reason": "completed"` in 0.0.5. `state` is `open`, `closed`, or `not synchronized`, and `state_reason` is left out when the snapshot gives no reason. The Markdown report still writes `closed: completed`, and so do the `added` and `removed` texts of a comparison's JSON.
+- The Markdown of `weft report --compare` separates the values of a changed column with `<br>`, where 0.0.4 wrote a comma: `Text: +new, dry<br>-old, wet`.
+- `index.md`, written by `weft docs`, says `Entries of the gap analysis: N.` where 0.0.4 wrote `Gaps: N.` A project that commits the pages sees that file change.
+- The commands that derive a model, `weft validate`, `weft report`, and `weft docs`, report the sources that do not parse before any unresolved reference, each with its line and column: `weft: sources that do not parse: lib.sysml:3:15: MESSAGE`. In 0.0.4 a parse error in a package that another file imports was reported as `weft: unresolved references: ...` in the importing file, and any other as `weft: lib.sysml does not parse: MESSAGE`, without a position. The errors of the MCP tools `validate` and `run_intent` change in the same way. `weft check` is unchanged.
+- The column of an unresolved reference on which a derivation stops counts characters, as `weft check` counts them. In 0.0.4 it counted UTF-8 bytes, so the two differ on a line that holds a character outside ASCII before the reference.
+- The text output of `weft validate` names an element that has no short name and no qualified name by what it is and the element it annotates, such as `Component metadata of CMP-1`, or by its owner when it annotates none, such as `RequirementUsage of Pumps`. When the owner has a name and is not one of the annotated elements, it follows in parentheses, as in `Component metadata of CMP-1, Pumps::valve (in BOX)`. 0.0.4 wrote the element's IRI, and 0.0.5 writes it only when none of the annotated elements, or the owner of an element that annotates none, has a name.
+- The text output of `weft validate` has no `value:` line when the value is the result's focus element. The output of `weft validate --json` is unchanged in both cases.
+- A text of a finding ends only at a line feed, a carriage return, or both. In 0.0.4 it also ended at U+000B, U+000C, U+001C to U+001E, U+0085, U+2028, and U+2029, and ` (and N more)` stood for the rest. 0.0.5 writes those characters as `\xNN` or `\uNNNN` and keeps the text after them. The change applies to `weft check`, `weft validate`, and the line on standard error with which a command that cannot run ends.
+- `weft validate`, `weft report`, and `weft docs` still stop at the first requirement short name declared twice, and the line says more. When it counts further collisions of the working tree, it ends with `(and N more); weft check lists each one in the working tree`. On a recorded ref it begins with the ref and its commit, `weft: refs/heads/main at COMMIT: requirement short names declared twice: `.
+- `weft validate REF`, and the MCP tool `validate` given a ref, begin the message for a ref without a model with `REF holds no model: `, as `weft report` and `weft docs` do.
+- Outside a git repository, a command that finds no `weft.toml` writes `weft: no weft.toml in DIR, which is not in a git working tree; run git init and then weft init to write one, or give --configuration`. 0.0.4 named `weft init` alone, which then refused the directory.
+- The message on a `closed` list that names no `[source.<name>]` table, or that names a recorded ref, ends with the choices: `; the source tables of this file are ['results-1', 'tests-main']`, or `; this file has no source table`.
+- The message on an `[intent.<name>]` table that names no intent is `FILE: intent."NAME" names neither an intent Weft ships nor one of the project's; the intents Weft ships are ['verification-task'], and project.intents is not set`. 0.0.4 wrote `intent."NAME" names no intent Weft ships; the intents are ['verification-task']`, after deriving every ref in `weft report` and `weft docs`, which now refuse the table before they derive one.
+- The outputs of the MCP tools `list_intents` and `run_intent` gain the field `origin`, `shipped` or `project`. The findings of a run are sorted by severity, focus element, path, message, and shape, where 0.0.4 gave them in the order in which the validation returned them.
+- `weft --help` begins with `Check, validate, report on, and document a SysML v2 model kept in git.`, and `weft sync --help` states that a table whose `kind` is not `issue` is left as it is.
+- In Python, `focus_element` moves from `weft.service` to `weft.runner`, and `weft.runner.selected_ref` replaces `weft.service.recorded_ref`. Both raise `weft.runner.RunError`, a `ValueError`, where the service's functions raised `ServiceError`. `weft.report.issue_states` returns a pair of the state and the reason for each issue, and `weft.report.Link` gains the last field `state_reason`. `weft.runner.IntentRun` gains the field `origin` after `intent`, so a program that reads its fields by position changes.
+
+### Project intents
+
+A project defines intents of its own as extensions of Weft for its own validation. They are not a part of Weft (decision 0010, Project intents; R7.9 to R7.13), and the project writes, tests, and maintains them. [docs/guide/project-intents.md](docs/guide/project-intents.md) defines, runs, and tests one, and [docs/holons-and-intents.md](docs/holons-and-intents.md) explains holons, intents, and the rules of a definition to a reader new to all three.
+
+- The key `intents` of the `[project]` table names the directory of the project's intents, as a path from the top level of the repository, and an `[intent.<name>]` table offers one. Weft 0.0.4 refuses a `weft.toml` that states the key.
+- A definition is the directory `NAME/`, with `intent.toml` and `shape.ttl`, and the CONSTRUCT queries in the directory `queries/` beside it. `intent.toml` states the graph contract's version (`contract`), a label, the focus shape, the query that reads the model, and one query for each adapter it reads. A query is a file of the project's `queries/`, or one Weft ships, written `{ shipped = "test-inventory.rq" }`. The files are read from the working tree, and git must track each of them.
+- Weft refuses a definition whose shape graph or shapes are outside `{project base}intent/{name}`, one that requires at Violation severity a term no query of the intent constructs, and one with a query that holds a `FROM` clause, a `FROM NAMED` clause, or a `SERVICE` pattern. The error names the intent and the file.
+- `weft intent run INTENT REF --focus FOCUS` runs a shipped intent or one of the project's on a recorded ref and a focus element, given by its short name, its qualified name, or its IRI. It writes one JSON object with the fields of the MCP tool `run_intent`. It exits with 0 when the run passes, and with 1 when a result is at Violation or the configuration closes an input the run reads. When the run cannot start, it exits with 1, writes the reason on standard error, and writes nothing on standard output. The command line parser's own errors exit with 2. The option `--json` is accepted and changes nothing the command writes.
+- `weft.runner.run_in_checkout` makes the same run from Python, for a project's test suite, and raises the error the command writes. The command and the MCP tool `run_intent` both call it. A directory given to it as `library` is searched for the library's files at every depth, without the line on standard error, and without one the limit of eight levels holds.
+- `list_intents` and `run_intent` list and run a project's intents as they do shipped ones, and `origin` tells the two apart. The provenance of a run of a project's intent states the commit `HEAD` names and whether the definition's files differ from it.
+- `models/profile-corpus/` defines the intent `issue-status`, which collects the issues that track a requirement, with their titles and states, and the names of its tests.
+
+A problem with a project's own intents never stops `weft check`, `weft validate`, or, in a project that sets the `intents` key, a run of an intent Weft ships. These calls refuse one:
+
+| Problem | `weft report`, `weft docs` | Run of a shipped intent | Run of a project's intent | `list_intents` |
+|---|---|---|---|---|
+| The `intents` value is no path or names no directory | Refused only when a table names no shipped intent | Not affected | Refused | Refused |
+| A table's name is both a shipped intent's and a directory's | Not affected | Not affected | Refused | Refused |
+| A definition breaks a rule | Not affected | Not affected | Its own run is refused, and no other | Refused |
+| A table names neither a shipped intent nor a directory | Refused | Not affected | Refused | Refused |
+| A table names no shipped intent, and the `intents` key is not set | Refused | Refused | Refused | Refused |
+
+A `weft.toml` that is invalid still stops every command that reads its settings from the file. An `intents` value that is not a string, and a `closed` list that names no `[source.<name>]` table, make the file invalid.
+
+Two limits concern an intent written now:
+
+- Its shapes and queries name Weft's vocabularies by their draft IRIs. When [zwelz3/weft#15](https://github.com/zwelz3/weft/issues/15) is decided, those IRIs change, and the project changes them in the intent's files.
+- Weft reads an intent whose `contract` has the major and minor version of the installed contract and a patch version not later than the installed one. The rule for a contract at 1.0 or later is deferred to the criteria for 1.0 (decision 0010). A project that defines intents pins the Weft release it installs.
+
+### Commands
+
+- `weft check`: the refusals and the line ends above. Its findings and its JSON are otherwise unchanged.
+- `weft validate`: the refusals, the parse errors, the labels, the `value:` lines, and the line ends above. The schema of its JSON is unchanged.
+- `weft report`: the issue state in JSON, the separator of a comparison, and the refusals above. It offers no project intent and reads no definition of one.
+- `weft docs`: the line of `index.md` and the refusals above.
+- `weft intent run` is new (Project intents above).
+- `weft mcp`: it does not start with a directory that does not hold the library. `run_intent` and `list_intents` change as above, and the description of `validate` names the profile's shapes beside the project's policy shapes. No tool is added.
+- `weft library path` refuses a directory that does not hold the library. `weft library install` is unchanged, and it completes a per-user directory that lacks one of the two files.
+- `weft sync issues` and `weft init` write what they wrote in 0.0.4. `weft sync issues` accepts `--deep-library-search`, which has no effect there.
+- `--deep-library-search` is new on every command that takes `--library`. `WEFT_SYSML_LIBRARY_DEEP_SEARCH` with the value `1` does the same for every command that reads the library, `weft library path` and a `weft mcp` that a client starts among them.
+
+### Profile
+
+The profile package, its shapes, and the report queries are unchanged from 0.0.4.
+
+### Bindings
+
+- The bindings are unchanged from 0.0.4: sysml-toolkit 0.13.0 at commit `c8d256bdf6638d3f867e61850df332da43a0f9e9` with the eight patches of `toolkit/patches/`, under the version `0.13.0+weft.8`. An installation that holds that version from the 0.0.4 release upgrades with Weft's wheel alone.
+- Weft does not check the version of the installed bindings, so an upgrade from 0.0.3 also installs the `0.13.0+weft.8` wheel ([zwelz3/weft#236](https://github.com/zwelz3/weft/issues/236)).
+
+### Graph contract
+
+The contract is at version 0.15.4. It carries two increments since 0.15.2, the version 0.0.4 implements. Both are additive, so a graph derived with 0.0.4 needs no migration.
+
+- 0.15.3 adds the key `intents` of the `[project]` table, and states that an intent with a query that holds a `FROM` clause, a `FROM NAMED` clause, or a `SERVICE` pattern is refused. No query Weft ships holds one.
+- 0.15.4 adds the IRI pattern of a project's intent, `{project base}intent/{name}` with its shapes under `{project base}intent/{name}/`, the key `contract` of a project's `intent.toml`, and the terms `mdl:definitionHead`, `mdl:definitionHeadNamesCommit`, and `mdl:definitionDiffersFromHead`. Only the provenance record of a run of a project's intent holds the three terms.
+
+Each version holon's context records `mdl:weftVersion` and `mdl:profileVersion` as `0.0.5`. `weft.vocabulary.CONTRACT_VERSION` holds the contract's version.
+
+### Specification and decisions
+
+- R7.9 to R7.13, project intents, which 0.0.4 listed as `not-started`, are `verified`. One acceptance criterion of R7.9 is amended: a table whose name both a shipped intent and a directory of the project have refuses `list_intents` and a run of a project's intent, and a run by that name runs the shipped intent.
+- Decision 0010 is amended with what is built of project intents and with the maintainer's ruling that a problem with a project's own intents never stops what Weft ships.
+- Decision 0021 is amended for the refusal of a directory that does not hold the standard library, the limit of eight levels, and the option and the variable that lift it.
+
+### Documentation
+
+- `docs/holons-and-intents.md` and `docs/guide/project-intents.md` are new (Project intents above).
+- `docs/installation.md` names the three places a command finds the standard library in, git as a requirement, the toolkit's per-user library cache, and an installation in an environment without pip. The check of an installation prints the bindings' local version label.
+- `docs/guide/reporting.md` describes `--compare`, `docs/guide/troubleshooting.md` the short name declared twice and the `closed` list, and `docs/guide/agent.md` the `[intent.<name>]` tables, the dictionary source `verification-task` needs, and the setting `SYSMLV2_CACHE_DIR` that turns on the library cache of `weft mcp`.
+
+### Release process
+
+- `RELEASING.md` is the checklist of a release, from its scope to an installation from its assets.
+- CI's job `release-tag` runs `scripts/check_release_tag.py` at the start of a tag's run. It fails when the tag is not `v` and the package's version, when the newest released heading of `CHANGELOG.md` is another version, or when the commit is not the one of `main` that adds that heading. `release-assets` needs the job, so a wrong tag creates and changes no release.
+
+### Requirements this release does not implement
+
+These items of `docs/SPEC.md` are `not-started`:
+
+- R1.5, a test that every run resolves shapes, vocabularies, and libraries with no network request. The commands make none except the two named under Installing, and no test asserts it for every run.
+- R4.3, the alignment axioms in `ontology/weft-profile-alignment.ttl`.
+- R7.2, the verification status intent.
+- R8.3, the architecture maturity measures.
+- R8.5, the comparison of architecture elements between two refs.
+- R11.1 to R11.4, the toolkit identity patch series. The toolkit's identifier of an element therefore changes when the element or an element that owns it is renamed, and an IRI minted from the identifier changes with it. A requirement or concern with a declared short name is minted from that name.
+- R12.1 and R12.2, the OWL export and the derived SHACL shapes for instance data.
+
+These items are `in-progress`, as in 0.0.4:
+
+- R2.5, the representation of ordered properties other than `ownedRelationship`.
+- R3.2, one definition of the namespace of every vocabulary term.
+- R9.1, the service's capture tools. `lint` is not offered ([zwelz3/weft#126](https://github.com/zwelz3/weft/issues/126)).
+- R10.1, the command line's tool surface. `lint`, `describe_element`, `list_members`, `apply_transformation`, and `render_view` have no command. All but `lint` are reached through `weft mcp`.
+
+R9.3, `list_intents` and `run_intent`, is `implemented` and not yet `verified`, as in 0.0.4.
+
+### Known defects
+
+- Three inputs are skipped without a message: a source paired with a ref whose table is not committed on that ref, a source added later for an existing tag, and a missing fact whose shape is at `sh:Info` ([zwelz3/weft#243](https://github.com/zwelz3/weft/issues/243)).
+- The `verification-task` intent requires a dictionary entry of the satisfying component, so it fails for a project that has no dictionary source. Such a project can define an intent of its own. The tools `check` and `validate` of `weft mcp` took three to four times as long as the commands on the one small model measured, because the service keeps no library cache unless `SYSMLV2_CACHE_DIR` is set ([zwelz3/weft#237](https://github.com/zwelz3/weft/issues/237)).
+- A run of an intent derives every recorded ref and skips none, so one recorded ref that holds no model, or whose derivation fails, refuses every run, whichever ref the run names ([zwelz3/weft#232](https://github.com/zwelz3/weft/issues/232)).
+- `weft intent run` writes JSON and no form a person reads at a terminal ([zwelz3/weft#250](https://github.com/zwelz3/weft/issues/250)).
+- A result of `weft validate` states no source location ([zwelz3/weft#249](https://github.com/zwelz3/weft/issues/249)).
+- `weft sync issues` accepts `--library` and `--deep-library-search` and reads no library ([zwelz3/weft#252](https://github.com/zwelz3/weft/issues/252)).
+- A ref under review must be recorded in `weft.toml` before it can be reported ([zwelz3/weft#186](https://github.com/zwelz3/weft/issues/186)).
+- `weft report --compare` does not compare ports, interfaces, connections, or documentation ([zwelz3/weft#188](https://github.com/zwelz3/weft/issues/188), R8.5).
+- `weft check` and the MCP `check` tool fail on a `weft.toml` that is not UTF-8, where they fall back to grouping by library package for a configuration that is invalid or missing ([zwelz3/weft#231](https://github.com/zwelz3/weft/issues/231)).
+- No test installs the Linux bindings wheel on a system with glibc 2.28. The floor rests on the wheel's symbol versions, of which the highest is `GLIBC_2.28`, and on `auditwheel` ([zwelz3/weft#236](https://github.com/zwelz3/weft/issues/236)).
+- SysML permits a definition and a usage to share a short name. A name in `satisfy … by` that both hold resolves to the one declared first. When that is the definition, `weft check` reports the claim, and the claim cannot name the usage by that name ([zwelz3/weft#160](https://github.com/zwelz3/weft/issues/160), [zwelz3/weft#198](https://github.com/zwelz3/weft/issues/198)).
+
+### Pinned dependencies
+
+The pins are unchanged from 0.0.4:
+
+- sysml-toolkit 0.13.0 at commit `c8d256bdf6638d3f867e61850df332da43a0f9e9`, built with the eight patches of `toolkit/patches/` applied (decisions 0002 and 0011).
+- The SysML v2 standard library, `sysml.library` of SysML-v2-Release at commit `de1070ae8e79c21532b8004fc663d47b35d0e9fa`.
+- holonic 0.9.0 (`holonic==0.9`), from PyPI.
+
+### Installing
+
+The release's assets are Weft's wheel and source distribution and one bindings wheel per platform:
+
+- `mdd_weft-0.0.5-py3-none-any.whl`
+- `mdd_weft-0.0.5.tar.gz`
+- `sysmlv2-0.13.0+weft.8-cp39-abi3-manylinux_2_28_x86_64.whl`
+- `sysmlv2-0.13.0+weft.8-cp39-abi3-win_amd64.whl`
+- `sysmlv2-0.13.0+weft.8-cp39-abi3-macosx_11_0_arm64.whl`
+
+`docs/installation.md` gives the commands. Installing the two wheels takes no compiler. The platforms, the glibc floor of 2.28, and the Python versions 3.11, 3.12, and 3.13 are those of 0.0.4.
+
+Neither `mdd-weft` nor `sysmlv2` is on PyPI, and the names `weft` and `sysmlv2` there belong to unrelated projects. What an installation reads from the network is unchanged from 0.0.4, and an environment that mirrors packages mirrors each:
+
+- Weft's dependencies from PyPI, with their own dependencies: `holonic==0.9`, `pyshacl>=0.25`, and `rdflib>=7.4,<8`, and `mcp>=2.3,<3` with the extra `mcp`. An index that proxies PyPI is given the exact versions `mdd-weft==0.0.5` and `sysmlv2==0.13.0+weft.8`, because neither name is Weft's on PyPI.
+- The standard library, which `weft library install` fetches with git from `https://github.com/Systems-Modeling/SysML-v2-Release`. A copy of `sysml.library` at the pinned commit, named by `--library` or `WEFT_SYSML_LIBRARY`, replaces the command.
+- GitHub's REST API, for `weft sync issues` only.
+
+`weft intent run` makes no network request.
+
 ## [0.0.4] - 2026-12-21
 
 0.0.4 is a pre-alpha release. `docs/SPEC.md` (status `draft`) states which requirements it implements. The graph contract in `docs/graph-contract.md` is at version 0.15.2, where 0.0.3 shipped 0.14.0, and is a draft. Two of the three increments between them are not additive, and the section on the graph contract below states which graphs derived with 0.0.3 change. The projection vocabulary's namespace, `https://example.org/weft/projection-vocab#`, is still a draft namespace (OQ15).
