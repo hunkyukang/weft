@@ -106,7 +106,7 @@ $ echo $?
 2
 ```
 
-An intent's `closed` key lists names of `[source.<name>]` tables of the same file. A list that names no such table makes `weft.toml` invalid, so every command that reads the file stops, `weft check` and `weft validate` included. The message ends with the names the list can hold.
+An intent's `closed` key lists names of `[source.<name>]` tables of the same file. A list that names no such table makes `weft.toml` invalid, so every command that takes its settings from the file stops, `weft check` and `weft validate` included. `weft check` given both `--sources` and `--profile` or `--no-profile` takes no setting from the file, so it still checks the sources, and it writes the message as the reason it checked short-name collisions within each library package only. The message ends with the names the list can hold.
 
 ## `A Component metadata usage gives no bearer value.`
 
