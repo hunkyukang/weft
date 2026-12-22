@@ -1014,6 +1014,40 @@ def test_the_function_names_the_agent_and_reads_the_files_its_caller_gives(
     assert ran.content is not None
 
 
+def test_the_command_runs_with_the_project_options_it_is_given(
+    pump, library, capsys, tmp_path, monkeypatch
+):
+    pytest.importorskip("sysmlv2")
+    from weft.cli import main
+    from weft.standard_library import VARIABLE
+
+    monkeypatch.setenv(VARIABLE, str(tmp_path / "absent"))
+    git(pump, "rm", "-q", CONFIGURATION_FILE)
+    text = PROJECT_FILE.replace('sources = ["*.sysml"]', 'sources = ["absent/*.sysml"]')
+    write(pump, {"other/weft.toml": text})
+    git(pump, "add", "-A")
+    options = {
+        "--root": pump,
+        "--configuration": pump / "other" / "weft.toml",
+        "--sources": "*.sysml",
+        "--library": library,
+    }
+    given = [str(part) for option in options.items() for part in option]
+    assert main(["intent", "run", REVIEW, "main", "--focus", "P-1", *given]) == 0
+    assert json.loads(capsys.readouterr().out)["passed"]
+
+
+def test_the_command_without_a_focus_ends_with_status_2(capsys):
+    from weft.cli import main
+
+    with pytest.raises(SystemExit) as ended:
+        main(["intent", "run", REVIEW, "main"])
+    assert ended.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "the following arguments are required: --focus" in captured.err
+
+
 CANNOT_START = {
     "a refused definition": (
         {SHAPE_FILE: "<a> <b>"},
@@ -1034,6 +1068,11 @@ CANNOT_START = {
         {},
         (REVIEW, "other", "P-1"),
         "'other' is not a recorded ref; the recorded refs are ['refs/heads/main']",
+    ),
+    "a name that a recorded branch and a recorded tag share": (
+        {CONFIGURATION_FILE: f'{PROJECT_FILE}[tag.main]\ncommit = "{"0" * 40}"\n'},
+        (REVIEW, "main", "P-1"),
+        "'main' names more than one recorded ref; give its full name",
     ),
     "a focus that names no element": (
         {},
