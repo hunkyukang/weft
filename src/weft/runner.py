@@ -460,9 +460,10 @@ def run_in_checkout(
         configuration: The project's ``weft.toml``, by default the one in ``root``.
         selection: The model settings that override the configuration's
             ``[model]`` table.
-        library: The standard library directory, whose files are searched
-            for at every depth below it, by default the one
-            ``weft.standard_library.resolve`` finds.
+        library: The standard library directory. A directory given is
+            searched for the library's files at every depth. Without one, the
+            directory is the one ``weft.standard_library.resolve`` finds,
+            with the limit of its search.
         agent: The name of the agent that runs the intent, by default
             ``weft/{package version}``.
 
@@ -511,8 +512,8 @@ def run_in_checkout(
             "qualified name, or IRI"
         )
     selected = selected_ref(settled, ref)
-    # The command and the service have applied the depth limit to a directory they name, or
-    # lifted it, so the check made here does not apply it again.
+    # ``weft intent run`` and ``weft mcp`` have checked the directory they name, with the
+    # depth limit or with the option that lifts it, so this check does not apply the limit.
     holding = resolve(library, deep=library is not None)
     versions = derive_refs(root, settled, file, selection, holding)
     (version,) = [derived for derived in versions if derived.ref == selected]

@@ -1057,6 +1057,26 @@ def test_the_command_runs_with_a_library_below_the_search_limit_when_the_deep_se
     assert run(served(pump, nested), REVIEW)["passed"] is True
 
 
+def test_the_python_call_refuses_a_directory_without_the_library_and_limits_its_default(
+    pump, library, tmp_path, monkeypatch
+):
+    from weft.runner import run_in_checkout
+    from weft.standard_library import VARIABLE, LibraryError
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(LibraryError, match="does not hold the SysML v2 standard library"):
+        run_in_checkout(pump, REVIEW, "main", "P-1", library=empty)
+    nested = tmp_path / "nested"
+    above = nested.joinpath("a", "b", "c", "d", "e", "f", "g", "h")
+    above.mkdir(parents=True)
+    shutil.copytree(library, above / "i")
+    monkeypatch.setenv(VARIABLE, str(nested))
+    with pytest.raises(LibraryError, match="at most 8 levels below it"):
+        run_in_checkout(pump, REVIEW, "main", "P-1")
+    assert run_in_checkout(pump, REVIEW, "main", "P-1", library=nested).findings == []
+
+
 def test_the_command_without_a_focus_ends_with_status_2(capsys):
     from weft.cli import main
 
