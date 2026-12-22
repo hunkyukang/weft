@@ -1,7 +1,10 @@
 """Finding and installing the standard library (decision 0021)."""
 
 import ast
+import os
 import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -128,6 +131,41 @@ def test_a_library_below_a_symbolic_link_is_found(user_data, tmp_path):
     except OSError:
         pytest.skip("the user cannot create a symbolic link")
     assert resolve(linking) == linking
+
+
+def test_a_directory_with_two_cycles_of_symbolic_links_is_refused(user_data, tmp_path):
+    looped = directory(tmp_path / "looped")
+    try:
+        for name in ("a", "b"):
+            (looped / name).symlink_to(looped, target_is_directory=True)
+    except OSError:
+        pytest.skip("the user cannot create a symbolic link")
+    script = "import sys, pathlib, weft.standard_library as s; s.resolve(pathlib.Path(sys.argv[1]))"
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(looped)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
+    assert refusal(looped, "ScalarValues.kerml or SysML.sysml") in completed.stderr
+
+
+def test_a_directory_that_cannot_be_read_is_named_with_the_reason(user_data, tmp_path):
+    held = library_directory(tmp_path / "held")
+    closed = held / "SysML"
+    closed.chmod(0)
+    try:
+        if os.access(closed, os.R_OK):
+            pytest.skip("the user can read every directory")
+        with pytest.raises(LibraryError) as raised:
+            resolve(held)
+    finally:
+        closed.chmod(0o700)
+    assert str(raised.value) == (
+        f"the standard library directory {held} does not hold the SysML v2 standard library: "
+        f"no SysML.sysml is found at or below it, and {closed} cannot be read: Permission denied"
+    )
 
 
 def test_the_named_files_are_in_the_pinned_library(library):

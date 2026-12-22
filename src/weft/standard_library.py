@@ -87,21 +87,42 @@ def installed_directory() -> Path:
 def holding_the_library(directory: Path) -> Path:
     """Return ``directory`` when each of :data:`NAMED_FILES` is at or below it.
 
-    Symbolic links to directories are followed, as the toolkit follows them
-    when it loads a library.
+    Symbolic links to directories are followed, and the search enters no
+    directory twice.
 
     Raises:
-        LibraryError: One of the files is absent; the message names the
-            directory and each absent file.
+        LibraryError: One of the files is not found; the message names the
+            directory, each such file, and the first directory that could
+            not be read, with the reason.
     """
     absent = set(NAMED_FILES)
-    for _, _, files in os.walk(directory, followlinks=True):
+    visited: set[tuple[int, int]] = set()
+    unread: list[OSError] = []
+    for parent, below, files in os.walk(directory, onerror=unread.append, followlinks=True):
         absent -= set(files)
         if not absent:
             return directory
+        try:
+            status = os.stat(parent)
+        except OSError as error:
+            unread.append(error)
+            below.clear()
+            continue
+        # st_ino is 0 on a file system that identifies no file.
+        if status.st_ino and (status.st_dev, status.st_ino) in visited:
+            below.clear()
+        visited.add((status.st_dev, status.st_ino))
+    missing = " or ".join(sorted(absent))
+    problem = f"no {missing} is at or below it"
+    refused = [error for error in unread if not isinstance(error, FileNotFoundError)]
+    if refused:
+        problem = (
+            f"no {missing} is found at or below it, and {refused[0].filename} cannot be read: "
+            f"{refused[0].strerror}"
+        )
     raise LibraryError(
         f"the standard library directory {directory} does not hold the SysML v2 standard "
-        f"library: no {' or '.join(sorted(absent))} is at or below it"
+        f"library: {problem}"
     )
 
 
