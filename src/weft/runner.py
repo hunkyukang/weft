@@ -460,8 +460,10 @@ def run_in_checkout(
         configuration: The project's ``weft.toml``, by default the one in ``root``.
         selection: The model settings that override the configuration's
             ``[model]`` table.
-        library: The standard library directory, by default the one
-            ``weft.standard_library.resolve`` finds.
+        library: The standard library directory. A directory given is
+            searched for the library's files at every depth. Without one, the
+            directory is the one ``weft.standard_library.resolve`` finds,
+            with the limit of its search.
         agent: The name of the agent that runs the intent, by default
             ``weft/{package version}``.
 
@@ -475,7 +477,8 @@ def run_in_checkout(
             is refused as :func:`selected_ref` states.
         weft.intent.IntentError: ``intent`` is the project's and is refused as
             ``weft.intent.read_project_intent`` states.
-        weft.standard_library.LibraryError: No standard library directory is found.
+        weft.standard_library.LibraryError: No standard library directory is
+            found, or the directory does not hold the library.
         weft.refs.RefError: A ref, a configuration, a source, or a source
             holon's file cannot be read.
         weft.configuration.ConfigurationError: A configuration is invalid, a
@@ -509,7 +512,10 @@ def run_in_checkout(
             "qualified name, or IRI"
         )
     selected = selected_ref(settled, ref)
-    versions = derive_refs(root, settled, file, selection, resolve(library))
+    # ``weft intent run`` and ``weft mcp`` have checked the directory they name, with the
+    # depth limit or with the option that lifts it, so this check does not apply the limit.
+    holding = resolve(library, deep=library is not None)
+    versions = derive_refs(root, settled, file, selection, holding)
     (version,) = [derived for derived in versions if derived.ref == selected]
     element = focus_element(version, focus)
     dataset = build_holons(
