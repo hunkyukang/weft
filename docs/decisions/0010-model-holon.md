@@ -160,7 +160,7 @@ Enforcement by a service that mediates access is a tier 1 question, and [docs/pl
 Decision 0017 fixes the outputs of `list_intents` and `run_intent` (its choices 27 to 32). This record changes what `list_intents` reads and adds one field to each output:
 
 - `list_intents` reads each `[intent.<name>]` table as the intent Weft ships under that name or the project intent of that name, and reads every such project intent. Each entry of its `intents` gains `"origin": "shipped" | "project"`. Its errors gain an `intents` value that names no directory, a table that names neither a shipped intent nor a directory, a project intent that is malformed or a file of whose definition the index does not track, and a name that a shipped intent and a project intent share.
-- The output of `run_intent` gains `"origin": "shipped" | "project"`, the origin of the intent the run ran. Its errors gain the errors of `list_intents` for the intent the call names.
+- The output of `run_intent` gains `"origin": "shipped" | "project"`, the origin of the intent the run ran. A run of a project intent gains the errors of `list_intents`, except those of another project intent's definition. A run of an intent Weft ships gains none of them when the `intents` key is set.
 - `run_intent` reads no project intent's definition other than the one it runs, and a run of a shipped intent reads none.
 
 ## Consequences
