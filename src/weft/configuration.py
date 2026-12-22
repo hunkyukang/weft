@@ -241,7 +241,10 @@ SCHEMA = (
                 REPOSITORY_KEY,
                 "absolute IRI",
                 "The project's repository, which the model holon names and a report needs.",
-                required="for `weft report`, `weft docs`, and the service's `run_intent`",
+                required=(
+                    "for `weft report`, `weft docs`, `weft intent run`, and the service's "
+                    "`run_intent`"
+                ),
             ),
             Key(
                 SHAPES_KEY,

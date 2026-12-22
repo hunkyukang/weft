@@ -335,7 +335,7 @@ def test_a_run_that_raises_leaves_the_store_as_it_was(monkeypatch, method, calls
 
 @pytest.mark.parametrize(
     ("ref", "message"),
-    [("feature", "names 0 recorded refs"), ("refs/tags/v2", "names 0 recorded refs")],
+    [("feature", "is not a recorded ref"), ("refs/tags/v2", "is not a recorded ref")],
 )
 def test_a_run_on_a_ref_the_project_does_not_record_is_refused(ref, message):
     configuration, dataset = pump_project()

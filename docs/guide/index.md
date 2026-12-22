@@ -2,7 +2,7 @@
 
 This guide is read on the built documentation site, where each model file is shown in full and the links to generated pages resolve. On GitHub the pages show `literalinclude` directives in place of the files in `docs/guide/example/`.
 
-This guide installs Weft, starts a project in a new git repository, writes a first model with the profile, checks and validates it, reports its traceability, links it to a pytest suite and its results, publishes its documentation, and connects an agent to it. Every command and every model file the guide shows is run by `src/weft/test/test_guide.py`, which compares the output the guide quotes with the output of the command.
+This guide installs Weft, starts a project in a new git repository, writes a first model with the profile, checks and validates it, reports its traceability, links it to a pytest suite and its results, defines an intent of the project's own, publishes its documentation, and connects an agent to it. Every command and every model file the guide shows is run by `src/weft/test/test_guide.py`, which compares the output the guide quotes with the output of the command.
 
 | Page | Content |
 |---|---|
@@ -10,6 +10,7 @@ This guide installs Weft, starts a project in a new git repository, writes a fir
 | [A first model](first-model.md) | Components, an interface, a requirement, its verification method, a `satisfy` claim, trace links, and a verification case, with `weft check` and `weft validate` after each step |
 | [Committing and reporting](reporting.md) | `weft report`, the traceability matrix, the gap analysis, and `weft docs` |
 | [Tests, results, and issues](tests-and-issues.md) | The test inventory the pytest plugin writes, a JUnit XML results source, and `weft sync issues` |
+| [Defining an intent](project-intents.md) | An intent of the project's own: its shape and queries, `weft intent run`, and a test of the intent |
 | [Connecting an agent](agent.md) | The configuration an MCP client needs to start `weft mcp` |
 | [Publishing model documentation](publishing-model-documentation.md) | The pages `weft docs` writes, on GitHub Pages or Read the Docs |
 | [Troubleshooting](troubleshooting.md) | The messages a first model meets, and what each one asks for |

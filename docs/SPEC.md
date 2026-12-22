@@ -550,7 +550,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - constrains: Holons, IntentRunner, McpService
   - acceptance: Given the profile corpus, whose configuration names a project intent, in a git repository that the test builds from the corpus's files with a ref it records, when the model holon is built for a run, then it offers the intent's capability and templates as R6.6 and R7.6 state, and when `run_intent` runs the intent on that ref and a focus element, then the result is as R7.1 states.
   - acceptance: Given a project intent whose shape graph or one of whose shapes is not under `{project base}intent/{name}`, when the intent is read, then it is refused and the error names the IRI.
-  - acceptance: Given an `[intent.<name>]` table whose name is both an intent Weft ships and a directory under the `intents` directory, when `list_intents` or `run_intent` is called, then the call is refused and the error names the intent and both definitions.
+  - acceptance: Given an `[intent.<name>]` table whose name is both an intent Weft ships and a directory under the `intents` directory, when `list_intents` is called, or `run_intent` is called for a project intent, then the call is refused and the error names the intent and both definitions. When `run_intent` is called with that name, the intent Weft ships is run.
   - acceptance: Given a directory under the `intents` directory that no table names and whose `shape.ttl` is malformed, when `list_intents` is called, then the directory is not read and the call lists the offered intents.
   - acceptance: Given a project intent with one input that names a shipped query in the table form and another that names, as a string, a file of the project's `queries` directory with the name of a shipped query, when the intent is read, then the first input carries the shipped query and the second the project's file.
   - acceptance: Given a project intent one of whose files differs in the working tree from `HEAD`, when the intent runs, then the run reads the working tree's file and its provenance names the commit `HEAD` names and states that the definition differs from it.
@@ -562,7 +562,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_project_intents.py::test_the_model_holon_of_a_run_offers_the_corpus_intent_and_that_of_a_report_does_not
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_is_read_with_its_iris_under_the_projects_base
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_the_rules_refuse_is_refused_naming_the_intent_and_the_file
-  - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_a_run_refuse_a_table_or_a_value_that_names_no_one_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_a_projects_run_refuse_a_table_or_a_value_that_names_no_one_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_no_problem_with_a_projects_intents_stops_a_run_of_a_shipped_intent
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_string_names_the_projects_query_and_the_table_a_shipped_one_of_the_same_name
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_reads_the_working_trees_definition_and_its_provenance_states_the_difference
@@ -570,6 +571,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_link_that_leads_outside_the_repository_is_refused
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_model_of_this_repository_defines_an_intent_with_its_own_and_a_shipped_query
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_command_runs_the_corpus_intent_and_passes
 
 - R7.10 When Weft reads an intent, it MUST refuse a project intent whose definition the rules for an intent Weft ships refuse; it MUST refuse a project intent in which a property shape at Violation severity, which a property shape without `sh:severity` has, has a path predicate that is the predicate of no CONSTRUCT template triple of the intent's queries, or an `sh:hasValue` IRI that no such triple whose predicate is the path's last step holds at that step's far end; and it MUST refuse, in the queries of every intent, shipped intents included, a `FROM` clause, a `FROM NAMED` clause, and a `SERVICE` pattern. The error MUST name the file, and for the second refusal the shape and the term (decision 0010, Project intents; AGENTS.md rules 7 and 9).
   - priority: MUST
@@ -599,21 +601,31 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a project whose configuration names an intent Weft ships and a well-formed project intent, when `list_intents` is called and each intent is run, then the listing gives `origin` `shipped` for the first and `project` for the second, and each run's result gives the same `origin` as the listing.
   - verifiedBy: src/weft/test/test_project_intents.py::test_no_core_command_changes_with_a_malformed_project_intent
   - verifiedBy: src/weft/test/test_project_intents.py::test_every_holon_graph_holds_the_triples_it_held_without_the_projects_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_no_core_command_changes_with_the_corpus_intent
   - verifiedBy: src/weft/test/test_project_intents.py::test_check_and_validate_do_not_read_the_intents_value
   - verifiedBy: src/weft/test/test_project_intents.py::test_report_and_docs_refuse_a_table_that_names_no_intent_and_name_it
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_of_a_shipped_intent_reads_no_project_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_no_problem_with_a_projects_intents_stops_a_run_of_a_shipped_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_no_core_command_changes_with_a_shared_name_or_an_unused_intents_value
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_table_that_names_no_shipped_intent_stops_every_run_without_the_intents_key
   - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_each_run_state_the_same_origin
   - verifiedBy: src/weft/test/test_service.py::test_the_tools_and_their_schemas_are_the_contract
 
 - R7.12 A project MUST be able to run one of its intents on a recorded ref and a focus element of a project, such as a fixture project, from Python and with the command `weft intent run INTENT REF --focus FOCUS` without starting the MCP service, and receive the run's findings, content, denial, and provenance; the command MUST write them as one JSON object with the fields of the output of `run_intent`, and its runs MUST name the agent `weft/{package version}`. The command MUST end with status 0 when the run passes and with status 1 when the run is denied, its report has a Violation, or the run cannot start, and when the run cannot start it MUST write the error to standard error and nothing to standard output (decision 0010, Project intents).
   - priority: MUST
-  - implementation: not-started
+  - implementation: verified
   - constrains: Cli, IntentRunner
   - acceptance: Given the profile corpus's project intent in a git repository that the test builds from the corpus's files with a ref it records, and a focus element that holds every property the intent requires, when the command runs the intent on that ref, then it ends with status 0 and writes a JSON object whose `passed` is true and whose `agent.iri` is `{project base}agent/` followed by the escaped `weft/{package version}`.
   - acceptance: Given a focus element that lacks a property the intent requires at Violation severity, when the Python function runs the intent, then the result holds a finding that names the property's path and no content, and when the command runs it, then it ends with status 1 and names the path.
   - acceptance: Given a configuration that marks a source-holon input of the intent closed, when the command runs the intent, then it ends with status 1 and names the template of the closed input.
   - acceptance: Given a project intent the reader refuses, or a ref the configuration does not record, when the command runs, then it ends with status 1, writes the error to standard error, and writes nothing to standard output.
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_command_runs_the_corpus_intent_and_passes
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_requirement_without_a_property_fails_the_function_and_the_command_by_its_path
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_closed_input_ends_the_command_with_a_denial_that_names_the_template
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_that_cannot_start_writes_the_error_the_function_raises_and_no_output
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_command_the_function_and_the_service_give_one_result
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_function_names_the_agent_and_reads_the_files_its_caller_gives
 
 - R7.13 A project intent MUST state, in the key `contract` of its `intent.toml`, the version of the graph contract it was written against, and while the installed contract's major version is 0, Weft MUST read the intent only when that version has the installed contract's major and minor version and a patch version not later than the installed one; the rule for a contract at 1.0 or later is set with the 1.0 criteria. Weft MUST otherwise refuse the intent when it reads it, with a message that names the file, the stated version, and the installed contract's version, and MUST refuse a `contract` key in an intent Weft ships (decision 0010, Project intents; decision 0020).
   - priority: MUST

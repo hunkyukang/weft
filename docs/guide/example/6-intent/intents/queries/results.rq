@@ -1,0 +1,10 @@
+PREFIX tst: <https://example.org/weft/test-vocab#>
+
+CONSTRUCT {
+  ?result tst:resultOf ?test ;
+      tst:outcome ?outcome .
+}
+WHERE {
+  ?result tst:resultOf ?test ;
+      tst:outcome ?outcome .
+}

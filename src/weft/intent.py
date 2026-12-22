@@ -256,6 +256,45 @@ def refuse_shared_names(
         raise ConfigurationError(*problems)
 
 
+def unshipped_intents(configuration: Configuration) -> list[str]:
+    """Return the name of each ``[intent.<name>]`` table that names no intent Weft ships.
+
+    The names are in the order of the tables, and no directory is listed.
+    """
+    shipped = shipped_intents()
+    return [intent.name for intent in configuration.intents if intent.name not in shipped]
+
+
+def refuse_absent_intents(
+    configuration: Configuration, directories: Collection[str], named: str
+) -> None:
+    """Refuse a table that names neither an intent Weft ships nor one of the project's.
+
+    Args:
+        configuration: The working tree's configuration.
+        directories: The names :func:`intent_directories` returns for it.
+        named: The configuration file's name in error messages.
+
+    Raises:
+        weft.configuration.ConfigurationError: An ``[intent.<name>]`` table
+            names neither. The error holds one problem per such table.
+    """
+    listed = (
+        f"{intents_setting()} is not set"
+        if configuration.intents_directory is None
+        else f"the project's, in {configuration.intents_directory!r}, are "
+        f"{[name for name in directories if name != QUERY_DIRECTORY]}"
+    )
+    problems = [
+        f"{named}: {intent_setting(name)} names neither an intent Weft ships nor one of the "
+        f"project's; the intents Weft ships are {shipped_intents()}, and {listed}"
+        for name in unshipped_intents(configuration)
+        if name not in directories
+    ]
+    if problems:
+        raise ConfigurationError(*problems)
+
+
 def project_intents(root: Path, configuration: Configuration, named: str) -> list[str]:
     """Return the names of the project's own intents that its configuration offers.
 
@@ -267,14 +306,13 @@ def project_intents(root: Path, configuration: Configuration, named: str) -> lis
         named: The configuration file's name in error messages.
 
     Returns:
-        The name of each ``[intent.<name>]`` table that names no intent Weft
-        ships, in name order.
+        The names :func:`unshipped_intents` returns.
 
     Raises:
         weft.configuration.ConfigurationError: The ``intents`` value is
-            refused as :func:`intent_directories` states; a table is refused
-            as :func:`refuse_shared_names` states; or a table names neither
-            an intent Weft ships nor a listed directory.
+            refused as :func:`intent_directories` states, or a table is
+            refused as :func:`refuse_shared_names` or
+            :func:`refuse_absent_intents` states.
         weft.refs.RefError: ``root`` is not in a git working tree.
         OSError: The directory cannot be listed.
     """
@@ -284,23 +322,42 @@ def project_intents(root: Path, configuration: Configuration, named: str) -> lis
         else intent_directories(top_level(root), configuration, named)
     )
     refuse_shared_names(configuration, directories, named)
-    shipped = shipped_intents()
-    offered = [intent.name for intent in configuration.intents if intent.name not in shipped]
-    listed = (
-        f"{intents_setting()} is not set"
-        if configuration.intents_directory is None
-        else f"the project's, in {configuration.intents_directory!r}, are "
-        f"{[name for name in directories if name != QUERY_DIRECTORY]}"
-    )
-    problems = [
-        f"{named}: {intent_setting(name)} names neither an intent Weft ships nor one of the "
-        f"project's; the intents Weft ships are {shipped}, and {listed}"
-        for name in offered
-        if name not in directories
-    ]
-    if problems:
-        raise ConfigurationError(*problems)
-    return offered
+    refuse_absent_intents(configuration, directories, named)
+    return unshipped_intents(configuration)
+
+
+def intents_left_out(root: Path, configuration: Configuration, named: str) -> list[str]:
+    """Return the names of the project's own intents, for a command that offers none of them.
+
+    The directories are listed only when a table names no intent Weft ships,
+    no file in them is read, and a directory with a shipped intent's name is
+    not refused.
+
+    Args:
+        root: A directory inside the project's git working tree.
+        configuration: The working tree's configuration.
+        named: The configuration file's name in error messages.
+
+    Returns:
+        The names :func:`unshipped_intents` returns.
+
+    Raises:
+        weft.configuration.ConfigurationError: A table names no intent Weft
+            ships, and the ``intents`` value is refused as
+            :func:`intent_directories` states or the table is refused as
+            :func:`refuse_absent_intents` states.
+        weft.refs.RefError: ``root`` is not in a git working tree.
+        OSError: The directory cannot be listed.
+    """
+    names = unshipped_intents(configuration)
+    if names:
+        directories = (
+            []
+            if configuration.intents_directory is None
+            else intent_directories(top_level(root), configuration, named)
+        )
+        refuse_absent_intents(configuration, directories, named)
+    return names
 
 
 def contract_version(value: object) -> tuple[int, int, int]:

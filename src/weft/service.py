@@ -42,11 +42,10 @@ from weft.configuration import (
     Configuration,
     ConfigurationError,
     ModelSettings,
-    RecordedRef,
     is_absolute_iri,
     read_configuration,
 )
-from weft.holons import CGA, Version, build_holons, build_version_holon, version_holon
+from weft.holons import CGA, build_version_holon, version_holon
 from weft.intent import (
     IntentDefinition,
     Origin,
@@ -59,7 +58,6 @@ from weft.normative import DerivationError, derive, element_iris, standard_libra
 from weft.refs import NoSources, resolve, root_prefix, source_text, top_level
 from weft.runner import IntentRun
 from weft.settings import Selection, library_configurations, packaged_sources
-from weft.sources import read_sources
 from weft.toolkit import (
     PARSE,
     Collision,
@@ -71,12 +69,20 @@ from weft.toolkit import (
 )
 from weft.versions import (
     derive_ref_at,
-    derive_refs,
     derive_working_tree,
     untracked_sources,
     working_tree_sources,
 )
-from weft.vocabulary import DICTIONARY, MODEL, OSLC_QM, PROJECTION, TEST, TOOLKIT_PROPERTY
+from weft.vocabulary import (
+    DICTIONARY,
+    ISSUE,
+    MODEL,
+    OSLC_QM,
+    OSLC_RM,
+    PROJECTION,
+    TEST,
+    TOOLKIT_PROPERTY,
+)
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver import Context, MCPServer
@@ -145,26 +151,13 @@ CLIENT_INFO_KEY = "io.modelcontextprotocol/clientInfo"
 DEFAULT_CLIENT_NAMES = frozenset({"mcp"})
 """The client names an MCP SDK sends when its caller gives none (decision 0017, choice 13)."""
 
-QUALIFIED_NAME_SEGMENT = re.compile(r"((?:'(?:[^'\\]|\\.)*'|[^':])+)::")
-"""A segment of a qualified name and the ``::`` after it, a quoted segment kept whole."""
-NAME_ESCAPES = {
-    "b": "\b",
-    "t": "\t",
-    "n": "\n",
-    "f": "\f",
-    "r": "\r",
-    '"': '"',
-    "'": "'",
-    "\\": "\\",
-}
-"""The escape sequences of a quoted name as the pinned toolkit's lexer reads them and its
-``escape_name`` writes them, by the character after the backslash."""
-
 PREFIXES = {
     "proj": PROJECTION,
     "dict": DICTIONARY,
     "tst": TEST,
+    "iss": ISSUE,
     "oslc_qm": OSLC_QM,
+    "oslc_rm": OSLC_RM,
     "mdl": MODEL,
     "cga": CGA,
     "prov": PROV,
@@ -1262,21 +1255,6 @@ def working_tree_holon(base: str) -> str:
     return f"{base}holon/working-tree"
 
 
-def recorded_ref(configuration: Configuration, name: str) -> RecordedRef:
-    """Return the ref ``configuration`` records under the name or full name ``name``.
-
-    Raises:
-        ServiceError: No recorded ref, or more than one, has that name.
-    """
-    found = [ref for ref in configuration.refs if name in (ref.name, ref.full_name)]
-    if not found:
-        names = sorted(ref.full_name for ref in configuration.refs)
-        raise ServiceError(f"{name!r} is not a recorded ref; the recorded refs are {names}")
-    if len(found) > 1:
-        raise ServiceError(f"{name!r} names more than one recorded ref; give its full name")
-    return found[0]
-
-
 def or_members(shapes: Graph) -> set[str]:
     """Return the shapes that are members of an ``sh:or`` list in ``shapes``."""
     return {
@@ -1415,7 +1393,7 @@ def validation(project: Project, ref: str | None = None) -> Validation:
         commit = configured_at = None
         untracked = untracked_sources(project.root, model.sources)
     else:
-        found = recorded_ref(configuration, ref)
+        found = runner.selected_ref(configuration, ref)
         commit = resolve(project.root, found)
         try:
             derivation = derive_ref_at(
@@ -1500,10 +1478,11 @@ def validate(project: Project, ref: str | None = None) -> ValidationOutput:
     gives. ``focus_node_counts`` gives no count to a member of an ``sh:or`` list.
 
     Raises:
-        ServiceError: ``ref`` is not a recorded ref; a shape's targets cannot
-            be evaluated, and the message names the shape; or applying the
-            shapes raises another exception, whose type and text the message
-            gives and whose traceback is logged at warning level.
+        ServiceError: A shape's targets cannot be evaluated, and the message
+            names the shape; or applying the shapes raises another exception,
+            whose type and text the message gives and whose traceback is
+            logged at warning level.
+        weft.runner.RunError: ``ref`` is not a recorded ref.
         weft.refs.RefError: The ref, the sources, the configuration, or the
             policy shapes cannot be read; or the ref holds no model, and the
             message names it by its full name.
@@ -1635,98 +1614,6 @@ def client_agent(
     return client
 
 
-def unescaped(segment: str) -> str:
-    """Return a qualified name's segment, unquoted and unescaped when written as ``'...'``.
-
-    Raises:
-        ServiceError: A quoted segment holds an escape :data:`NAME_ESCAPES` does not
-            define.
-    """
-    if not (len(segment) > 1 and segment[0] == segment[-1] == "'"):
-        return segment
-
-    def character(escape: re.Match[str]) -> str:
-        if escape[1] not in NAME_ESCAPES:
-            defined = " ".join(f"\\{key}" for key in NAME_ESCAPES)
-            raise ServiceError(
-                f"the quoted name {segment} holds the escape {escape[0]}, which the SysML "
-                f"toolkit does not accept in a name; the escapes it accepts are {defined}"
-            )
-        return NAME_ESCAPES[escape[1]]
-
-    return re.sub(r"\\(.)", character, segment[1:-1])
-
-
-def name_segments(name: str) -> tuple[str, ...]:
-    """Return the segments of a qualified name, each as :func:`unescaped` returns it, or
-    ``name`` alone when it is not a qualified name.
-
-    Raises:
-        ServiceError: A quoted segment holds an escape :data:`NAME_ESCAPES` does not
-            define.
-    """
-    written = f"{name}::"
-    found = QUALIFIED_NAME_SEGMENT.findall(written)
-    if "::".join(found) + "::" != written:
-        return (name,)
-    return tuple(unescaped(segment) for segment in found)
-
-
-def focus_element(version: Version, focus: str) -> str:
-    """Return the IRI of the element of ``version`` that ``focus`` names.
-
-    ``focus`` is resolved against the ref's normative graph as an element's
-    declared short name, or as its qualified name, each of whose segments may
-    be the declared short name of the element that segment names. A
-    ``focus`` that holds ``::`` is only a name. Any other ``focus`` that
-    names no element is returned when it is the IRI of a subject of the
-    normative graph.
-
-    Raises:
-        ServiceError: ``focus`` holds a quoted segment with an escape
-            :data:`NAME_ESCAPES` does not define, names more than one
-            element, or names none and is not the IRI of a subject of the
-            normative graph.
-    """
-    given = name_segments(focus)
-    graph = version.normative
-    short_names: dict[str, set[str]] = {}
-    for element, short_name in graph.subject_objects(TOOLKIT_PROPERTY.declaredShortName):
-        short_names.setdefault(str(element), set()).add(str(short_name))
-    qualified = {
-        str(element): name_segments(str(name))
-        for element, name in graph.subject_objects(TOOLKIT_PROPERTY.qualifiedName)
-    }
-    by_name: dict[tuple[str, ...], set[str]] = {}
-    for named, segments in qualified.items():
-        by_name.setdefault(segments, set()).update(short_names.get(named, set()))
-    found = sorted(
-        element
-        for element in short_names.keys() | qualified.keys()
-        if (len(given) == 1 and given[0] in short_names.get(element, ()))
-        or (
-            len(qualified.get(element, ())) == len(given)
-            and all(
-                segment in {declared} | by_name.get(qualified[element][: index + 1], set())
-                for index, (segment, declared) in enumerate(zip(given, qualified[element]))
-            )
-        )
-    )
-    if len(found) > 1:
-        raise ServiceError(
-            f"{focus!r} names {len(found)} elements of {version.ref.full_name}: {found}; "
-            "give the element's IRI"
-        )
-    if found:
-        return found[0]
-    if "::" not in focus and is_absolute_iri(focus) and (URIRef(focus), None, None) in graph:
-        return focus
-    raise ServiceError(
-        f"{focus!r} is not the declared short name or qualified name of an element of "
-        f"{version.ref.full_name}, nor the IRI of one"
-    )
-
-
 def element_name(normative: Graph, element: Node) -> str | None:
     """Return the declared short name of ``element`` in ``normative``, else its qualified
     name, else ``None``; the first in code point order when the element has several.
@@ -1843,7 +1730,7 @@ def run_intent(
     ``ref`` names a recorded ref by its name or its full name. Every recorded
     ref is derived from its commit and every configured source holon is read,
     as ``weft report`` builds the holons; the working tree's sources are not
-    read. ``focus`` names the focus element as :func:`focus_element` reads it
+    read. ``focus`` names the focus element as :func:`weft.runner.focus_element` reads it
     in the selected ref. The run's agent is minted, as ``{name}/{version}``,
     from the client name and version :func:`client_agent` reads from
     ``meta``, the request's ``_meta``, and ``handshake``, the client's
@@ -1855,10 +1742,10 @@ def run_intent(
     other project intent's is.
 
     Raises:
-        ServiceError: The client is refused as :func:`client_agent` states; the
-            configuration does not offer ``intent``; ``focus`` is not given;
-            ``ref`` is not a recorded ref; or ``focus`` is refused as
-            :func:`focus_element` states.
+        ServiceError: The client is refused as :func:`client_agent` states.
+        weft.runner.RunError: The configuration does not offer ``intent``;
+            ``focus`` is not given; ``ref`` is not a recorded ref; or ``focus``
+            is refused as :func:`weft.runner.focus_element` states.
         weft.intent.IntentError: ``intent`` is the project's and is refused as
             ``weft.intent.read_project_intent`` states.
         weft.refs.RefError: A ref, a configuration, a source, or a source
@@ -1872,46 +1759,15 @@ def run_intent(
         OSError: The configuration cannot be read.
     """
     client_name, client_version = client_agent(meta, handshake)
-    configuration = project_configuration(project)
-    named = str(project.configuration_file)
-    own = project_intents(project.root, configuration, named)
-    offered = sorted(configured.name for configured in configuration.intents)
-    if intent not in offered:
-        raise ServiceError(f"the model offers no intent {intent!r}; it offers {offered}")
-    definitions = shipped_definitions()
-    if intent in own:
-        definitions[intent] = read_project_intent(project.root, configuration, intent, named)
-    definition = definitions[intent]
-    if focus is None:
-        raise ServiceError(
-            f"the intent {intent!r} targets its focus shape {definition.focus} at a focus "
-            "element, and no focus was given; give focus, the element's declared short name, "
-            "qualified name, or IRI"
-        )
-    selected = recorded_ref(configuration, ref)
-    versions = derive_refs(
+    run = runner.run_in_checkout(
         project.root,
-        configuration,
-        project.configuration_file,
-        project.selection,
-        project.library,
-    )
-    (version,) = [derived for derived in versions if derived.ref == selected]
-    element = focus_element(version, focus)
-    sources = read_sources(project.root, configuration, versions)
-    run = runner.run_intent(
-        build_holons(
-            configuration,
-            versions,
-            sources,
-            definitions=definitions,
-            left_out=[name for name in own if name != intent],
-        ),
-        configuration,
-        definition,
-        selected.full_name,
-        element,
-        f"{client_name}/{client_version}",
+        intent,
+        ref,
+        focus,
+        configuration=project.configuration_file,
+        selection=project.selection,
+        library=project.library,
+        agent=f"{client_name}/{client_version}",
     )
     return run_output(run, client_name, client_version)
 

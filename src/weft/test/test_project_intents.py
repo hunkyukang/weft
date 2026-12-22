@@ -1,16 +1,18 @@
 """A project's own intents: the reader, the model holon, the runner's provenance, the
-service's tools, and the commands that read none (decision 0010, Project intents;
-docs/SPEC.md R7.9 to R7.11 and R7.13)."""
+service's tools, the command that runs one, and the commands that read none (decision 0010,
+Project intents; docs/SPEC.md R7.9 to R7.13)."""
 
+import json
 import os
 import re
 import shutil
+import sys
 
 import pytest
 from rdflib import OWL, RDF, RDFS, BNode, Graph, Literal, Namespace, URIRef
 from rdflib.compare import isomorphic
 
-from weft import intent, profile
+from weft import __version__, intent, profile
 from weft.configuration import CONFIGURATION_FILE, ConfigurationError, read_configuration
 from weft.holons import CGA, build_holons, capability, model_holon, source_holon, version_holon
 from weft.intent import (
@@ -24,6 +26,7 @@ from weft.intent import (
     read_project_intent,
     shipped_intents,
 )
+from weft.normative import escape_name
 from weft.refs import RefError
 from weft.test._checkout import ROOT, needs_checkout
 from weft.test._fprime import git
@@ -587,10 +590,10 @@ def served(top, library):
     return Project(top, top / CONFIGURATION_FILE, None, library, None)
 
 
-def run(project, name, ref="main", focus="P-1"):
+def run(project, name, ref="main", focus="P-1", client=CLIENT):
     from weft import service
 
-    return service.run_intent(project, name, ref, focus, {service.CLIENT_INFO_KEY: CLIENT})
+    return service.run_intent(project, name, ref, focus, {service.CLIENT_INFO_KEY: client})
 
 
 def listed(project):
@@ -665,36 +668,13 @@ def test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run(p
 
 
 def test_a_run_of_a_shipped_intent_reads_no_project_intent(pump, library, monkeypatch):
-    from weft import service
+    from weft import runner
 
     def unread(*_):
         raise AssertionError("a project intent is read")
 
-    monkeypatch.setattr(service, "read_project_intent", unread)
+    monkeypatch.setattr(runner, "read_project_intent", unread)
     assert run(served(pump, library), TASK)["origin"] == "shipped"
-
-
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        (replaced(f"[intent.{REVIEW}]", "[intent.reviw]"), 'intent."reviw" names neither'),
-        (replaced('"own/intents"', '"absent"'), "names 'absent', which is no directory"),
-        (lambda text: text, f'intent."{TASK}" names both'),
-    ],
-)
-def test_the_listing_and_a_run_refuse_a_table_or_a_value_that_names_no_one_intent(
-    pump, library, change, message
-):
-    edited(pump, {CONFIGURATION_FILE: change})
-    if "names both" in message:
-        write(pump, {f"own/intents/{TASK}/intent.toml": DEFINITION})
-    project = served(pump, library)
-    for call in (lambda: listed(project), lambda: run(project, TASK)):
-        with pytest.raises(ConfigurationError, match=re.escape(message)) as refused:
-            call()
-        if "names both" in message:
-            assert str(intent.INTENTS / TASK) in str(refused.value)
-            assert f"own/intents/{TASK}" in str(refused.value)
 
 
 def commanded(capsys, top, library, *arguments):
@@ -714,6 +694,116 @@ def commanded(capsys, top, library, *arguments):
     return status, captured.out, captured.err
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (replaced(f"[intent.{REVIEW}]", "[intent.reviw]"), 'intent."reviw" names neither'),
+        (replaced('"own/intents"', '"absent"'), "names 'absent', which is no directory"),
+        (lambda text: text, f'intent."{TASK}" names both'),
+    ],
+)
+def test_the_listing_and_a_projects_run_refuse_a_table_or_a_value_that_names_no_one_intent(
+    pump, library, capsys, change, message
+):
+    edited(pump, {CONFIGURATION_FILE: change})
+    if "names both" in message:
+        write(pump, {f"own/intents/{TASK}/intent.toml": DEFINITION})
+    project = served(pump, library)
+    errors = []
+    for call in (lambda: listed(project), lambda: run(project, REVIEW)):
+        with pytest.raises(ConfigurationError) as refused:
+            call()
+        errors.append(str(refused.value))
+    status, written, error = commanded(
+        capsys, pump, library, "intent", "run", REVIEW, "main", "--focus", "P-1"
+    )
+    assert (status, written) == (1, "")
+    for text in (*errors, error):
+        assert message in text
+        if "names both" in message:
+            assert str(intent.INTENTS / TASK) in text
+            assert f"own/intents/{TASK}" in text
+
+
+WITHOUT_A_PROJECT_TABLE = replaced(f"\n[intent.{REVIEW}]\n", "")(PROJECT_FILE)
+SHARED: dict[str, str | bytes] = {
+    f"own/intents/{TASK}/intent.toml": b"\xff",
+    f"own/intents/{TASK}/shape.ttl": "<a> <b>",
+}
+PROJECT_PROBLEMS: dict[str, dict[str, str | bytes]] = {
+    "a value that is no path": {
+        CONFIGURATION_FILE: PROJECT_FILE.replace("own/intents", "../intents")
+    },
+    "a value that names no directory": {
+        CONFIGURATION_FILE: PROJECT_FILE.replace("own/intents", "absent")
+    },
+    "a directory with a shipped intent's name": SHARED,
+    "a table that names no directory": {CONFIGURATION_FILE: PROJECT_FILE + "[intent.reviw]\n"},
+    "a malformed definition": {SHAPE_FILE: "<a> <b>"},
+}
+"""By problem with a project's intents: the files that state it."""
+
+
+def ran_by_command(capsys, top, library, *arguments):
+    """The status and the output of a ``weft intent run`` that starts, which writes nothing on
+    standard error."""
+    status, written, errors = commanded(capsys, top, library, "intent", "run", *arguments)
+    assert errors == ""
+    return status, json.loads(written)
+
+
+def without_identifiers(ran):
+    """``ran`` with its provenance as sorted lines, in which the identifiers and the times
+    that differ between two runs are one placeholder each."""
+    text = provenance_of(ran).serialize(format="ntriples")
+    for pattern in (
+        r"holon/working/[0-9a-f]+",
+        r"(?<=urn:prov:)\w+:[0-9a-f-]+",
+        r'"[^"]*"(?=\^\^<[^>]*#dateTime>)',
+    ):
+        text, count = re.subn(pattern, "_", text)
+        assert count, pattern
+    return {**ran, "provenance": sorted(text.splitlines())}
+
+
+@pytest.mark.parametrize("problem", PROJECT_PROBLEMS)
+def test_no_problem_with_a_projects_intents_stops_a_run_of_a_shipped_intent(
+    pump, library, capsys, monkeypatch, problem
+):
+    arguments = (TASK, "main", "--focus", "P-1")
+    project = served(pump, library)
+
+    def runs():
+        status, ran = ran_by_command(capsys, pump, library, *arguments)
+        return without_identifiers(run(project, TASK)), status, without_identifiers(ran)
+
+    write(pump, {CONFIGURATION_FILE: WITHOUT_PROJECT_INTENTS})
+    expected = runs()
+    assert expected[0]["origin"] == "shipped"
+    write(pump, {**FILES, **PROJECT_PROBLEMS[problem]})
+
+    def unlisted(*_):
+        raise AssertionError("a project's directory is listed")
+
+    monkeypatch.setattr(intent, "intent_directories", unlisted)
+    assert runs() == expected
+
+
+def test_a_table_that_names_no_shipped_intent_stops_every_run_without_the_intents_key(
+    pump, library, capsys
+):
+    own = replaced('intents = "own/intents"\n', "")(PROJECT_FILE)
+    write(pump, {CONFIGURATION_FILE: own})
+    project, message = served(pump, library), f'intent."{REVIEW}" names neither'
+    for call in (lambda: listed(project), lambda: run(project, TASK)):
+        with pytest.raises(ConfigurationError, match=re.escape(message)):
+            call()
+    for command in (("intent", "run", TASK, "main", "--focus", "P-1"), ("report", "main")):
+        status, written, error = commanded(capsys, pump, library, *command)
+        assert (status, written) == (1, "")
+        assert message in error
+
+
 def pages(directory):
     return {
         path.relative_to(directory).as_posix(): path.read_bytes()
@@ -722,17 +812,44 @@ def pages(directory):
     }
 
 
+def core_outputs(capsys, top, library, site):
+    """What each core command writes and ends with, and the pages ``weft docs`` writes."""
+    commands = (("check",), ("validate",), ("report", "main"), ("report", "main", "--json"))
+    ran = [commanded(capsys, top, library, *command) for command in commands]
+    ran.append(commanded(capsys, top, library, "docs", "main", "--output", str(site)))
+    written = pages(site)
+    if site.exists():
+        shutil.rmtree(site)
+    return ran, written
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        SHARED,
+        {**SHARED, CONFIGURATION_FILE: WITHOUT_A_PROJECT_TABLE},
+        *(
+            {CONFIGURATION_FILE: WITHOUT_A_PROJECT_TABLE.replace("own/intents", value)}
+            for value in ("../intents", "absent", "pump.sysml")
+        ),
+    ],
+)
+def test_no_core_command_changes_with_a_shared_name_or_an_unused_intents_value(
+    pump, library, capsys, tmp_path, problem
+):
+    pytest.importorskip("sysmlv2")
+    write(pump, {CONFIGURATION_FILE: WITHOUT_PROJECT_INTENTS})
+    expected = core_outputs(capsys, pump, library, tmp_path / "site")
+    assert [status for status, _, _ in expected[0]] == [0, 0, 0, 0, 0]
+    write(pump, {**FILES, **problem})
+    assert core_outputs(capsys, pump, library, tmp_path / "site") == expected
+
+
 def test_no_core_command_changes_with_a_malformed_project_intent(pump, library, capsys, tmp_path):
     pytest.importorskip("sysmlv2")
-    commands = (("check",), ("validate",), ("report", "main"), ("report", "main", "--json"))
-    site = tmp_path / "site"
 
     def outputs():
-        ran = [commanded(capsys, pump, library, *command) for command in commands]
-        ran.append(commanded(capsys, pump, library, "docs", "main", "--output", str(site)))
-        written = pages(site)
-        shutil.rmtree(site)
-        return ran, written
+        return core_outputs(capsys, pump, library, tmp_path / "site")
 
     write(pump, {CONFIGURATION_FILE: WITHOUT_PROJECT_INTENTS})
     expected = outputs()
@@ -818,15 +935,25 @@ def test_every_holon_graph_holds_the_triples_it_held_without_the_projects_intent
     assert all(name.startswith(model) for name in changed)
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            replaced(f"[intent.{REVIEW}]", "[intent.reviw]"),
+            'intent."reviw" names neither an intent Weft ships nor',
+        ),
+        (replaced('"own/intents"', '"absent"'), "project.intents names 'absent', which is no"),
+    ],
+)
 def test_report_and_docs_refuse_a_table_that_names_no_intent_and_name_it(
-    pump, library, capsys, tmp_path
+    pump, library, capsys, tmp_path, change, message
 ):
     pytest.importorskip("sysmlv2")
-    write(pump, {CONFIGURATION_FILE: PROJECT_FILE.replace(REVIEW, "reviw")})
+    edited(pump, {CONFIGURATION_FILE: change})
     for command in (("report", "main"), ("docs", "main", "--output", str(tmp_path / "site"))):
         status, written, errors = commanded(capsys, pump, library, *command)
         assert (status, written) == (1, "")
-        assert 'intent."reviw" names neither an intent Weft ships nor' in errors
+        assert message in errors
     assert not (tmp_path / "site").exists()
 
 
@@ -836,6 +963,143 @@ def test_report_lists_no_directory_when_every_table_names_a_shipped_intent(pump,
     write(pump, {CONFIGURATION_FILE: own})
     status, _, errors = commanded(capsys, pump, library, "report", "main")
     assert (status, errors) == (0, "")
+
+
+def test_the_command_the_function_and_the_service_give_one_result(
+    pump, library, capsys, monkeypatch
+):
+    project = served(pump, library)
+    from weft import runner, service
+
+    client = {"name": "weft", "version": __version__}
+    monkeypatch.setitem(sys.modules, "mcp", None)
+    for name, origin in ((REVIEW, "project"), (TASK, "shipped")):
+        tool = without_identifiers(run(project, name, client=client))
+        status, command = ran_by_command(capsys, pump, library, name, "main", "--focus", "P-1")
+        ran = runner.run_in_checkout(pump, name, "main", "P-1", library=library)
+        function = json.loads(json.dumps(service.run_output(ran, *client.values())))
+        assert without_identifiers(command) == without_identifiers(function) == tool
+        assert (ran.origin, command["origin"]) == (origin, origin)
+        assert status == (0 if command["passed"] else 1)
+        assert list(command) == list(service.RunOutput.__annotations__)
+
+
+def test_the_function_names_the_agent_and_reads_the_files_its_caller_gives(
+    pump, library, monkeypatch
+):
+    pytest.importorskip("sysmlv2")
+    from weft.runner import run_in_checkout
+    from weft.settings import Selection
+    from weft.standard_library import VARIABLE
+
+    monkeypatch.setenv(VARIABLE, str(library))
+    monkeypatch.chdir(pump.parent)
+    root = pump.relative_to(pump.parent)
+    ran = run_in_checkout(root, REVIEW, "refs/heads/main", "P-1")
+    assert ran.agent == f"{BASE}agent/{escape_name(f'weft/{__version__}')}"
+    assert (ran.focus, ran.ref.name) == (f"{BASE}requirement/P-1", "main")
+    text = PROJECT_FILE.replace('sources = ["*.sysml"]', 'sources = ["absent/*.sysml"]')
+    write(pump, {"other/weft.toml": text})
+    git(pump, "add", "-A")
+    ran = run_in_checkout(
+        root,
+        REVIEW,
+        "main",
+        "P-1",
+        configuration=root / "other" / "weft.toml",
+        selection=Selection(("*.sysml",)),
+        agent="ci/7",
+    )
+    assert ran.agent == f"{BASE}agent/ci%2F7"
+    assert ran.content is not None
+
+
+def test_the_command_runs_with_the_project_options_it_is_given(
+    pump, library, capsys, tmp_path, monkeypatch
+):
+    pytest.importorskip("sysmlv2")
+    from weft.cli import main
+    from weft.standard_library import VARIABLE
+
+    monkeypatch.setenv(VARIABLE, str(tmp_path / "absent"))
+    git(pump, "rm", "-q", CONFIGURATION_FILE)
+    text = PROJECT_FILE.replace('sources = ["*.sysml"]', 'sources = ["absent/*.sysml"]')
+    write(pump, {"other/weft.toml": text})
+    git(pump, "add", "-A")
+    options = {
+        "--root": pump,
+        "--configuration": pump / "other" / "weft.toml",
+        "--sources": "*.sysml",
+        "--library": library,
+    }
+    given = [str(part) for option in options.items() for part in option]
+    assert main(["intent", "run", REVIEW, "main", "--focus", "P-1", *given]) == 0
+    assert json.loads(capsys.readouterr().out)["passed"]
+
+
+def test_the_command_without_a_focus_ends_with_status_2(capsys):
+    from weft.cli import main
+
+    with pytest.raises(SystemExit) as ended:
+        main(["intent", "run", REVIEW, "main"])
+    assert ended.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "the following arguments are required: --focus" in captured.err
+
+
+CANNOT_START = {
+    "a refused definition": (
+        {SHAPE_FILE: "<a> <b>"},
+        (REVIEW, "main", "P-1"),
+        f"the project's intent 'review': {SHAPE_FILE} is not Turtle",
+    ),
+    "an intent that is not offered": (
+        {},
+        ("reviw", "main", "P-1"),
+        f"the model offers no intent 'reviw'; it offers ['{REVIEW}', '{TASK}']",
+    ),
+    "a table that names no intent": (
+        {CONFIGURATION_FILE: PROJECT_FILE + "[intent.reviw]\n"},
+        (REVIEW, "main", "P-1"),
+        'intent."reviw" names neither an intent Weft ships nor',
+    ),
+    "a ref that is not recorded": (
+        {},
+        (REVIEW, "other", "P-1"),
+        "'other' is not a recorded ref; the recorded refs are ['refs/heads/main']",
+    ),
+    "a name that a recorded branch and a recorded tag share": (
+        {CONFIGURATION_FILE: f'{PROJECT_FILE}[tag.main]\ncommit = "{"0" * 40}"\n'},
+        (REVIEW, "main", "P-1"),
+        "'main' names more than one recorded ref; give its full name",
+    ),
+    "a focus that names no element": (
+        {},
+        (REVIEW, "main", "P-2"),
+        "'P-2' is not the declared short name or qualified name of an element of",
+    ),
+}
+"""By case: the files changed, the run's arguments, and a text of its error."""
+
+
+@pytest.mark.parametrize("case", CANNOT_START)
+def test_a_run_that_cannot_start_writes_the_error_the_function_raises_and_no_output(
+    pump, library, capsys, case
+):
+    pytest.importorskip("sysmlv2")
+    from weft.cli import one_line
+    from weft.runner import run_in_checkout
+
+    changes, (name, ref, focus), message = CANNOT_START[case]
+    write(pump, changes)
+    with pytest.raises(ValueError, match=re.escape(message)) as raised:
+        run_in_checkout(pump, name, ref, focus, library=library)
+    status, written, errors = commanded(
+        capsys, pump, library, "intent", "run", name, ref, "--focus", focus
+    )
+    assert (status, written) == (1, "")
+    assert errors == f"weft: {one_line(str(raised.value))}\n"
 
 
 CORPUS_PATH = "models/profile-corpus"
@@ -926,18 +1190,98 @@ def test_the_corpus_intent_names_the_paths_a_requirement_lacks(corpus, library):
 
 
 @needs_checkout
-def test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial(corpus, library, tmp_path):
+def test_the_command_runs_the_corpus_intent_and_passes(corpus, library, capsys):
+    pytest.importorskip("sysmlv2")
+    status, ran = ran_by_command(
+        capsys, corpus, library, CORPUS_INTENT, "main", "--focus", "SYS-001"
+    )
+    assert (status, ran["passed"], ran["origin"], ran["findings"]) == (0, True, "project", [])
+    assert ran["agent"] == {
+        "iri": f"{CORPUS_BASE}agent/{escape_name(f'weft/{__version__}')}",
+        "name": "weft",
+        "version": __version__,
+    }
+    assert "@prefix iss: <https://example.org/weft/issue-vocab#> ." in ran["content"]
+    assert "@prefix oslc_rm: <http://open-services.net/ns/rm#> ." in ran["content"]
+    assert 'iss:title "Write the Weft profile package and alignment file"' in ran["content"]
+
+
+@needs_checkout
+def test_a_requirement_without_a_property_fails_the_function_and_the_command_by_its_path(
+    corpus, library, capsys
+):
+    pytest.importorskip("sysmlv2")
+    from weft.runner import run_in_checkout
+
+    ran = run_in_checkout(corpus, CORPUS_INTENT, "main", "SYS-003", library=library)
+    paths = {finding.path for finding in ran.findings}
+    assert OSLC_RM.trackedBy.n3() in paths
+    assert ran.content is None
+    status, written = ran_by_command(
+        capsys, corpus, library, CORPUS_INTENT, "main", "--focus", "SYS-003"
+    )
+    assert (status, written["passed"], written["content"]) == (1, False, None)
+    assert {finding["path"] for finding in written["findings"]} == paths
+
+
+@needs_checkout
+def test_no_core_command_changes_with_the_corpus_intent(corpus, library, capsys, tmp_path):
+    pytest.importorskip("sysmlv2")
     top = tmp_path.resolve() / "copy"
+    shutil.copytree(corpus.parents[1], top)
+    directory, site = top / CORPUS_PATH, tmp_path / "site"
+
+    def outputs():
+        ran = [
+            commanded(capsys, directory, library, *command)
+            for command in (
+                ("check",),
+                ("validate",),
+                ("report", "main"),
+                ("docs", "main", "--output", str(site)),
+            )
+        ]
+        return ran, pages(site)
+
+    offering = outputs()
+    path = directory / CONFIGURATION_FILE
+    text = path.read_text(encoding="utf-8")
+    without = replaced(f'intents = "{CORPUS_PATH}/intents"\n', "")(text)
+    path.write_text(replaced(f"[intent.{CORPUS_INTENT}]\n", "")(without), encoding="utf-8")
+    assert read_configuration(path).intents == ()
+    assert outputs() == offering
+    assert [status for status, _, _ in offering[0]] == [0, 0, 0, 0]
+
+
+def closing(corpus, directory):
+    """A copy of the corpus under ``directory`` that closes the intent's ``issues-main``."""
+    top = directory / "copy"
     shutil.copytree(corpus.parents[1], top)
     path = top / CORPUS_PATH / CONFIGURATION_FILE
     text = path.read_text(encoding="utf-8")
-    path.write_text(
-        replaced(
-            f"[intent.{CORPUS_INTENT}]\n",
-            f'[intent.{CORPUS_INTENT}]\nclosed = ["issues-main"]\n',
-        )(text),
-        encoding="utf-8",
+    closed = f'[intent.{CORPUS_INTENT}]\nclosed = ["issues-main"]\n'
+    path.write_text(replaced(f"[intent.{CORPUS_INTENT}]\n", closed)(text), encoding="utf-8")
+    return top
+
+
+@needs_checkout
+def test_a_closed_input_ends_the_command_with_a_denial_that_names_the_template(
+    corpus, library, capsys, tmp_path
+):
+    pytest.importorskip("sysmlv2")
+    top = closing(corpus, tmp_path.resolve())
+    status, ran = ran_by_command(
+        capsys, top / CORPUS_PATH, library, CORPUS_INTENT, "main", "--focus", "SYS-001"
     )
+    assert (status, ran["passed"], ran["content"], ran["health"]) == (1, False, None, None)
+    assert ran["denial"]["template"] == (
+        f"{CORPUS_BASE}holon/model/template/{CORPUS_INTENT}/source/issues-main"
+    )
+
+
+@needs_checkout
+def test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial(corpus, library, tmp_path):
+    top = closing(corpus, tmp_path.resolve())
     ran = run(served(top / CORPUS_PATH, library), CORPUS_INTENT, focus="SYS-001")
     assert ran["denial"] == {
         "template": f"{CORPUS_BASE}holon/model/template/{CORPUS_INTENT}/source/issues-main",
@@ -996,6 +1340,7 @@ CORPUS_RUNS = {
         test_the_corpus_intent_runs_on_a_requirement_that_holds_what_it_requires,
         test_the_corpus_intent_names_the_paths_a_requirement_lacks,
         test_a_closed_input_of_the_corpus_intent_ends_the_run_with_a_denial,
+        test_the_command_runs_the_corpus_intent_and_passes,
     ),
 }
 

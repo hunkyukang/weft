@@ -32,7 +32,7 @@ The client's documentation states the file this object belongs in and the key it
 | `render_view` | Renders a view of the model as PlantUML text |
 | `validate` | Runs the shapes over the working tree or a recorded ref, as `weft validate` does |
 | `list_intents` | Lists the intents `weft.toml` offers and the recorded refs |
-| `run_intent` | Runs one intent on a recorded ref and a focus element |
+| `run_intent` | Runs one intent on a recorded ref and a focus element, as `weft intent run` does |
 
 [Holons and intents](../holons-and-intents.md) explains what an intent is, what a run of one returns, and how to read its definition.
 
