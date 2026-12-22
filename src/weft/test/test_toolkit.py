@@ -231,8 +231,26 @@ def test_requirements_minted_under_two_bases_do_not_collide(library, tmp_path, t
 def test_a_source_that_does_not_parse_fails(library, tmp_path):
     source = tmp_path / "model.sysml"
     source.write_text("package P { part first; }", encoding="utf-8")
-    with pytest.raises(toolkit.ToolkitError, match=r"model\.sysml does not parse"):
+    with pytest.raises(toolkit.ToolkitError) as raised:
         toolkit.full_json(tmp_path, [source], library)
+    assert str(raised.value) == (
+        "sources that do not parse:\nmodel.sysml:1:18: expected `;` or `{`, found `first`"
+    )
+
+
+def test_the_parse_errors_are_reported_before_the_references_they_leave_unresolved(library):
+    sources = [
+        ("a.sysml", "package Use {\n\tprivate import Lib::*;\n\tpart v : Valve;\n}\n"),
+        ("b.sysml", "package Lib {\n\tpart def Valve;\n\tpart def Pipe\n}\n"),
+        ("c.sysml", "package Open {\n"),
+    ]
+    with pytest.raises(toolkit.ToolkitError) as raised:
+        toolkit.export_texts(sources, library)
+    assert str(raised.value).splitlines() == [
+        "sources that do not parse:",
+        "b.sysml:3:15: missing `;` at end of declaration",
+        "c.sysml:2:1: expected `}` closing package body, found `end of input`",
+    ]
 
 
 def test_a_project_source_with_a_packaged_sources_name_is_refused(tmp_path):

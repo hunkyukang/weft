@@ -519,6 +519,25 @@ def test_check_writes_one_line_per_finding_and_fails(configured, capsys):
     assert (captured.out, captured.err) == (f"{UNRESOLVED}\n", "")
 
 
+def test_a_parse_error_in_an_imported_package_is_named_with_its_position(configured, capsys):
+    (configured / "valves.sysml").write_text(
+        "package Valves {\n\tpart def Valve\n}\n", encoding="utf-8"
+    )
+    (configured / "use.sysml").write_text(
+        "package Use {\n\tprivate import Valves::*;\n\tpart v : Valve;\n}\n", encoding="utf-8"
+    )
+    commit(configured)
+    for arguments, status in (
+        (["validate"], 2),
+        (["validate", "main"], 2),
+        (["report", "main"], 1),
+    ):
+        assert main(arguments) == status
+        assert errors(capsys) == [
+            "weft: sources that do not parse: valves.sysml:2:16: missing `;` at end of declaration"
+        ]
+
+
 def test_check_reports_a_satisfy_target_that_names_a_definition_at_the_target(configured, capsys):
     (configured / "claim.sysml").write_text(SATISFIED_BY_A_DEFINITION, encoding="utf-8")
     git(configured, "add", "-A")

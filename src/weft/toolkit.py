@@ -197,7 +197,8 @@ def export_texts(
         ToolkitError: A source does not parse, the toolkit reports a reference
             it cannot resolve, two requirements share a short name
             (:func:`requirement_collisions`), each written as
-            :meth:`Collision.line` writes it, or the toolkit fails.
+            :meth:`Collision.line` writes it, or the toolkit fails. The
+            message holds only the parse errors when a source does not parse.
     """
     project = list(project)
     packaged = list(packaged)
@@ -206,13 +207,18 @@ def export_texts(
         raise ValueError(f"project sources {clashes} have the names of packaged sources")
     sources = sorted(project + packaged)
     try:
-        unresolved = [
-            f"{finding.unit}:{finding.line}:{finding.col}: {finding.message}"
-            for finding in sysmlv2.check(sources, lib=str(library))
-            if finding.stage == "referential"
-        ]
-        if unresolved:
-            raise ToolkitError("unresolved references:\n" + "\n".join(unresolved))
+        findings = sysmlv2.check(sources, lib=str(library))
+        for stage, heading in (
+            (PARSE, "sources that do not parse"),
+            ("referential", "unresolved references"),
+        ):
+            found = [
+                f"{finding.unit}:{finding.line}:{finding.col}: {finding.message}"
+                for finding in findings
+                if finding.stage == stage
+            ]
+            if found:
+                raise ToolkitError(f"{heading}:\n" + "\n".join(found))
         session = sysmlv2.Session.from_sources(sources)
         session.load_library(str(library))
         collisions = requirement_collisions(session, configuration)
