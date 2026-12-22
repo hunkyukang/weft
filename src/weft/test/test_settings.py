@@ -145,6 +145,17 @@ def test_a_git_file_that_names_a_missing_directory_is_not_given_git_init(tmp_pat
         assert "git init" not in refused_configuration(directory)
 
 
+def test_without_git_on_the_path_git_init_is_not_named(tmp_path, monkeypatch):
+    directory = tmp_path / "project"
+    directory.mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(refs.RefError, match="git is not on the path"):
+        refs.top_level(directory)
+    message = refused_configuration(directory)
+    assert "run weft init" in message
+    assert "git init" not in message
+
+
 def test_git_init_is_named_whatever_language_git_writes_its_errors_in(tmp_path, monkeypatch):
     def translated(command, *, env=None, **options):
         written = (
