@@ -38,6 +38,8 @@ One query reads the requirements of the model, and one reads the results of the 
 
 A query copies the triples of its whole input that the shape names, and the shape's paths select those of the focus element. A query file holds no comment.
 
+Every property in the path of a property shape at Violation severity must be in the `CONSTRUCT` part of one of the intent's queries, and Weft refuses the intent when one is not. A shape that states no `sh:severity` is at Violation severity. Here `TestNameShape` requires `oslc_rm:validatedBy`, which `validated-requirement.rq` constructs, and `tst:name`, which the shipped `test-inventory.rq` constructs. [The rules a definition must meet](../holons-and-intents.md#the-rules-a-definition-must-meet) lists the other rules.
+
 ## Offering the intent
 
 `weft.toml` gains the key `intents`, which names the directory as a path from the top level of the repository, and a table that offers the intent. The rest of the file is as the earlier pages left it:

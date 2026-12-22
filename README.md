@@ -128,7 +128,7 @@ kind = "ticket"
 
 ## Intents
 
-An intent states the facts one task needs about one element, as a SHACL shape and one query per input. `weft intent run` runs an intent the configuration offers on a recorded ref and a focus element, given by its declared short name, its qualified name, or its IRI:
+An intent states the facts one task needs about one element, as a SHACL shape and one query per input. `weft intent run` runs an intent the configuration offers on a recorded ref and a focus element, given by its declared short name, its qualified name, or its IRI. This example needs the table `[intent.verification-task]` in `weft.toml` and a source of the adapter `dictionary`:
 
 ```sh
 weft intent run verification-task main --focus SYS-001
