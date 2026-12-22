@@ -41,7 +41,7 @@ python -m pip install sysmlv2-*.whl
 python -m pip install "mdd_weft-<version>-py3-none-any.whl[mcp]"
 ```
 
-An environment `uv venv` makes has no pip. In it, `pip install` runs another interpreter's pip, when one is on the path, and does not install into the environment, and `python -m pip` fails with `No module named pip`. `uv pip install` takes the same arguments and installs into the active environment.
+`uv venv` makes an environment without pip unless it is given `--seed`. In an environment without pip, `pip install` runs another interpreter's pip, when one is on the path, and does not install into the environment, and `python -m pip` fails with `No module named pip`. `uv pip install` takes the same arguments and installs into the active environment.
 
 On Windows, activate the environment with `.venv\Scripts\activate` and give each wheel's full file name. The `mcp` extra installs the MCP Python SDK that `weft mcp` needs; `weft report` works without it.
 
@@ -102,6 +102,8 @@ git sparse-checkout set sysml.library
 git fetch --depth 1 --filter=blob:none origin <commit>
 git checkout FETCH_HEAD
 ```
+
+Each command that reads the library, except `weft mcp`, lets sysml-toolkit keep a prepared copy of it in a per-user cache directory, which is `~/.cache/sysmlv2` on Linux unless `XDG_CACHE_HOME` is set, and which the environment variable `SYSMLV2_CACHE_DIR` moves ([Connecting an agent](guide/agent.md) describes the cache of `weft mcp`).
 
 ## Windows with WSL
 

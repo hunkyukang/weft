@@ -183,7 +183,7 @@ $ echo $?
 1
 ```
 
-The IRI of a requirement is minted from its short name, so two requirements with one short name under one base would share an IRI. A requirement definition, a concern, and a concern definition are minted the same way, so a requirement also collides with its own definition when both have one short name. `weft validate`, `weft report`, and `weft docs` stop on the same finding. `weft check` of Weft 0.0.3 did not report it, so a model that passed that version can fail a later one. Each requirement and each definition is given a short name of its own.
+The IRI of a requirement is minted from its short name, so two requirements with one short name under one base would share an IRI. A requirement definition, a concern, and a concern definition are minted the same way, so a requirement also collides with its own definition when both have one short name. `weft validate` stops on the same finding. `weft report main` and `weft docs main` read the commit and not the working tree, so they stop on it once the file is committed. `weft check` of Weft 0.0.3 did not report it, so a model that passed that version can fail a later one. Each requirement and each definition is given a short name of its own.
 
 ## `expected a name` after a `doc` comment
 
