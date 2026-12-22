@@ -219,9 +219,8 @@ class Link(NamedTuple):
     """``trackedBy``, ``implementedBy``, or ``validatedBy`` for a trace link of the
     model, or ``tag`` for a test a test inventory tags with the requirement."""
     state: str | None = None
-    """An issue's state in the ref's issue snapshot: ``open`` or ``closed``, followed by
-    its state reason when the snapshot gives one (``closed: completed``,
-    ``open: reopened``), or ``not synchronized`` for an issue it does not hold. A
+    """An issue's state in the ref's issue snapshot: ``open`` or ``closed``, or ``not
+    synchronized`` for an issue the snapshot does not hold. A
     test's state, its parts separated by ``, ``: ``inventoried`` or ``not inventoried``
     for a test a ``validatedBy`` key names on a ref paired with a test inventory, and
     then, when the model has a test report, each latest result of the test as
@@ -230,6 +229,9 @@ class Link(NamedTuple):
     parts: tuple[str | Result, ...] = ()
     """A test's state as its parts, in order, each result as a :class:`Result`; empty for
     an issue, a commit, and a test with no state. :func:`as_data` does not write it."""
+    state_reason: str | None = None
+    """The state reason the snapshot gives an issue, such as ``completed``, ``not_planned``,
+    or ``reopened``; ``None`` when it gives none, and for a commit or a test."""
 
 
 class Entry(NamedTuple):
@@ -563,6 +565,16 @@ def gap_text(gap: Gap) -> str:
     return f"{gap.subject.label} {relation} {gap.element.label}"
 
 
+def link_basis(value: Link) -> str:
+    """Return the text of a link's basis and then its state, with an issue's state reason
+    after its state (``trackedBy, closed: completed``).
+    """
+    if value.state is None:
+        return value.basis
+    reason = "" if value.state_reason is None else f": {value.state_reason}"
+    return f"{value.basis}, {value.state}{reason}"
+
+
 def cell_value(value: Any) -> str:
     """Return the text one value of a row's or a component's column is rendered as."""
     if isinstance(value, Labeled):
@@ -573,9 +585,7 @@ def cell_value(value: Any) -> str:
             return f"{value.element.label} ({verdict})"
         return f"{value.element.label} ({verdict}, through {value.through.label})"
     if isinstance(value, Link):
-        if value.state is None:
-            return f"{value.target.label} ({value.basis})"
-        return f"{value.target.label} ({value.basis}, {value.state})"
+        return f"{value.target.label} ({link_basis(value)})"
     if isinstance(value, Entry):
         return f"{value.entry.label} ({value.kind})"
     if isinstance(value, Gap):
@@ -647,18 +657,16 @@ def ancestors(covering: Mapping[str, set[Node]], iri: str) -> set[Node]:
     return found
 
 
-def issue_states(graph: Graph) -> dict[str, str]:
+def issue_states(graph: Graph) -> dict[str, tuple[str, str | None]]:
     """Return the state of each issue of ``graph``'s issue snapshots, by its IRI.
 
-    A state is ``open`` or ``closed``, followed by the state reason when the
-    snapshot gives one (``closed: completed``).
+    A state is ``open`` or ``closed``, with the state reason, or ``None`` when
+    the snapshot gives none.
     """
-    states = {}
-    for solution in select(graph, "issue-states.rq"):
-        reason = text(solution.get("reason"))
-        state = str(solution["state"])
-        states[str(solution["issue"])] = f"{state}: {reason}" if reason else state
-    return states
+    return {
+        str(solution["issue"]): (str(solution["state"]), text(solution.get("reason")) or None)
+        for solution in select(graph, "issue-states.rq")
+    }
 
 
 def latest_results(results: Graph) -> dict[str, tuple[Result, ...]]:
@@ -768,10 +776,10 @@ def analyze(
     uninventoried: set[tuple[Node, Node]] = set()
     for solution in select(graph, "requirement-links.rq"):
         target, column, basis = solution["target"], str(solution["column"]), str(solution["basis"])
-        state = None
+        state = reason = None
         parts: list[str | Result] = []
         if states is not None and column == "issues":
-            state = states.get(str(target), NOT_SYNCHRONIZED)
+            state, reason = states.get(str(target), (NOT_SYNCHRONIZED, None))
             if str(target) not in states:
                 unsynchronized.add((solution["requirement"], target))
         if column == "tests":
@@ -783,7 +791,7 @@ def analyze(
                 parts += latest.get(str(target), (NO_RESULT,))
             rendered = (part if isinstance(part, str) else result_text(part) for part in parts)
             state = ", ".join(rendered) or None
-        link = Link(link_target(graph, target, key_bases or {}), basis, state, tuple(parts))
+        link = Link(link_target(graph, target, key_bases or {}), basis, state, tuple(parts), reason)
         columns[str(solution["requirement"])][column].add(link)
     rows = tuple(
         sorted(
@@ -868,7 +876,7 @@ def analyze(
     if states is not None:
         with_gap = {gap.subject.iri for found in by_kind.values() for gap in found}
         for row in rows:
-            closed = all((link.state or "").startswith("closed") for link in row.issues)
+            closed = all(link.state == "closed" for link in row.issues)
             if row.issues and closed and row.requirement.iri in with_gap:
                 by_kind[CLOSED_ISSUES].add(Gap(CLOSED_ISSUES, row.requirement))
         for element, issue in unsynchronized:
@@ -1263,7 +1271,7 @@ def comparable(
     def compared(row: Row) -> Row:
         issues, tests = row.issues, row.tests
         if "issues" in columns:
-            issues = tuple(link._replace(state=None) for link in issues)
+            issues = tuple(link._replace(state=None, state_reason=None) for link in issues)
         if "tests" in columns:
             tests = ordered(model_link(link, labels) for link in tests if link.basis != TAG)
         return row._replace(issues=issues, tests=tests)
@@ -1451,7 +1459,7 @@ def state_markup(value: Link, commits: Mapping[str, str]) -> Markup:
     none, to its IRI, written by ``weft.markdown.link``. Every other part is text.
     """
     if not value.parts:
-        return markup("{}", value.basis if value.state is None else f"{value.basis}, {value.state}")
+        return markup("{}", link_basis(value))
     parts = [
         markup("{} at {}", part.outcome, link(commits.get(part.commit, part.commit), part.commit))
         if isinstance(part, Result)
@@ -1608,7 +1616,8 @@ def result_links(rows: Iterable[Row], commits: Mapping[str, str]) -> dict[str, M
 def described(
     changed: Changed, headings: Mapping[str, str], tests: Mapping[str, Markup] | None = None
 ) -> Markup:
-    """Return the changes of one requirement or component as one Markdown table cell.
+    """Return the changes of one requirement or component as one Markdown table cell, with
+    each value on a line of its own.
 
     A value of the ``tests`` column that ``tests`` has is written as it holds
     it, and every other value as text.
@@ -1618,7 +1627,8 @@ def described(
         written = (tests or {}) if change.column == "tests" else {}
         values = [markup("+{}", written.get(value, value)) for value in change.added]
         values += [markup("-{}", written.get(value, value)) for value in change.removed]
-        lines.append(markup("{}: {}", headings[change.column], joined(", ", values)))
+        first, *rest = values or [BLANK]
+        lines += [markup("{}: {}", headings[change.column], first), *rest]
     return cell(lines)
 
 
@@ -1695,11 +1705,16 @@ def as_data(value: Any) -> Any:
     """Return a report, a comparison, or any value they hold as JSON-serializable data.
 
     A named tuple becomes an object keyed by its field names, except a
-    :class:`Link`'s ``parts``, a :class:`Report`'s ``short_names``, and each field
+    :class:`Link`'s ``parts`` and a ``state_reason`` that is ``None``, a
+    :class:`Report`'s ``short_names``, and each field
     of :data:`OMITTED_WHEN_EMPTY` that holds no value, and any other tuple a list.
     """
     if isinstance(value, tuple) and hasattr(value, "_asdict"):
-        omitted = {"parts"} if isinstance(value, Link) else set()
+        omitted = set()
+        if isinstance(value, Link):
+            omitted.add("parts")
+            if value.state_reason is None:
+                omitted.add("state_reason")
         if isinstance(value, Report):
             omitted.add("short_names")
         for kind, fields in OMITTED_WHEN_EMPTY.items():

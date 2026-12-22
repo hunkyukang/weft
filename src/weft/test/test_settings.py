@@ -1,12 +1,13 @@
 """Model settings, configuration discovery, and a project's first configuration (decision 0021)."""
 
 import shutil
+import subprocess
 import tomllib
 
 import pytest
 from rdflib import URIRef
 
-from weft import profile
+from weft import profile, refs
 from weft.configuration import (
     ConfigurationError,
     ModelSettings,
@@ -111,6 +112,50 @@ def test_the_search_stops_at_the_top_level_of_the_git_working_tree(working_tree)
     message = str(raised.value)
     assert message.startswith(f"no weft.toml in {working_tree / 'project'} ")
     assert "weft init" in message and "--configuration" in message
+
+
+def refused_configuration(directory):
+    with pytest.raises(ConfigurationError) as raised:
+        discover(directory)
+    return str(raised.value)
+
+
+@pytest.mark.parametrize("bare", [False, True])
+def test_a_repository_whose_owner_git_refuses_is_not_given_git_init(tmp_path, monkeypatch, bare):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    directory = tmp_path / "not a git repository"
+    directory.mkdir()
+    git(directory, "init", "-q", *(["--bare"] if bare else []))
+    (tmp_path / "gitconfig").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    with pytest.raises(refs.RefError, match="dubious ownership"):
+        refs.top_level(directory)
+    assert "git init" not in refused_configuration(directory)
+
+
+def test_a_git_file_that_names_a_missing_directory_is_not_given_git_init(tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    (tmp_path / ".git").write_text(f"gitdir: {tmp_path / 'moved'}\n", encoding="utf-8")
+    (tmp_path / "below").mkdir()
+    for directory in (tmp_path, tmp_path / "below"):
+        assert "git init" not in refused_configuration(directory)
+
+
+def test_git_init_is_named_whatever_language_git_writes_its_errors_in(tmp_path, monkeypatch):
+    def translated(command, *, env=None, **options):
+        written = (
+            b"fatal: not a git repository (or any of the parent directories): .git\n"
+            if (env or {}).get("LC_ALL") == "C"
+            else b"Schwerwiegend: Kein Git-Repository: .git\n"
+        )
+        return subprocess.CompletedProcess(command, 128, b"", written)
+
+    monkeypatch.setattr(refs.subprocess, "run", translated)
+    assert "run git init and then weft init" in refused_configuration(tmp_path)
 
 
 def test_outside_a_git_working_tree_only_the_directory_is_searched(tmp_path, monkeypatch):

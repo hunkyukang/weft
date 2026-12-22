@@ -399,7 +399,12 @@ def test_an_issue_snapshot_gives_each_linked_issue_its_state_and_the_issue_gaps(
     assert by_kind(synchronized_analysis.gaps) == {**FIXTURE_GAPS, **FIXTURE_ISSUE_GAPS}
     assert set(FIXTURE_ISSUE_GAPS) == {kind.name for kind in ISSUE_GAP_KINDS}
     rows = synchronized_analysis.rows
-    states = {row.requirement.label: [link.state for link in row.issues] for row in rows}
+    states = {
+        row.requirement.label: [
+            report.link_basis(link).removeprefix("trackedBy, ") for link in row.issues
+        ]
+        for row in rows
+    }
     assert states == FIXTURE_ISSUE_STATES
     first = row_of(rows, "GAP-1")
     assert [report.cell_value(link) for link in first.issues] == [f"{ISSUE}1 (trackedBy, open)"]
@@ -422,8 +427,8 @@ def test_every_issue_of_a_requirement_is_closed_for_it_to_be_listed_whatever_the
     third = URIRef(row_of(synchronized_analysis.rows, "GAP-3").requirement.iri)
     graph.add((third, TRACKED_BY, URIRef(f"{ISSUE}1")))
     analysis = analyze(graph, issues_synchronized=True)
-    states = [link.state for link in row_of(analysis.rows, "GAP-3").issues]
-    assert states == ["open", "closed: not_planned"]
+    states = [(link.state, link.state_reason) for link in row_of(analysis.rows, "GAP-3").issues]
+    assert states == [("open", None), ("closed", "not_planned")]
     assert "closed-issues" not in by_kind(analysis.gaps)
 
 
@@ -1090,7 +1095,7 @@ def test_a_changed_row_paired_by_its_short_name_is_rendered_with_its_changes():
         "refs/tags/v1",
         "a" * 40,
         (),
-        (requirement_row(old, "old"),),
+        (requirement_row(old, "old, wet"),),
         (),
         (),
         short_names=((old, "R-1"),),
@@ -1099,13 +1104,30 @@ def test_a_changed_row_paired_by_its_short_name_is_rendered_with_its_changes():
         "refs/heads/main",
         "b" * 40,
         (),
-        (requirement_row(new, "new"),),
+        (requirement_row(new, "new, dry"),),
         (),
         (),
         short_names=((new, "R-1"),),
     )
     lines = render_comparison(compare(base, other)).splitlines()
-    assert "| changed | R-1 | Text: +new, -old |" in lines
+    assert "| changed | R-1 | Text: +new, dry<br>-old, wet |" in lines
+
+
+def test_a_column_that_loses_one_of_two_equal_values_is_named_without_a_value():
+    def satisfying(iri, *requirements):
+        return report.Component(
+            report.Labeled(iri, "CMP-1"),
+            tuple(report.Labeled(requirement, "R-1") for requirement in requirements),
+            (),
+        )
+
+    comparison = compared_components(
+        (satisfying("urn:x:c", "urn:x:r1", "urn:x:r2"),),
+        (),
+        (satisfying("urn:x:c", "urn:x:r1"),),
+        (),
+    )
+    assert "| changed | CMP-1 | Satisfies:  |" in render_comparison(comparison).splitlines()
 
 
 def test_only_the_unpaired_nodes_that_hold_a_short_name_are_counted():
@@ -1209,7 +1231,8 @@ def test_weft_report_shows_each_linked_issues_state_without_a_network_request(
         {
             "target": {"iri": f"{ISSUE}3", "label": "issue:3"},
             "basis": "trackedBy",
-            "state": "closed: completed",
+            "state": "closed",
+            "state_reason": "completed",
         }
     ]
     assert {gap["kind"] for gap in data["gaps"]} == {*FIXTURE_GAPS, *FIXTURE_ISSUE_GAPS}
@@ -1754,11 +1777,11 @@ def test_a_synchronized_issue_is_its_key_linked_to_its_iri_with_its_state_in_num
     analysis = analyze(graph, KEY_BASES, issues_synchronized=True)
     (row,) = analysis.rows
     base = KEY_BASES["issue"]
-    assert [(link.target.label, link.state) for link in row.issues] == [
-        ("issue:9", "closed: not_planned"),
-        ("issue:10", "open"),
-        ("issue:20", "not synchronized"),
-        ("issue:100", "not synchronized"),
+    assert [(link.target.label, link.state, link.state_reason) for link in row.issues] == [
+        ("issue:9", "closed", "not_planned"),
+        ("issue:10", "open", None),
+        ("issue:20", "not synchronized", None),
+        ("issue:100", "not synchronized", None),
     ]
     line = matrix_line(render_report(fixture_report(analysis), KEY_BASES), "R1")
     assert (
@@ -1777,7 +1800,13 @@ def test_a_synchronized_issue_is_its_key_linked_to_its_iri_with_its_state_in_num
     assert data["rows"][0]["issues"][0] == {
         "target": {"iri": f"{base}9", "label": "issue:9"},
         "basis": "trackedBy",
-        "state": "closed: not_planned",
+        "state": "closed",
+        "state_reason": "not_planned",
+    }
+    assert data["rows"][0]["issues"][1] == {
+        "target": {"iri": f"{base}10", "label": "issue:10"},
+        "basis": "trackedBy",
+        "state": "open",
     }
     unlabeled = analyze(graph, issues_synchronized=True).rows[0].issues
     assert [link.target.label for link in unlabeled] == [f"{base}{n}" for n in (9, 10, 20, 100)]
@@ -1807,7 +1836,7 @@ def test_a_comparison_states_an_issues_key_and_its_state_on_each_side():
     comparison = compare(base, other)
     rendered = render_comparison(comparison)
     assert (
-        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
+        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed)<br>"
         "-issue:9 (trackedBy, open) |"
     ) in rendered.splitlines()
     assert "issue:10" not in rendered
@@ -1945,8 +1974,12 @@ def test_one_report_states_issue_state_and_test_results_without_a_network_reques
     assert data["inventories"] == ["inventory"]
     assert data["results"] == ["results"]
     (sixth,) = [row for row in data["rows"] if row["requirement"]["label"] == "GAP-6"]
-    assert sixth["issues"][0]["state"] == "closed: completed"
+    assert (sixth["issues"][0]["state"], sixth["issues"][0]["state_reason"]) == (
+        "closed",
+        "completed",
+    )
     assert sixth["tests"][0]["target"] == {"iri": TEST_FLOW, "label": TEST_FLOW_KEY}
+    assert "state_reason" not in sixth["tests"][0]
     assert {gap["kind"] for gap in data["gaps"]} == {
         *FIXTURE_GAPS,
         *FIXTURE_ISSUE_GAPS,
@@ -1972,9 +2005,10 @@ def test_a_comparison_states_issue_state_test_results_and_the_test_gap_on_each_s
     comparison = compare(base, other)
     rendered = render_comparison(comparison, KEY_BASES).splitlines()
     assert (
-        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed), "
+        "| changed | R1 | Issues: +issue:9 (trackedBy, closed: completed)<br>"
         "-issue:9 (trackedBy, open)<br>"
-        f"Tests: +suite.case10 (validatedBy, inventoried, passed at [c2](<{NUMBERED}commit/c2>)), "
+        f"Tests: +suite.case10 (validatedBy, inventoried, passed at [c2](<{NUMBERED}commit/c2>))"
+        "<br>"
         "-test:suite.case10 (validatedBy, not inventoried, "
         f"failed at [c1](<{NUMBERED}commit/c1>)) |"
     ) in rendered

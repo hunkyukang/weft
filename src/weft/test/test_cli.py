@@ -97,6 +97,17 @@ def test_report_finds_the_configuration_from_a_directory_below_it(
     assert capsys.readouterr().out.startswith("# Traceability of refs/heads/main\n")
 
 
+@pytest.mark.parametrize(
+    "command",
+    [[], ["report"], ["docs"], ["mcp"], ["check"], ["validate"], ["init"], ["library"], ["sync"]],
+)
+def test_the_help_holds_no_restructuredtext_markup(capsys, command):
+    with pytest.raises(SystemExit) as exited:
+        main([*command, "--help"])
+    assert exited.value.code == 0
+    assert "`" not in capsys.readouterr().out
+
+
 def test_an_option_overrides_the_model_table(project, library, monkeypatch, capsys):
     monkeypatch.setenv(VARIABLE, str(library))
     assert main([*INIT, "--profile"]) == 0
@@ -219,6 +230,38 @@ def test_init_names_git_init_outside_a_git_working_tree(tmp_path, monkeypatch, c
     (error,) = errors(capsys)
     assert error.endswith("is not in a git working tree; run git init first")
     assert not (directory / "weft.toml").exists()
+
+
+def test_a_command_outside_a_git_working_tree_names_git_init_before_weft_init(
+    tmp_path, library, monkeypatch, capsys
+):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    monkeypatch.setenv(VARIABLE, str(library))
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
+    directory = tmp_path.resolve() / "plain"
+    directory.mkdir()
+    monkeypatch.chdir(directory)
+    for arguments in (["report", "main"], ["sync", "issues"]):
+        assert main(arguments) == 1
+        assert errors(capsys) == [
+            f"weft: no weft.toml in {directory}, which is not in a git working tree; run git "
+            "init and then weft init to write one, or give --configuration"
+        ]
+
+
+def test_a_command_in_a_bare_repository_does_not_name_git_init(
+    tmp_path, library, monkeypatch, capsys
+):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    monkeypatch.setenv(VARIABLE, str(library))
+    git(tmp_path, "init", "-q", "--bare")
+    monkeypatch.chdir(tmp_path)
+    assert main(["report", "main"]) == 1
+    (error,) = errors(capsys)
+    assert "git init" not in error and "--configuration" in error
 
 
 def test_a_command_without_a_configuration_names_weft_init(project, library, monkeypatch, capsys):
@@ -1372,6 +1415,46 @@ def test_escaped_writes_the_line_and_paragraph_separators():
     assert cli.escaped("a\u2028b\u2029c\x85d") == "a\\u2028b\\u2029c\\x85d"
 
 
+SPLITLINES_BOUNDARIES = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+BOUNDARIES_ESCAPED = r"\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+def test_a_finding_keeps_the_text_after_a_character_that_is_no_line_end():
+    text = f"a{SPLITLINES_BOUNDARIES}b{SPLITLINES_BOUNDARIES}"
+    written = f"a{BOUNDARIES_ESCAPED}b{BOUNDARIES_ESCAPED}"
+    checked = {
+        "findings": [
+            {
+                "span": {"path": text, "start": {"line": 3, "column": 1}},
+                "severity": "error",
+                "message": f"{text}\r\nsecond\rthird\nfourth",
+            }
+        ]
+    }
+    assert cli.render_check(cast("CheckOutput", checked)) == (
+        f"{written}:3:1: error: {written} (and 3 more)"
+    )
+
+
+@pytest.mark.parametrize("blank", ["\u00a0", "\x1c"])
+def test_a_first_line_that_holds_only_whitespace_does_not_hide_the_text(blank):
+    assert cli.one_line(f"{blank}\nreal") == "real"
+    assert cli.one_line(f" {blank}real\t\n{blank}\n") == f"{blank}real"
+
+
+def test_validate_writes_the_whole_message_of_a_shape_that_holds_a_line_separator(
+    configured, capsys
+):
+    committed_policy(
+        configured,
+        "ex:Named a sh:NodeShape ; sh:targetClass sysml:RequirementUsage ;\n"
+        "    sh:property [ sh:path tk:declaredName ; sh:maxCount 0 ;\n"
+        '        sh:message "no\\u2028name" ] .\n',
+    )
+    assert main(["validate"]) == 1
+    assert "  R-1: no\\u2028name" in capsys.readouterr().out.splitlines()
+
+
 def test_an_untracked_path_with_a_line_separator_is_named_escaped(configured, capsys):
     (configured / "a\u2028b.sysml").write_text("package Untracked;\n", encoding="utf-8")
     assert main(["check"]) == 0
@@ -1584,6 +1667,60 @@ def test_check_says_collisions_were_checked_per_library_package_when_the_configu
     assert captured.err == f"{PER_PACKAGE}{reason}\n"
 
 
+def shared_short_names(configured, *names):
+    (configured / "pump.sysml").write_text(
+        MODEL + "".join(f"package {name} {{ requirement <'R-1'> r; }}\n" for name in names),
+        encoding="utf-8",
+    )
+    commit(configured)
+
+
+SHARED_SHORT_NAME = (
+    "requirement short names declared twice: pump.sysml:10:33: error: the requirement "
+    "short name 'R-1' of A::r is declared by Pump::mass at pump.sysml:6:22 too, and both would "
+    "be minted as requirement/R-1"
+)
+
+
+def test_a_line_that_counts_the_working_trees_collisions_names_the_command_that_lists_them(
+    configured, capsys
+):
+    shared_short_names(configured, "A", "B")
+    assert main(["validate"]) == 2
+    assert errors(capsys) == [
+        f"weft: {SHARED_SHORT_NAME} (and 1 more); weft check lists each one in the working tree"
+    ]
+    assert main(["check"]) == 1
+    listed = capsys.readouterr().out.splitlines()
+    assert [line.split(": ")[0] for line in listed] == ["pump.sysml:10:33", "pump.sysml:11:33"]
+
+
+def test_a_line_that_gives_the_only_short_name_collision_names_no_command(configured, capsys):
+    shared_short_names(configured, "A")
+    assert main(["validate"]) == 2
+    assert errors(capsys) == [f"weft: {SHARED_SHORT_NAME}"]
+
+
+@pytest.mark.parametrize(("names", "count"), [("A", ""), ("AB", " (and 1 more)")])
+@pytest.mark.parametrize("arguments", [["validate", "v1"], ["report", "main"], ["docs", "main"]])
+def test_the_line_on_a_recorded_refs_collisions_names_the_ref_and_its_commit(
+    configured, capsys, arguments, names, count
+):
+    if arguments[0] == "docs":
+        arguments = [*arguments, "--output", str(configured.parent / "site")]
+    shared_short_names(configured, *names)
+    git(configured, "tag", "v1")
+    tagged = git(configured, "rev-parse", "v1^{commit}")
+    (configured / "pump.sysml").write_text(MODEL, encoding="utf-8")
+    with (configured / "weft.toml").open("a", encoding="utf-8") as file:
+        file.write(f'\n[tag.v1]\ncommit = "{tagged}"\n')
+    commit(configured, "Give each requirement a short name of its own")
+    assert main(["check"]) == 0
+    capsys.readouterr()
+    assert main(arguments) == (2 if arguments[0] == "validate" else 1)
+    assert errors(capsys) == [f"weft: refs/tags/v1 at {tagged}: {SHARED_SHORT_NAME}{count}"]
+
+
 @pytest.fixture
 def modelless_main(configured):
     """The project with ``main`` at a commit that holds the configuration and no model, and
@@ -1623,6 +1760,16 @@ def test_a_named_ref_that_holds_no_model_fails_report_and_docs(modelless_main, c
     if arguments[0] == "docs":
         arguments = [*arguments, "--output", str(project.parent / "site")]
     assert main(arguments) == 1
+    assert errors(capsys) == [
+        f"weft: refs/heads/main holds no model: no file at {main_commit} under {project} "
+        "matches ['*.sysml']"
+    ]
+
+
+@pytest.mark.parametrize("ref", ["main", "refs/heads/main"])
+def test_validate_names_a_ref_that_holds_no_model(modelless_main, capsys, ref):
+    project, main_commit = modelless_main
+    assert main(["validate", ref]) == 2
     assert errors(capsys) == [
         f"weft: refs/heads/main holds no model: no file at {main_commit} under {project} "
         "matches ['*.sysml']"

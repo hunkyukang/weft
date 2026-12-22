@@ -96,6 +96,7 @@ def test_the_corpus_has_an_index_the_report_the_views_and_a_page_per_package(cor
         "Repository: [https://github.com/zwelz3/weft](<https://github.com/zwelz3/weft>). "
         "Rows of the "
     )
+    assert index[2].endswith(f" Entries of the gap analysis: {len(reported.gaps)}.")
     assert "- [Traceability matrix and gap analysis](<traceability.md>)" in index
     assert "- [Views](<views.md>)" in index
     assert any(line.startswith("| [Plant](<packages/Plant.md>) | ") for line in index)

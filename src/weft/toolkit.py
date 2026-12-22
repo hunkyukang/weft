@@ -83,6 +83,23 @@ class Collision(NamedTuple):
         return f"{at.unit}:{at.line}:{at.column}: {ERROR}: {self.message()}"
 
 
+class RequirementCollisionError(ToolkitError):
+    """Requirements of the sources declare one short name under one base."""
+
+    collisions: tuple[Collision, ...]
+    """Each such requirement after the first, in the order the message lists them."""
+    read_at: str | None = None
+    """The recorded ref the sources were read from and its commit, as ``{ref} at {commit}``,
+    or ``None`` when no recorded ref is known; the message does not hold it."""
+
+    def __init__(self, collisions: Iterable[Collision]) -> None:
+        self.collisions = tuple(collisions)
+        super().__init__(
+            "requirement short names declared twice:\n"
+            + "\n".join(collision.line() for collision in self.collisions)
+        )
+
+
 def library_package_owner(session: Any, element: Any) -> str | None:
     """Return the qualified name of the nearest library package that owns ``element``."""
     owner = session.owner(element)
@@ -200,10 +217,7 @@ def export_texts(
         session.load_library(str(library))
         collisions = requirement_collisions(session, configuration)
         if collisions:
-            raise ToolkitError(
-                "requirement short names declared twice:\n"
-                + "\n".join(collision.line() for collision in collisions)
-            )
+            raise RequirementCollisionError(collisions)
         elements: list[dict[str, Any]] = json.loads(session.to_full_json())
         verdicts = [
             ClaimVerdict(session.element_id(claim.element), claim.verdict)

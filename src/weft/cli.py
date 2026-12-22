@@ -207,7 +207,9 @@ def add_sync_command(commands: Any) -> None:
             "Read the state of every issue and pull request of the repository on github.com "
             'whose issues key-kind."issue".base names (https://github.com/{owner}/{name}/issues/) '
             "from GitHub's REST API, and write it to the path of each [source.<name>] table "
-            'whose adapter is "issues" and that sets no "at". Sends the token of '
+            'whose adapter is "issues", whose kind is "issue", as it is when the table states '
+            'no kind, and that sets no "at". A table of another kind is left as it is. Sends '
+            "the token of "
             "$GITHUB_TOKEN or $GH_TOKEN when one is set."
         ),
     )
@@ -217,7 +219,10 @@ def add_sync_command(commands: Any) -> None:
 
 def parser() -> argparse.ArgumentParser:
     """Return the parser of the ``weft`` command's arguments."""
-    command = argparse.ArgumentParser(prog="weft", description=__doc__.splitlines()[0])
+    command = argparse.ArgumentParser(
+        prog="weft",
+        description="Check, validate, report on, and document a SysML v2 model kept in git.",
+    )
     command.add_argument(
         "--traceback",
         action="store_true",
@@ -623,13 +628,19 @@ def run_docs(arguments: argparse.Namespace) -> str:
     return f"wrote {len(written)} pages of {ref.full_name} to {arguments.output.as_posix()}"
 
 
+LINE_END = re.compile(r"\r\n|\r|\n")
+"""What ends a line of a text :func:`one_line` shortens."""
+
+
 def one_line(message: str) -> str:
     """Return ``message`` as one line.
 
     A message of several lines becomes its first line, followed by its second
-    when the first ends with a colon, and a count of the lines left out.
+    when the first ends with a colon, and a count of the lines left out. A
+    line ends at each :data:`LINE_END`, and every other control character and
+    separator is kept for :func:`escaped` to write.
     """
-    lines = [line.strip() for line in message.splitlines() if line.strip()]
+    lines = [line.strip(" \t") for line in LINE_END.split(message) if line.strip()]
     if len(lines) <= 1:
         return lines[0] if lines else message
     shown = 2 if lines[0].endswith(":") else 1
@@ -772,6 +783,11 @@ def problems_of(error: Exception) -> Sequence[str]:
     if isinstance(error, CommandError | ConfigurationError):
         return error.problems
     if isinstance(error, reported_failures()):
+        read_at = getattr(error, "read_at", None)
+        if read_at is not None:
+            return [f"{read_at}: {error}"]
+        if len(getattr(error, "collisions", ())) > 1:
+            return [f"{one_line(str(error))}; weft check lists each one in the working tree"]
         return [str(error)]
     return [unnamed_failure(error)]
 
