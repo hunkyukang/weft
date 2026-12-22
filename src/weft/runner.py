@@ -1,5 +1,8 @@
 """Run an intent on a recorded ref and a focus element (decision 0010, Intents; R7.1).
 
+:func:`run_in_checkout` runs an intent of the project in a git checkout
+(R7.12), and :func:`run_intent` one the holons already built offer.
+
 A run fills an ephemeral working holon from the portal templates the model
 holon offers for the intent, validates the holon's membrane against a copy of
 the intent's shape graph targeted at the focus element, and removes the holon.
@@ -8,21 +11,65 @@ It registers no portal and writes to no other holon's graphs.
 
 from __future__ import annotations
 
+import re
 import uuid
+from pathlib import Path
 from typing import NamedTuple
 
 from holonic import HolonicDataset, MembraneHealth, MembraneResult, SealedPortalError
 from rdflib import Graph, Literal, Namespace, URIRef
 
-from weft.configuration import Configuration, RecordedRef
-from weft.holons import add_layer, agent, capability, model_holon, version_holon
-from weft.intent import SH, IntentDefinition, Origin, fragment
-from weft.vocabulary import MODEL
+from weft import __version__
+from weft.configuration import CONFIGURATION_FILE, Configuration, RecordedRef, is_absolute_iri
+from weft.holons import (
+    Version,
+    add_layer,
+    build_holons,
+    capability,
+    model_holon,
+    version_holon,
+)
+from weft.holons import agent as agent_iri
+from weft.intent import (
+    SH,
+    IntentDefinition,
+    Origin,
+    fragment,
+    project_intents,
+    read_project_intent,
+    shipped_definitions,
+)
+from weft.settings import Selection, read_project
+from weft.sources import read_sources
+from weft.standard_library import resolve
+from weft.vocabulary import MODEL, TOOLKIT_PROPERTY
 
 CGA = Namespace("urn:holonic:ontology:")
 
 WORKING_HOLON_TYPES = ("cga:EphemeralHolon", "cga:AggregateHolon")
 SEVERITIES = ("Violation", "Warning")
+
+AGENT_NAME = "weft"
+"""The name of the agent of a run whose caller names none, whose version is the package's."""
+
+QUALIFIED_NAME_SEGMENT = re.compile(r"((?:'(?:[^'\\]|\\.)*'|[^':])+)::")
+"""A segment of a qualified name and the ``::`` after it, a quoted segment kept whole."""
+NAME_ESCAPES = {
+    "b": "\b",
+    "t": "\t",
+    "n": "\n",
+    "f": "\f",
+    "r": "\r",
+    '"': '"',
+    "'": "'",
+    "\\": "\\",
+}
+"""The escape sequences of a quoted name as the pinned toolkit's lexer reads them and its
+``escape_name`` writes them, by the character after the backslash."""
+
+
+class RunError(ValueError):
+    """An intent, a ref, or a focus element is not one the project has, or its name fits several."""
 
 
 class Denial(NamedTuple):
@@ -81,21 +128,112 @@ class IntentRun(NamedTuple):
 
 
 def selected_ref(configuration: Configuration, ref: str) -> RecordedRef:
-    """Return the recorded ref named ``ref`` by its name or its full name.
+    """Return the ref ``configuration`` records under the name or full name ``ref``.
 
     Raises:
-        ValueError: No recorded ref has that name, or a recorded branch and a
-            recorded tag both have it.
+        RunError: No recorded ref, or more than one, has that name.
     """
     found = [
         recorded for recorded in configuration.refs if ref in (recorded.name, recorded.full_name)
     ]
-    if len(found) != 1:
-        raise ValueError(
-            f"{ref!r} names {len(found)} recorded refs; name one recorded ref, by its full "
-            "name when a branch and a tag share its name"
-        )
+    if not found:
+        names = sorted(recorded.full_name for recorded in configuration.refs)
+        raise RunError(f"{ref!r} is not a recorded ref; the recorded refs are {names}")
+    if len(found) > 1:
+        raise RunError(f"{ref!r} names more than one recorded ref; give its full name")
     return found[0]
+
+
+def unescaped(segment: str) -> str:
+    """Return a qualified name's segment, unquoted and unescaped when written as ``'...'``.
+
+    Raises:
+        RunError: A quoted segment holds an escape :data:`NAME_ESCAPES` does not
+            define.
+    """
+    if not (len(segment) > 1 and segment[0] == segment[-1] == "'"):
+        return segment
+
+    def character(escape: re.Match[str]) -> str:
+        if escape[1] not in NAME_ESCAPES:
+            defined = " ".join(f"\\{key}" for key in NAME_ESCAPES)
+            raise RunError(
+                f"the quoted name {segment} holds the escape {escape[0]}, which the SysML "
+                f"toolkit does not accept in a name; the escapes it accepts are {defined}"
+            )
+        return NAME_ESCAPES[escape[1]]
+
+    return re.sub(r"\\(.)", character, segment[1:-1])
+
+
+def name_segments(name: str) -> tuple[str, ...]:
+    """Return the segments of a qualified name, each as :func:`unescaped` returns it, or
+    ``name`` alone when it is not a qualified name.
+
+    Raises:
+        RunError: A quoted segment holds an escape :data:`NAME_ESCAPES` does not
+            define.
+    """
+    written = f"{name}::"
+    found = QUALIFIED_NAME_SEGMENT.findall(written)
+    if "::".join(found) + "::" != written:
+        return (name,)
+    return tuple(unescaped(segment) for segment in found)
+
+
+def focus_element(version: Version, focus: str) -> str:
+    """Return the IRI of the element of ``version`` that ``focus`` names.
+
+    ``focus`` is resolved against the ref's normative graph as an element's
+    declared short name, or as its qualified name, each of whose segments may
+    be the declared short name of the element that segment names. A
+    ``focus`` that holds ``::`` is only a name. Any other ``focus`` that
+    names no element is returned when it is the IRI of a subject of the
+    normative graph.
+
+    Raises:
+        RunError: ``focus`` holds a quoted segment with an escape
+            :data:`NAME_ESCAPES` does not define, names more than one
+            element, or names none and is not the IRI of a subject of the
+            normative graph.
+    """
+    given = name_segments(focus)
+    graph = version.normative
+    short_names: dict[str, set[str]] = {}
+    for element, short_name in graph.subject_objects(TOOLKIT_PROPERTY.declaredShortName):
+        short_names.setdefault(str(element), set()).add(str(short_name))
+    qualified = {
+        str(element): name_segments(str(name))
+        for element, name in graph.subject_objects(TOOLKIT_PROPERTY.qualifiedName)
+    }
+    by_name: dict[tuple[str, ...], set[str]] = {}
+    for named, segments in qualified.items():
+        by_name.setdefault(segments, set()).update(short_names.get(named, set()))
+    found = sorted(
+        element
+        for element in short_names.keys() | qualified.keys()
+        if (len(given) == 1 and given[0] in short_names.get(element, ()))
+        or (
+            len(qualified.get(element, ())) == len(given)
+            and all(
+                segment in {declared} | by_name.get(qualified[element][: index + 1], set())
+                for index, (segment, declared) in enumerate(zip(given, qualified[element]))
+            )
+        )
+    )
+    if len(found) > 1:
+        raise RunError(
+            f"{focus!r} names {len(found)} elements of {version.ref.full_name}: {found}; "
+            "give the element's IRI"
+        )
+    if found:
+        return found[0]
+    if "::" not in focus and is_absolute_iri(focus) and (URIRef(focus), None, None) in graph:
+        return focus
+    raise RunError(
+        f"{focus!r} is not the declared short name or qualified name of an element of "
+        f"{version.ref.full_name}, nor the IRI of one"
+    )
 
 
 def read_holons(model: Graph, version: URIRef) -> set[URIRef]:
@@ -220,9 +358,9 @@ def run_intent(
         report has a Violation.
 
     Raises:
-        ValueError: ``ref`` names no recorded ref or several, the model holon
-            does not offer the intent, or it offers no template of the intent
-            for the ref.
+        RunError: ``ref`` names no recorded ref or several.
+        ValueError: The model holon does not offer the intent, or it offers no
+            template of the intent for the ref.
         holonic.SealedPortalError: A template is sealed by its type rather
             than suspended with ``cga:isTraversable false``.
     """
@@ -242,7 +380,7 @@ def run_intent(
     templates.sort(key=lambda template: (template.source_iri != str(version), template.iri))
     if not templates or templates[0].source_iri != str(version):
         raise ValueError(f"no template of {definition.name!r} reads {selected.full_name}")
-    run_agent = agent(base, agent_name)
+    run_agent = agent_iri(base, agent_name)
     working = f"{base}holon/working/{uuid.uuid4().hex}"
     denial, report, content = None, None, None
     traversed: set[URIRef] = set()
@@ -284,4 +422,98 @@ def run_intent(
         [] if report is None else findings(definition, report),
         content,
         denial,
+    )
+
+
+def run_in_checkout(
+    root: Path,
+    intent: str,
+    ref: str,
+    focus: str | None,
+    *,
+    configuration: Path | None = None,
+    selection: Selection = Selection(),
+    library: Path | None = None,
+    agent: str | None = None,
+) -> IntentRun:
+    """Run an intent a project offers on a recorded ref and a focus element of its checkout.
+
+    Every recorded ref is derived from its commit, and every source holon
+    the configurations name is read. The definition of an intent the project
+    defines is read from the working tree, and no other project intent's is.
+    ``weft intent run`` and the MCP service's ``run_intent`` make this call.
+
+    Args:
+        root: The project's root directory, in a git working tree.
+        intent: The name of the intent.
+        ref: The recorded ref, by its name or its full name.
+        focus: The focus element, as :func:`focus_element` reads it in the
+            selected ref; ``None`` is refused.
+        configuration: The project's ``weft.toml``, by default the one in ``root``.
+        selection: The model settings that override the configuration's
+            ``[model]`` table.
+        library: The standard library directory, by default the one
+            ``weft.standard_library.resolve`` finds.
+        agent: The name of the agent that runs the intent, by default
+            ``weft/{package version}``.
+
+    Returns:
+        The run, whose ``origin`` states whether Weft ships the intent or the
+        project defines it.
+
+    Raises:
+        RunError: The configuration does not offer ``intent``, ``focus`` is
+            ``None`` or is refused as :func:`focus_element` states, or ``ref``
+            is refused as :func:`selected_ref` states.
+        weft.intent.IntentError: ``intent`` is the project's and is refused as
+            ``weft.intent.read_project_intent`` states.
+        weft.standard_library.LibraryError: No standard library directory is found.
+        weft.refs.RefError: A ref, a configuration, a source, or a source
+            holon's file cannot be read.
+        weft.configuration.ConfigurationError: A configuration is invalid, a
+            base the derivation needs is not set, or the intents are refused
+            as ``weft.intent.project_intents`` states.
+        weft.toolkit.ToolkitError: The toolkit cannot export the sources.
+        weft.normative.DerivationError: The derivation fails.
+        weft.adapters.AdapterError: A source holon's file does not hold what
+            its adapter reads.
+        holonic.SealedPortalError: As :func:`run_intent` states.
+        OSError: The configuration or a definition cannot be read.
+    """
+    from weft.versions import derive_refs
+
+    file = (root / CONFIGURATION_FILE if configuration is None else configuration).absolute()
+    settled, _ = read_project(file, selection)
+    own = project_intents(root, settled, str(file))
+    offered = sorted(configured.name for configured in settled.intents)
+    if intent not in offered:
+        raise RunError(f"the model offers no intent {intent!r}; it offers {offered}")
+    definitions = shipped_definitions()
+    if intent in own:
+        definitions[intent] = read_project_intent(root, settled, intent, str(file))
+    definition = definitions[intent]
+    if focus is None:
+        raise RunError(
+            f"the intent {intent!r} targets its focus shape {definition.focus} at a focus "
+            "element, and no focus was given; give focus, the element's declared short name, "
+            "qualified name, or IRI"
+        )
+    selected = selected_ref(settled, ref)
+    versions = derive_refs(root, settled, file, selection, resolve(library))
+    (version,) = [derived for derived in versions if derived.ref == selected]
+    element = focus_element(version, focus)
+    dataset = build_holons(
+        settled,
+        versions,
+        read_sources(root, settled, versions),
+        definitions=definitions,
+        left_out=[name for name in own if name != intent],
+    )
+    return run_intent(
+        dataset,
+        settled,
+        definition,
+        selected.full_name,
+        element,
+        f"{AGENT_NAME}/{__version__}" if agent is None else agent,
     )
