@@ -34,6 +34,8 @@ The client's documentation states the file this object belongs in and the key it
 | `list_intents` | Lists the intents `weft.toml` offers and the recorded refs |
 | `run_intent` | Runs one intent on a recorded ref and a focus element |
 
+[Holons and intents](../holons-and-intents.md) explains what an intent is, what a run of one returns, and how to read its definition.
+
 Each call reads the sources the index tracks from the working tree, so the agent sees an edit as soon as the file is saved. Only `apply_transformation` writes, and only to the sources it read. The server does not commit, stage, or push, and makes no network request.
 
 The agent's working loop is the one this guide follows by hand: edit a source, call `check`, call `validate`, and repeat until `validate` passes. A person commits the result, and `weft report` reads the commit.
