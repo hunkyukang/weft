@@ -23,12 +23,15 @@ REPOSITORY = "https://github.com/Systems-Modeling/SysML-v2-Release"
 DIRECTORY = "sysml.library"
 """The standard library's directory in :data:`REPOSITORY`."""
 
+NAMED_FILES = ("ScalarValues.kerml", "SysML.sysml")
+"""The files of the standard library that :func:`resolve` looks for in a directory."""
+
 PINS = Path(__file__).with_name("data") / "pins.toml"
 """The packaged copy of ``toolkit/pins.toml``."""
 
 
 class LibraryError(ValueError):
-    """No standard library directory is found."""
+    """No standard library directory is found, or the one named or installed is refused."""
 
 
 def pinned_commit() -> str:
@@ -81,6 +84,27 @@ def installed_directory() -> Path:
     return checkout_directory() / DIRECTORY
 
 
+def holding_the_library(directory: Path) -> Path:
+    """Return ``directory`` when each of :data:`NAMED_FILES` is at or below it.
+
+    Symbolic links to directories are followed, as the toolkit follows them
+    when it loads a library.
+
+    Raises:
+        LibraryError: One of the files is absent; the message names the
+            directory and each absent file.
+    """
+    absent = set(NAMED_FILES)
+    for _, _, files in os.walk(directory, followlinks=True):
+        absent -= set(files)
+        if not absent:
+            return directory
+    raise LibraryError(
+        f"the standard library directory {directory} does not hold the SysML v2 standard "
+        f"library: no {' or '.join(sorted(absent))} is at or below it"
+    )
+
+
 def resolve(option: Path | None = None) -> Path:
     """Return the standard library directory.
 
@@ -89,15 +113,16 @@ def resolve(option: Path | None = None) -> Path:
     when it exists.
 
     Raises:
-        LibraryError: ``option`` or the variable names no directory, or
-            neither is given and :func:`installed_directory` does not exist;
-            that message names the three ways to give a library.
+        LibraryError: ``option`` or the variable names no directory; or
+            neither is given and :func:`installed_directory` does not exist,
+            and that message names the three ways to give a library; or the
+            directory does not hold the library (:func:`holding_the_library`).
     """
     named = option or os.environ.get(VARIABLE)
     if named:
         if not Path(named).is_dir():
             raise LibraryError(f"the standard library directory {named} is not a directory")
-        return Path(named)
+        return holding_the_library(Path(named))
     installed = installed_directory()
     if not installed.is_dir():
         raise LibraryError(
@@ -105,7 +130,10 @@ def resolve(option: Path | None = None) -> Path:
             f"weft library install, which checks out {DIRECTORY} at the pinned commit "
             f"{pinned_commit()} into {installed.parent}"
         )
-    return installed
+    try:
+        return holding_the_library(installed)
+    except LibraryError as error:
+        raise LibraryError(f"{error}; run weft library install to complete it") from error
 
 
 def install() -> Path:

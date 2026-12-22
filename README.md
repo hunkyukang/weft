@@ -46,7 +46,7 @@ git add weft.toml "*.sysml" && git commit -m "Configure Weft"
 weft report main
 ```
 
-`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use.
+`weft library install` checks out the SysML v2 standard library at the pinned commit into a per-user directory. A command reads the library from `--library`, then from the environment variable `WEFT_SYSML_LIBRARY`, then from that directory, and `weft library path` prints the directory it would use. A command refuses a directory when `ScalarValues.kerml` or `SysML.sysml`, two files of the library, is not at or below it.
 
 `weft init` writes `weft.toml` with the base and the repository it is given, a `[model]` table, and the current branch as the recorded ref marked current. It invents no base and does not write over an existing file. The `[model]` table's `sources` key lists the patterns that select the model's sources, relative to the project's root and `*.sysml` unless `--sources` is given, and its `profile` key states whether the model imports `WeftProfile`.
 

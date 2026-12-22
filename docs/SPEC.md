@@ -903,6 +903,8 @@ This specification states what Weft builds, as requirements with acceptance crit
   - acceptance: Given a checkout, when the pin tests run, then they fail if the packaged pin file differs from `toolkit/pins.toml`.
   - verifiedBy: src/weft/test/test_standard_library.py::test_the_option_comes_before_the_variable_and_the_variable_before_the_installed_directory
   - verifiedBy: src/weft/test/test_standard_library.py::test_a_missing_library_names_the_three_ways_to_give_one
+  - verifiedBy: src/weft/test/test_standard_library.py::test_a_directory_that_does_not_hold_the_library_is_refused
+  - verifiedBy: src/weft/test/test_standard_library.py::test_the_named_files_are_in_the_pinned_library
   - verifiedBy: src/weft/test/test_standard_library.py::test_the_per_user_data_directory_follows_the_platform
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_only_the_library_at_the_pinned_commit
   - verifiedBy: src/weft/test/test_standard_library.py::test_install_checks_out_the_library_and_no_other_directory

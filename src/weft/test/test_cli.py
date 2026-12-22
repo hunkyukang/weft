@@ -355,6 +355,42 @@ def test_weft_mcp_does_not_start_without_a_library(project, monkeypatch, capsys)
     assert served == []
 
 
+def fill(directory):
+    """Make ``directory`` with the files a command looks for in a standard library."""
+    directory.mkdir(parents=True)
+    for name in standard_library.NAMED_FILES:
+        (directory / name).touch()
+
+
+def test_every_command_refuses_a_directory_that_does_not_hold_the_library(
+    project, tmp_path, monkeypatch, capsys
+):
+    pytest.importorskip("sysmlv2")
+    pytest.importorskip("mcp")
+    other = tmp_path / "other"
+    other.mkdir()
+    refused = [
+        f"weft: the standard library directory {other} does not hold the SysML v2 standard "
+        "library: no ScalarValues.kerml or SysML.sysml is at or below it"
+    ]
+    assert main(INIT) == 0
+    commit(project)
+    capsys.readouterr()
+    option = ["--library", str(other)]
+    for arguments, status in (
+        (["check"], 2),
+        (["validate"], 2),
+        (["report", "main"], 1),
+        (["docs", "main", "--output", str(tmp_path / "site")], 1),
+        (["mcp"], 1),
+    ):
+        assert main([*arguments, *option]) == status
+        assert errors(capsys) == refused
+    monkeypatch.setenv(VARIABLE, str(other))
+    assert main(["library", "path"]) == 1
+    assert errors(capsys) == refused
+
+
 def test_library_path_prints_the_directory_a_command_would_use(
     project, tmp_path, monkeypatch, capsys
 ):
@@ -363,11 +399,11 @@ def test_library_path_prints_the_directory_a_command_would_use(
     for way in ("--library", VARIABLE, "weft library install"):
         assert way in error
     installed = standard_library.installed_directory()
-    installed.mkdir(parents=True)
+    fill(installed)
     assert main(["library", "path"]) == 0
     assert capsys.readouterr().out == f"{installed}\n"
     named = tmp_path / "named"
-    named.mkdir()
+    fill(named)
     monkeypatch.setenv(VARIABLE, str(named))
     assert main(["library", "path"]) == 0
     assert capsys.readouterr().out == f"{named}\n"
@@ -379,7 +415,7 @@ def test_library_install_fills_the_per_user_directory_and_prints_it(project, mon
     def checkout(root, *arguments):
         fetched.append(arguments)
         if arguments[0] == "checkout":
-            (root / standard_library.DIRECTORY).mkdir()
+            fill(root / standard_library.DIRECTORY)
         return b""
 
     monkeypatch.setattr(standard_library, "git", checkout)

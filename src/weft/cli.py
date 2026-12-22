@@ -998,7 +998,8 @@ def run_library(arguments: argparse.Namespace) -> str:
     """Return the standard library directory, after installing it for ``weft library install``.
 
     Raises:
-        weft.standard_library.LibraryError: ``weft library path`` finds no directory.
+        weft.standard_library.LibraryError: ``weft library path`` finds no
+            directory, or one that does not hold the library.
         weft.refs.RefError: ``weft library install`` cannot check the library out.
         OSError: The per-user directory cannot be created.
     """
