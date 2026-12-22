@@ -262,7 +262,7 @@ def boundary(definition: IntentDefinition, focus: str) -> Graph:
 def findings(definition: IntentDefinition, report: MembraneResult) -> list[Finding]:
     """Return the Violation and Warning results of ``report``, each with its property's path.
 
-    The findings are sorted, because the order of ``report``'s results differs between runs.
+    The findings are sorted by severity, focus, path, message, and shape.
     """
     found = []
     for result in report.shape_violations:
