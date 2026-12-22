@@ -1047,9 +1047,7 @@ def test_the_command_writes_the_same_fields_with_the_json_option_and_without_it(
     )
     without, with_option = json.loads(written), json.loads(written_with_option)
     assert (status, status_with_option, without["intent"]) == (0, 0, REVIEW)
-    assert list(with_option) == list(without)
-    for field in ("passed", "health", "findings", "content", "denial"):
-        assert with_option[field] == without[field]
+    assert without_identifiers(with_option) == without_identifiers(without)
 
 
 def test_the_command_without_a_focus_ends_with_status_2(capsys):
