@@ -29,7 +29,7 @@ The verdict of every satisfy claim is `undecided`.
 ...
 ```
 
-The report is Markdown. `weft report main --json` writes the same content as JSON. The matrix has one row for each requirement, and these columns:
+The report is Markdown. `weft report main --json` writes the same content as JSON. The JSON gives an issue's state under `state`, and the reason under `state_reason` when the snapshot gives one. The matrix has one row for each requirement, and these columns:
 
 | Column | Content |
 |---|---|

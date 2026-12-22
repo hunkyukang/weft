@@ -48,7 +48,7 @@ weft reads the files git tracks: add weft.toml and the sources *.sysml with git 
 `weft init` writes `weft.toml` in the working directory.
 
 - `--base` is the IRI the project's elements are minted under. It is an absolute IRI that ends in `/` or `#`, in a namespace the project controls. Weft has no default base.
-- `--repository` is the IRI of the project's repository. `weft report` and `weft docs` need it.
+- `--repository` is the IRI of the project's repository. `weft report`, `weft docs`, and `weft intent run` need it.
 - `--profile` states that the model imports the `WeftProfile` library package, which the Weft package ships.
 - `--sources` gives the patterns that select the model's files, relative to the directory of `weft.toml`. Without it the pattern is `*.sysml`, which selects the SysML files of that directory and none below it.
 

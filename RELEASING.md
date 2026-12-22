@@ -24,10 +24,11 @@ A statement marked "observed" describes what GitHub did in the releases 0.0.3 an
 
 ## The tag
 
-1. Check the tag against the merge commit before creating it. The script fetches `main` and makes the checks of the `release-tag` job. It passes on a commit of `main` that makes the version's heading the newest released heading of `CHANGELOG.md`, which is the release pull request's merge commit unless a release was reverted ("The release commit needs a fix" below). It refuses the head of the release branch and a later commit of `main`. It needs a checkout with full history:
+1. Check the tag against the merge commit before creating it. The script fetches `main` and makes the checks of the `release-tag` job. It passes on a commit of `main` that makes the version's heading the newest released heading of `CHANGELOG.md`, which is the release pull request's merge commit unless a release was reverted ("The release commit needs a fix" below). It refuses the head of the release branch and a later commit of `main`. It needs a checkout with full history whose working tree is at `main`, because a checkout at an earlier release does not hold the script:
 
    ```sh
-   git fetch origin main
+   git switch main
+   git pull --ff-only origin main
    python scripts/check_release_tag.py v0.0.5 <merge commit>
    ```
 

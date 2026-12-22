@@ -38,6 +38,8 @@ One query reads the requirements of the model, and one reads the results of the 
 
 A query copies the triples of its whole input that the shape names, and the shape's paths select those of the focus element. A query file holds no comment.
 
+A query may keep a part of its input, with a `FILTER` or a triple pattern that names a value, such as the results whose outcome is `passed`. Each test report is an input of its own, so a query does not compare two reports. A shape that requires a passed result of a test is therefore satisfied by an earlier report after a later report holds a failure of that test. `weft report` shows the latest result of each test, and an intent that asks whether a test passes does not replace it.
+
 Every property in the path of a property shape at Violation severity must be in the `CONSTRUCT` part of one of the intent's queries, and Weft refuses the intent when one is not. A shape that states no `sh:severity` is at Violation severity. Here `TestNameShape` requires `oslc_rm:validatedBy`, which `validated-requirement.rq` constructs, and `tst:name`, which the shipped `test-inventory.rq` constructs. [The rules a definition must meet](../holons-and-intents.md#the-rules-a-definition-must-meet) lists the other rules.
 
 ## Offering the intent
@@ -78,7 +80,7 @@ $ git commit -m "Add the test evidence intent"
 
 The command writes one JSON object with the fields of the `run_intent` tool of `weft mcp`, with the option `--json` and without it. `content` holds the facts as Turtle: the requirement's text, the name of its test, and the outcome `passed`. `provenance` records what the run read: the commits of the ref and of each source, the agent, which is `weft/` followed by the package's version, and whether a file of the definition differs from the commit `HEAD` names. In this run the definition is staged and not committed, so it differs. The model is read at the commit `main` names, so the run does not see an edit of the model that is not committed.
 
-The command takes the project options `weft report` takes. It derives every recorded ref, so a ref whose model does not derive stops every run.
+The command takes the project options `weft report` takes. It derives every recorded ref, so a ref that holds no model or whose model does not derive stops every run ([zwelz3/weft#232](https://github.com/zwelz3/weft/issues/232)). `weft report` and `weft docs` skip a ref that holds no model.
 
 ## Testing the intent
 
@@ -150,4 +152,4 @@ A CI job that runs the test or the command needs the sysml-toolkit bindings, the
 
 Weft reads the intent when the installed graph contract has the major and minor version `contract` states and a patch version that is not earlier. A release of Weft that increments the contract's minor version therefore refuses the intent until the project has read the contract's [list of changes](../graph-contract.md#versioning-of-the-contract), changed what they require, and stated the new version. A project that defines intents pins the Weft release it installs.
 
-A problem with a project's own intents never stops a run of an intent Weft ships, nor `weft check` or `weft validate`. A malformed definition fails its own runs and the `list_intents` tool, and no other intent's run. An `[intent.<name>]` table that names neither an intent Weft ships nor a directory of the project's is refused by the runs of the project's intents, by `list_intents`, and by `weft report` and `weft docs`, and it does not refuse a run of an intent Weft ships.
+A problem with a project's own intents never stops a run of an intent Weft ships, nor `weft check` or `weft validate`. A malformed definition fails its own runs and the `list_intents` tool, and no other intent's run. An `[intent.<name>]` table that names neither an intent Weft ships nor a directory of the project's is refused by the runs of the project's intents, by `list_intents`, and by `weft report` and `weft docs`, and it does not refuse a run of an intent Weft ships while the `intents` key is set. Without the key, every run refuses such a table.

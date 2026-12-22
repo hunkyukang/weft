@@ -41,6 +41,6 @@ The client's documentation states the file this object belongs in and the key it
 
 Weft ships one intent, `verification-task`, which the table `[intent.verification-task]` offers. It needs a dictionary source, a `[source.<name>]` table whose adapter is `dictionary` and whose `ref` is the ref of the run, because it requires a dictionary entry that the component satisfying the requirement defines. In a project without one, as in this guide's, every run returns no content and the Violation `The satisfying component defines no dictionary entry.` Such a project [defines an intent of its own](project-intents.md) that requires only the facts it holds.
 
-Each call reads the sources the index tracks from the working tree, so the agent sees an edit as soon as the file is saved. Only `apply_transformation` writes, and only to the sources it read. The server does not commit, stage, or push, and makes no network request.
+`run_intent`, and `validate` given a recorded ref, read the model at the ref's commit, so they do not see an edit that is not committed. The other calls that read the model read the sources the index tracks from the working tree, so the agent sees an edit there as soon as the file is saved. Only `apply_transformation` writes, and only to the sources it read. The server does not commit, stage, or push, and makes no network request.
 
 The agent's working loop is the one this guide follows by hand: edit a source, call `check`, call `validate`, and repeat until `validate` passes. A person commits the result, and `weft report` reads the commit.

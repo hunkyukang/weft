@@ -90,7 +90,7 @@ $ echo $?
 1
 ```
 
-`weft report` and `weft docs` build the model holon, which names the project's repository. `weft init` writes the key from `--repository`. A `weft.toml` written by hand needs `repository` in its `[project]` table. `weft check` and `weft validate` run without it.
+`weft report`, `weft docs`, and `weft intent run` build the model holon, which names the project's repository. `weft init` writes the key from `--repository`. A `weft.toml` written by hand needs `repository` in its `[project]` table. `weft check` and `weft validate` run without it.
 
 ## A `closed` list names no source table
 
