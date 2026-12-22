@@ -677,29 +677,6 @@ def test_a_run_of_a_shipped_intent_reads_no_project_intent(pump, library, monkey
     assert run(served(pump, library), TASK)["origin"] == "shipped"
 
 
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        (replaced(f"[intent.{REVIEW}]", "[intent.reviw]"), 'intent."reviw" names neither'),
-        (replaced('"own/intents"', '"absent"'), "names 'absent', which is no directory"),
-        (lambda text: text, f'intent."{TASK}" names both'),
-    ],
-)
-def test_the_listing_and_a_run_refuse_a_table_or_a_value_that_names_no_one_intent(
-    pump, library, change, message
-):
-    edited(pump, {CONFIGURATION_FILE: change})
-    if "names both" in message:
-        write(pump, {f"own/intents/{TASK}/intent.toml": DEFINITION})
-    project = served(pump, library)
-    for call in (lambda: listed(project), lambda: run(project, TASK)):
-        with pytest.raises(ConfigurationError, match=re.escape(message)) as refused:
-            call()
-        if "names both" in message:
-            assert str(intent.INTENTS / TASK) in str(refused.value)
-            assert f"own/intents/{TASK}" in str(refused.value)
-
-
 def commanded(capsys, top, library, *arguments):
     """The status, the standard output, and the standard error of a ``weft`` command."""
     from weft.cli import main
@@ -717,6 +694,116 @@ def commanded(capsys, top, library, *arguments):
     return status, captured.out, captured.err
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (replaced(f"[intent.{REVIEW}]", "[intent.reviw]"), 'intent."reviw" names neither'),
+        (replaced('"own/intents"', '"absent"'), "names 'absent', which is no directory"),
+        (lambda text: text, f'intent."{TASK}" names both'),
+    ],
+)
+def test_the_listing_and_a_projects_run_refuse_a_table_or_a_value_that_names_no_one_intent(
+    pump, library, capsys, change, message
+):
+    edited(pump, {CONFIGURATION_FILE: change})
+    if "names both" in message:
+        write(pump, {f"own/intents/{TASK}/intent.toml": DEFINITION})
+    project = served(pump, library)
+    errors = []
+    for call in (lambda: listed(project), lambda: run(project, REVIEW)):
+        with pytest.raises(ConfigurationError) as refused:
+            call()
+        errors.append(str(refused.value))
+    status, written, error = commanded(
+        capsys, pump, library, "intent", "run", REVIEW, "main", "--focus", "P-1"
+    )
+    assert (status, written) == (1, "")
+    for text in (*errors, error):
+        assert message in text
+        if "names both" in message:
+            assert str(intent.INTENTS / TASK) in text
+            assert f"own/intents/{TASK}" in text
+
+
+WITHOUT_A_PROJECT_TABLE = replaced(f"\n[intent.{REVIEW}]\n", "")(PROJECT_FILE)
+SHARED: dict[str, str | bytes] = {
+    f"own/intents/{TASK}/intent.toml": b"\xff",
+    f"own/intents/{TASK}/shape.ttl": "<a> <b>",
+}
+PROJECT_PROBLEMS: dict[str, dict[str, str | bytes]] = {
+    "a value that is no path": {
+        CONFIGURATION_FILE: PROJECT_FILE.replace("own/intents", "../intents")
+    },
+    "a value that names no directory": {
+        CONFIGURATION_FILE: PROJECT_FILE.replace("own/intents", "absent")
+    },
+    "a directory with a shipped intent's name": SHARED,
+    "a table that names no directory": {CONFIGURATION_FILE: PROJECT_FILE + "[intent.reviw]\n"},
+    "a malformed definition": {SHAPE_FILE: "<a> <b>"},
+}
+"""By problem with a project's intents: the files that state it."""
+
+
+def ran_by_command(capsys, top, library, *arguments):
+    """The status and the output of a ``weft intent run`` that starts, which writes nothing on
+    standard error."""
+    status, written, errors = commanded(capsys, top, library, "intent", "run", *arguments)
+    assert errors == ""
+    return status, json.loads(written)
+
+
+def without_identifiers(ran):
+    """``ran`` with its provenance as sorted lines, in which the identifiers and the times
+    that differ between two runs are one placeholder each."""
+    text = provenance_of(ran).serialize(format="ntriples")
+    for pattern in (
+        r"holon/working/[0-9a-f]+",
+        r"(?<=urn:prov:)\w+:[0-9a-f-]+",
+        r'"[^"]*"(?=\^\^<[^>]*#dateTime>)',
+    ):
+        text, count = re.subn(pattern, "_", text)
+        assert count, pattern
+    return {**ran, "provenance": sorted(text.splitlines())}
+
+
+@pytest.mark.parametrize("problem", PROJECT_PROBLEMS)
+def test_no_problem_with_a_projects_intents_stops_a_run_of_a_shipped_intent(
+    pump, library, capsys, monkeypatch, problem
+):
+    arguments = (TASK, "main", "--focus", "P-1")
+    project = served(pump, library)
+
+    def runs():
+        status, ran = ran_by_command(capsys, pump, library, *arguments)
+        return without_identifiers(run(project, TASK)), status, without_identifiers(ran)
+
+    write(pump, {CONFIGURATION_FILE: WITHOUT_PROJECT_INTENTS})
+    expected = runs()
+    assert expected[0]["origin"] == "shipped"
+    write(pump, {**FILES, **PROJECT_PROBLEMS[problem]})
+
+    def unlisted(*_):
+        raise AssertionError("a project's directory is listed")
+
+    monkeypatch.setattr(intent, "intent_directories", unlisted)
+    assert runs() == expected
+
+
+def test_a_table_that_names_no_shipped_intent_stops_every_run_without_the_intents_key(
+    pump, library, capsys
+):
+    own = replaced('intents = "own/intents"\n', "")(PROJECT_FILE)
+    write(pump, {CONFIGURATION_FILE: own})
+    project, message = served(pump, library), f'intent."{REVIEW}" names neither'
+    for call in (lambda: listed(project), lambda: run(project, TASK)):
+        with pytest.raises(ConfigurationError, match=re.escape(message)):
+            call()
+    for command in (("intent", "run", TASK, "main", "--focus", "P-1"), ("report", "main")):
+        status, written, error = commanded(capsys, pump, library, *command)
+        assert (status, written) == (1, "")
+        assert message in error
+
+
 def pages(directory):
     return {
         path.relative_to(directory).as_posix(): path.read_bytes()
@@ -725,17 +812,44 @@ def pages(directory):
     }
 
 
+def core_outputs(capsys, top, library, site):
+    """What each core command writes and ends with, and the pages ``weft docs`` writes."""
+    commands = (("check",), ("validate",), ("report", "main"), ("report", "main", "--json"))
+    ran = [commanded(capsys, top, library, *command) for command in commands]
+    ran.append(commanded(capsys, top, library, "docs", "main", "--output", str(site)))
+    written = pages(site)
+    if site.exists():
+        shutil.rmtree(site)
+    return ran, written
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        SHARED,
+        {**SHARED, CONFIGURATION_FILE: WITHOUT_A_PROJECT_TABLE},
+        *(
+            {CONFIGURATION_FILE: WITHOUT_A_PROJECT_TABLE.replace("own/intents", value)}
+            for value in ("../intents", "absent", "pump.sysml")
+        ),
+    ],
+)
+def test_no_core_command_changes_with_a_shared_name_or_an_unused_intents_value(
+    pump, library, capsys, tmp_path, problem
+):
+    pytest.importorskip("sysmlv2")
+    write(pump, {CONFIGURATION_FILE: WITHOUT_PROJECT_INTENTS})
+    expected = core_outputs(capsys, pump, library, tmp_path / "site")
+    assert [status for status, _, _ in expected[0]] == [0, 0, 0, 0, 0]
+    write(pump, {**FILES, **problem})
+    assert core_outputs(capsys, pump, library, tmp_path / "site") == expected
+
+
 def test_no_core_command_changes_with_a_malformed_project_intent(pump, library, capsys, tmp_path):
     pytest.importorskip("sysmlv2")
-    commands = (("check",), ("validate",), ("report", "main"), ("report", "main", "--json"))
-    site = tmp_path / "site"
 
     def outputs():
-        ran = [commanded(capsys, pump, library, *command) for command in commands]
-        ran.append(commanded(capsys, pump, library, "docs", "main", "--output", str(site)))
-        written = pages(site)
-        shutil.rmtree(site)
-        return ran, written
+        return core_outputs(capsys, pump, library, tmp_path / "site")
 
     write(pump, {CONFIGURATION_FILE: WITHOUT_PROJECT_INTENTS})
     expected = outputs()
@@ -821,15 +935,25 @@ def test_every_holon_graph_holds_the_triples_it_held_without_the_projects_intent
     assert all(name.startswith(model) for name in changed)
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            replaced(f"[intent.{REVIEW}]", "[intent.reviw]"),
+            'intent."reviw" names neither an intent Weft ships nor',
+        ),
+        (replaced('"own/intents"', '"absent"'), "project.intents names 'absent', which is no"),
+    ],
+)
 def test_report_and_docs_refuse_a_table_that_names_no_intent_and_name_it(
-    pump, library, capsys, tmp_path
+    pump, library, capsys, tmp_path, change, message
 ):
     pytest.importorskip("sysmlv2")
-    write(pump, {CONFIGURATION_FILE: PROJECT_FILE.replace(REVIEW, "reviw")})
+    edited(pump, {CONFIGURATION_FILE: change})
     for command in (("report", "main"), ("docs", "main", "--output", str(tmp_path / "site"))):
         status, written, errors = commanded(capsys, pump, library, *command)
         assert (status, written) == (1, "")
-        assert 'intent."reviw" names neither an intent Weft ships nor' in errors
+        assert message in errors
     assert not (tmp_path / "site").exists()
 
 
@@ -839,28 +963,6 @@ def test_report_lists_no_directory_when_every_table_names_a_shipped_intent(pump,
     write(pump, {CONFIGURATION_FILE: own})
     status, _, errors = commanded(capsys, pump, library, "report", "main")
     assert (status, errors) == (0, "")
-
-
-def ran_by_command(capsys, top, library, *arguments):
-    """The status and the output of a ``weft intent run`` that starts, which writes nothing on
-    standard error."""
-    status, written, errors = commanded(capsys, top, library, "intent", "run", *arguments)
-    assert errors == ""
-    return status, json.loads(written)
-
-
-def without_identifiers(ran):
-    """``ran`` with its provenance as sorted lines, in which the identifiers and the times
-    that differ between two runs are one placeholder each."""
-    text = provenance_of(ran).serialize(format="ntriples")
-    for pattern in (
-        r"holon/working/[0-9a-f]+",
-        r"(?<=urn:prov:)\w+:[0-9a-f-]+",
-        r'"[^"]*"(?=\^\^<[^>]*#dateTime>)',
-    ):
-        text, count = re.subn(pattern, "_", text)
-        assert count, pattern
-    return {**ran, "provenance": sorted(text.splitlines())}
 
 
 def test_the_command_the_function_and_the_service_give_one_result(

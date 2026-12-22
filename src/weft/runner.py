@@ -38,6 +38,8 @@ from weft.intent import (
     project_intents,
     read_project_intent,
     shipped_definitions,
+    shipped_intents,
+    unshipped_intents,
 )
 from weft.settings import Selection, read_project
 from weft.sources import read_sources
@@ -444,6 +446,9 @@ def run_in_checkout(
     Every recorded ref is derived from its commit, and every source holon
     the configurations name is read. The definition of an intent the project
     defines is read from the working tree, and no other project intent's is.
+    A run of an intent Weft ships reads no project intent and, when the
+    ``intents`` key is set, neither checks its value nor refuses a table that
+    names another intent.
     ``weft intent run`` and the MCP service's ``run_intent`` make this call.
 
     Args:
@@ -475,7 +480,8 @@ def run_in_checkout(
             holon's file cannot be read.
         weft.configuration.ConfigurationError: A configuration is invalid, a
             base the derivation needs is not set, or the intents are refused
-            as ``weft.intent.project_intents`` states.
+            as ``weft.intent.project_intents`` states, which a run of an
+            intent Weft ships checks only without the ``intents`` key.
         weft.toolkit.ToolkitError: The toolkit cannot export the sources.
         weft.normative.DerivationError: The derivation fails.
         weft.adapters.AdapterError: A source holon's file does not hold what
@@ -487,7 +493,8 @@ def run_in_checkout(
 
     file = (root / CONFIGURATION_FILE if configuration is None else configuration).absolute()
     settled, _ = read_project(file, selection)
-    own = project_intents(root, settled, str(file))
+    core = intent in shipped_intents() and settled.intents_directory is not None
+    own = unshipped_intents(settled) if core else project_intents(root, settled, str(file))
     offered = sorted(configured.name for configured in settled.intents)
     if intent not in offered:
         raise RunError(f"the model offers no intent {intent!r}; it offers {offered}")

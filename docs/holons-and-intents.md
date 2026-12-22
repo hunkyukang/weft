@@ -602,7 +602,7 @@ Project intents are additional extensions of Weft for a project's own validation
 | Refuses a definition that breaks a rule, and names the file | Decides whether the intent collects what the task needs |
 | Keeps its core commands independent of project intents | Tests the intent and updates it when Weft's vocabulary changes |
 
-`weft check` and `weft validate` give the same result with and without project intents. `weft report` and `weft docs` do so as long as each `[intent.<name>]` table names a shipped intent or an existing directory, with the exception [below](#the-rules-a-definition-must-meet) for a shared name. They read no file of a definition. A malformed project intent fails `list_intents` and its own runs, and no other run.
+`weft check` and `weft validate` give the same result with and without project intents. `weft report` and `weft docs` do so as long as each `[intent.<name>]` table names a shipped intent or an existing directory. They read no file of a definition. A malformed project intent fails `list_intents` and its own runs, and no other run.
 
 ### Where the files live and how a project offers them
 
@@ -768,7 +768,7 @@ Weft checks these rules when it reads the definition, and refuses the intent wit
 
 **It states the graph contract it was written for.** [The graph contract](graph-contract.md) defines every property a query can name, and it has a version of its own. The `contract` key gives the version the author wrote against. Weft reads the intent when the installed contract has the same first two numbers and the stated third number is not later than the installed one. An intent that states `0.15.4` is read under 0.15.5 and refused under 0.16.0. The rule for a contract at 1.0 or later is not set. The refusal is a prompt to read the contract's "Changes from" entries, update the files, and state the new version. A shipped intent has no such key.
 
-A run also checks `weft.toml` before it starts. An `intents` value that names no directory, a table that names no intent, and a name that a shipped intent and a project intent share refuse every run, a run of a shipped intent included. When a table names a project intent, a shared name also refuses `weft report` and `weft docs`.
+A problem with a project's own intents never stops what Weft ships. `list_intents` and a run of a project intent also check `weft.toml`: they refuse an `intents` value that names no directory, a table that names no intent, and a table whose name a shipped intent and a directory of the project share. None of these refuses a run of a shipped intent, and a shared name does not refuse `weft report` or `weft docs`. These two commands do refuse a table that names neither a shipped intent nor a directory, which is how a misspelled name is found. A project without the `intents` key has no intents of its own, so there such a table refuses every run too, as in Weft 0.0.4.
 
 ### What Weft does and does not promise
 
