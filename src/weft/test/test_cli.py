@@ -1711,6 +1711,16 @@ def test_a_named_ref_that_holds_no_model_fails_report_and_docs(modelless_main, c
     ]
 
 
+@pytest.mark.parametrize("ref", ["main", "refs/heads/main"])
+def test_validate_names_a_ref_that_holds_no_model(modelless_main, capsys, ref):
+    project, main_commit = modelless_main
+    assert main(["validate", ref]) == 2
+    assert errors(capsys) == [
+        f"weft: refs/heads/main holds no model: no file at {main_commit} under {project} "
+        "matches ['*.sysml']"
+    ]
+
+
 def test_the_model_holon_holds_no_version_holon_for_a_skipped_ref(modelless_main, capsys):
     from rdflib.compare import isomorphic
 

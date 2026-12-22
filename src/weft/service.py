@@ -55,7 +55,7 @@ from weft.intent import (
 )
 from weft.metamodel import load_metamodel
 from weft.normative import DerivationError, derive, element_iris, standard_library_iri
-from weft.refs import resolve, root_prefix, source_text, top_level
+from weft.refs import NoSources, resolve, root_prefix, source_text, top_level
 from weft.runner import IntentRun
 from weft.settings import Selection, library_configurations, packaged_sources
 from weft.sources import read_sources
@@ -1416,14 +1416,17 @@ def validation(project: Project, ref: str | None = None) -> Validation:
     else:
         found = recorded_ref(configuration, ref)
         commit = resolve(project.root, found)
-        derivation = derive_ref_at(
-            project.root,
-            commit,
-            project.selection,
-            project.library,
-            configuration,
-            project.configuration_file,
-        )
+        try:
+            derivation = derive_ref_at(
+                project.root,
+                commit,
+                project.selection,
+                project.library,
+                configuration,
+                project.configuration_file,
+            )
+        except NoSources as error:
+            raise NoSources(f"{found.full_name} holds no model: {error}") from error
         holon = version_holon(base, found)
         label, normative, project_policy = found.full_name, derivation.normative, derivation.policy
         configured_at = derivation.configured_at
@@ -1498,7 +1501,8 @@ def validate(project: Project, ref: str | None = None) -> ValidationOutput:
             shapes raises another exception, whose type and text the message
             gives and whose traceback is logged at warning level.
         weft.refs.RefError: The ref, the sources, the configuration, or the
-            policy shapes cannot be read.
+            policy shapes cannot be read; or the ref holds no model, and the
+            message names it by its full name.
         weft.configuration.ConfigurationError: A configuration is invalid, or
             a base the derivation needs is not set.
         weft.toolkit.ToolkitError: The toolkit cannot export the sources.
