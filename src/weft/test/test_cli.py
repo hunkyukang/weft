@@ -696,6 +696,33 @@ def test_validate_names_an_unnamed_element_by_the_one_it_annotates_or_its_owner(
     )
 
 
+METADATA_POLICY = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sysml: <https://www.omg.org/spec/SysML/20250201/> .
+@prefix tk: <https://example.org/weft/toolkit-vocab#> .
+
+<https://example.org/weft/cli-test/policy#NamedMetadata> a sh:NodeShape ;
+    sh:targetClass sysml:MetadataUsage ;
+    sh:property [ sh:path tk:declaredName ; sh:minCount 1 ; sh:message "No name." ] .
+"""
+
+
+def test_validate_names_metadata_of_a_standard_library_definition_by_its_metaclass(
+    configured, capsys
+):
+    with_policy(configured)
+    (configured / "policy" / "project.ttl").write_text(METADATA_POLICY, encoding="utf-8")
+    (configured / "pump.sysml").write_text(
+        "package Pumps {\n"
+        "\tprivate import VerificationCases::*;\n"
+        "\trequirement <'R-1'> mass { @VerificationMethod { kind = "
+        "VerificationMethodKind::test; } }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert main(["validate"]) == 1
+    assert "  MetadataUsage of R-1: No name." in capsys.readouterr().out.splitlines()
+
+
 def test_validate_writes_a_value_line_only_for_a_value_that_is_not_the_focus_node(
     configured, capsys
 ):

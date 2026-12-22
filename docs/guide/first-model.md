@@ -73,7 +73,7 @@ Warning (2)
 ...
 ```
 
-Each result names its focus element by declared short name, then its message, then the shape that produced it. A result that concerns one property of the element has a `path:` line that holds the property, and one that concerns one value other than the element itself a `value:` line that holds the value. An unnamed metadata usage is named by its definition and the element it annotates, such as `Component metadata of CMP-1`, and another unnamed element by its metaclass and the element that owns it. `weft validate --json` gives the IRI of every element. The two Warnings state what the requirement lacks for the thread, and the next two steps supply it.
+Each result names its focus element by declared short name, then its message, then the shape that produced it. A result that concerns one property of the element has a `path:` line that holds the property, and one that concerns one value other than the element itself a `value:` line that holds the value. An element without a name is named by what it is and the element it annotates, or the one that owns it when it annotates none, and by its IRI when that element has no name either. What it is reads `Component metadata of CMP-1` for a metadata usage of the profile's `Component`, `MetadataUsage of REQ-1` for one whose definition is in the standard library, such as `VerificationMethod`, and the metaclass for every other element, such as `RequirementUsage of ThermostatRequirements`. `weft validate --json` gives the IRI of every element. The two Warnings state what the requirement lacks for the thread, and the next two steps supply it.
 
 ## A verification method, a satisfy claim, and trace links
 
