@@ -232,6 +232,38 @@ def test_init_names_git_init_outside_a_git_working_tree(tmp_path, monkeypatch, c
     assert not (directory / "weft.toml").exists()
 
 
+def test_a_command_outside_a_git_working_tree_names_git_init_before_weft_init(
+    tmp_path, library, monkeypatch, capsys
+):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    monkeypatch.setenv(VARIABLE, str(library))
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
+    directory = tmp_path.resolve() / "plain"
+    directory.mkdir()
+    monkeypatch.chdir(directory)
+    for arguments in (["report", "main"], ["sync", "issues"]):
+        assert main(arguments) == 1
+        assert errors(capsys) == [
+            f"weft: no weft.toml in {directory}, which is not in a git working tree; run git "
+            "init and then weft init to write one, or give --configuration"
+        ]
+
+
+def test_a_command_in_a_bare_repository_does_not_name_git_init(
+    tmp_path, library, monkeypatch, capsys
+):
+    if shutil.which("git") is None:
+        pytest.skip("git is not on the path")
+    monkeypatch.setenv(VARIABLE, str(library))
+    git(tmp_path, "init", "-q", "--bare")
+    monkeypatch.chdir(tmp_path)
+    assert main(["report", "main"]) == 1
+    (error,) = errors(capsys)
+    assert "git init" not in error and "--configuration" in error
+
+
 def test_a_command_without_a_configuration_names_weft_init(project, library, monkeypatch, capsys):
     monkeypatch.setenv(VARIABLE, str(library))
     assert main(["report", "main"]) == 1

@@ -117,18 +117,26 @@ def discover(start: Path) -> Path:
 
     Raises:
         weft.configuration.ConfigurationError: No such file exists; the message
-            names ``weft init`` and ``--configuration``.
+            names ``weft init`` and ``--configuration``, and ``git init`` when git
+            reports that ``start`` is in no repository.
     """
     start = start.resolve()
+    in_repository = True
     try:
         top = top_level(start).resolve()
-    except RefError:
+    except RefError as error:
         top = start
+        in_repository = "not a git repository" not in str(error)
     for directory in (start, *start.parents):
         if (directory / CONFIGURATION_FILE).is_file():
             return directory / CONFIGURATION_FILE
         if directory == top:
             break
+    if not in_repository:
+        raise ConfigurationError(
+            f"no {CONFIGURATION_FILE} in {start}, which is not in a git working tree; run git "
+            "init and then weft init to write one, or give --configuration"
+        )
     raise ConfigurationError(
         f"no {CONFIGURATION_FILE} in {start} or a directory above it in its git working "
         f"tree; run weft init to write one, or give --configuration"
