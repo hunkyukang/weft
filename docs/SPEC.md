@@ -562,7 +562,7 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_project_intents.py::test_the_model_holon_of_a_run_offers_the_corpus_intent_and_that_of_a_report_does_not
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_is_read_with_its_iris_under_the_projects_base
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_projects_intent_the_rules_refuse_is_refused_naming_the_intent_and_the_file
-  - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_a_run_refuse_a_table_or_a_value_that_names_no_one_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_a_projects_run_refuse_a_table_or_a_value_that_names_no_one_intent
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_string_names_the_projects_query_and_the_table_a_shipped_one_of_the_same_name
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_reads_the_working_trees_definition_and_its_provenance_states_the_difference
@@ -605,6 +605,9 @@ This specification states what Weft builds, as requirements with acceptance crit
   - verifiedBy: src/weft/test/test_project_intents.py::test_report_and_docs_refuse_a_table_that_names_no_intent_and_name_it
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_malformed_intent_fails_its_own_run_and_the_listing_and_no_other_run
   - verifiedBy: src/weft/test/test_project_intents.py::test_a_run_of_a_shipped_intent_reads_no_project_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_no_problem_with_a_projects_intents_stops_a_run_of_a_shipped_intent
+  - verifiedBy: src/weft/test/test_project_intents.py::test_no_core_command_changes_with_a_shared_name_or_an_unused_intents_value
+  - verifiedBy: src/weft/test/test_project_intents.py::test_a_table_that_names_no_shipped_intent_stops_every_run_without_the_intents_key
   - verifiedBy: src/weft/test/test_project_intents.py::test_the_listing_and_each_run_state_the_same_origin
   - verifiedBy: src/weft/test/test_service.py::test_the_tools_and_their_schemas_are_the_contract
 
