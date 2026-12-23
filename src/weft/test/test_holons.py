@@ -1020,6 +1020,14 @@ def test_a_configuration_or_shapes_file_at_a_commit_that_is_invalid_is_named(rep
     assert policy_at(directory, shaped, Configuration(BASE)) is None
 
 
+def test_a_configuration_at_a_commit_is_read_past_a_byte_order_mark(repository):
+    from weft.versions import configuration_at
+
+    directory, _, _ = repository
+    marked = commit(directory, f'\ufeff[project]\nbase = "{BASE}"\n', "Mark", "weft.toml")
+    assert configuration_at(directory, marked, CONFIGURATION_FILE) == Configuration(BASE)
+
+
 def test_a_file_committed_as_a_symbolic_link_is_not_read(repository):
     directory, _, _ = repository
     link = subprocess.run(

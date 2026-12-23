@@ -1416,6 +1416,28 @@ def parse_configuration(*documents: tuple[str, str]) -> Configuration:
     )
 
 
+UTF16_MARKS = (b"\xff\xfe", b"\xfe\xff")
+"""The byte order marks a UTF-16 file begins with."""
+
+
+def configuration_text(path: Path) -> str:
+    """Return the text of a configuration file, without a leading byte order mark.
+
+    Raises:
+        ConfigurationError: The file is not valid UTF-8. The message names the
+            file's path, and says so when the file begins with a UTF-16 byte
+            order mark.
+        OSError: The file cannot be read.
+    """
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        with path.open("rb") as file:
+            utf16 = file.read(2) in UTF16_MARKS
+        hint = "; it begins with a UTF-16 byte order mark, so save it as UTF-8" if utf16 else ""
+        raise ConfigurationError(f"{path}: not valid UTF-8{hint}") from error
+
+
 def read_configuration(*paths: Path) -> Configuration:
     """Read and combine configuration files.
 
@@ -1428,15 +1450,9 @@ def read_configuration(*paths: Path) -> Configuration:
         The combined configuration.
 
     Raises:
-        ConfigurationError: A file is not valid UTF-8, or its contents are invalid
-            as :func:`parse_configuration` states. Each message names the file's path.
+        ConfigurationError: A file is not valid UTF-8, as :func:`configuration_text`
+            states, or its contents are invalid as :func:`parse_configuration`
+            states. Each message names the file's path.
         OSError: A file cannot be read.
     """
-    documents = []
-    for path in paths:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError as error:
-            raise ConfigurationError(f"{path}: not valid UTF-8") from error
-        documents.append((str(path), text))
-    return parse_configuration(*documents)
+    return parse_configuration(*[(str(path), configuration_text(path)) for path in paths])

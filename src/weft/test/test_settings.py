@@ -83,6 +83,16 @@ def test_read_project_names_the_file_in_its_errors(tmp_path):
     assert read_project(path, Selection(("*.sysml",)))[1] == ModelSettings(("*.sysml",), False)
 
 
+def test_read_project_refuses_a_file_that_is_not_utf8_and_reads_past_a_byte_order_mark(tmp_path):
+    path = tmp_path / "weft.toml"
+    path.write_bytes(b"# caf\xe9\n" + PROJECT.encode("utf-8"))
+    with pytest.raises(ConfigurationError) as raised:
+        read_project(path, Selection(("*.sysml",)))
+    assert raised.value.problems == (f"{path}: not valid UTF-8",)
+    path.write_bytes(b"\xef\xbb\xbf" + PROJECT.encode("utf-8"))
+    assert read_project(path, Selection(("*.sysml",)))[1] == ModelSettings(("*.sysml",), False)
+
+
 @pytest.fixture
 def working_tree(tmp_path):
     if shutil.which("git") is None:

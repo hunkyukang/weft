@@ -26,6 +26,7 @@ from weft.configuration import (
     Configuration,
     ConfigurationError,
     ModelSettings,
+    configuration_text,
     model_setting,
     parse_configuration,
 )
@@ -92,7 +93,7 @@ def parse_project(
     if not libraries:
         return own, model
     combined = parse_configuration(
-        (name, text), *((str(path), path.read_text(encoding="utf-8")) for path in libraries)
+        (name, text), *[(str(path), configuration_text(path)) for path in libraries]
     )
     return combined, model
 
@@ -103,10 +104,11 @@ def read_project(
     """Read a project's ``weft.toml`` as :func:`parse_project` parses it.
 
     Raises:
-        weft.configuration.ConfigurationError: As :func:`parse_project` states.
+        weft.configuration.ConfigurationError: As :func:`parse_project` states,
+            or the file is not valid UTF-8.
         OSError: The file cannot be read.
     """
-    return parse_project(str(path), path.read_text(encoding="utf-8"), selection)
+    return parse_project(str(path), configuration_text(path), selection)
 
 
 def discover(start: Path) -> Path:

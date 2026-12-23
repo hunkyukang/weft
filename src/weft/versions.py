@@ -24,6 +24,7 @@ from weft.configuration import (
     ConfigurationError,
     ModelSettings,
     RecordedRef,
+    configuration_text,
     parse_configuration,
     shapes_setting,
 )
@@ -167,8 +168,8 @@ def configuration_at(
         return None
     name = f"{commit}:{path}"
     return parse_configuration(
-        (name, utf8(data, name)),
-        *((str(path), path.read_text(encoding="utf-8")) for path in libraries),
+        (name, utf8(data, name).removeprefix("\ufeff")),
+        *[(str(path), configuration_text(path)) for path in libraries],
     )
 
 

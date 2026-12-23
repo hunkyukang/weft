@@ -121,6 +121,28 @@ def test_non_utf8_configuration_names_the_unreadable_file(tmp_path):
     assert caught.value.problems == (f"{library}: not valid UTF-8",)
 
 
+def test_a_byte_order_mark_before_a_configuration_is_not_read(tmp_path):
+    text = '[project]\nbase = "https://example.org/p/"\n'
+    marked = tmp_path / "marked.toml"
+    marked.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+
+    assert read_configuration(marked) == read_configuration(write(tmp_path / "weft.toml", text))
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "latin-1"])
+def test_a_configuration_in_another_encoding_is_refused_by_its_path(tmp_path, encoding):
+    path = tmp_path / "weft.toml"
+    path.write_bytes('[project]\nbase = "https://example.org/caf\u00e9/"\n'.encode(encoding))
+    hint = "; it begins with a UTF-16 byte order mark, so save it as UTF-8"
+
+    with pytest.raises(ConfigurationError) as caught:
+        read_configuration(path)
+
+    assert caught.value.problems == (
+        f"{path}: not valid UTF-8{hint if encoding == 'utf-16' else ''}",
+    )
+
+
 def test_two_project_bases_are_refused(tmp_path):
     first = write(tmp_path / "a.toml", '[project]\nbase = "https://example.org/a/"\n')
     second = write(tmp_path / "b.toml", '[project]\nbase = "https://example.org/b/"\n')
